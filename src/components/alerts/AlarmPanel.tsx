@@ -8,6 +8,7 @@ import { ChillOvertimeClock } from '@/components/chill/ChillClock';
 import { Button } from '@/components/ui/button';
 import { useSettings } from '@/context/SettingsContext';
 import { useWallClock } from '@/hooks/useWallClock';
+import { useHasOpenDialog } from '@/hooks/useOpenDialog';
 import { acknowledgeAlert, snoozeAlert, useAlertCenter } from '@/lib/alerts/service';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { toast } from '@/lib/toast';
@@ -33,6 +34,13 @@ export function AlarmPanel() {
     .sort((a, b) => b.fireAt - a.fireAt || a.id.localeCompare(b.id));
   const signature = active.map((row) => row.id).sort().join('|');
   const [collapsed, setCollapsed] = useState(false);
+  // Keep reminders beneath dialogs by default; the count control lets the user raise them on demand.
+  const hasOpenDialog = useHasOpenDialog();
+  const [raised, setRaised] = useState(false);
+  useEffect(() => {
+    if (!hasOpenDialog) setRaised(false);
+  }, [hasOpenDialog]);
+  const showIndicator = hasOpenDialog && !raised && active.length > 0;
   const [attentionRequest, setAttentionRequest] = useState<number | null>(null);
   useEffect(() => {
     setCollapsed(false);
@@ -129,9 +137,21 @@ export function AlarmPanel() {
     );
 
   return (
+    <>
+      {showIndicator && (
+        <button
+          type="button"
+          onClick={() => setRaised(true)}
+          aria-label={`${active.length} active ${active.length === 1 ? 'reminder' : 'reminders'}. Show above this dialog`}
+          className="app-popup-surface pointer-events-auto fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-3 z-[10070] inline-flex items-center gap-1.5 rounded-full border border-border bg-popover px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-lg ui-control md:bottom-4 sm:right-6"
+        >
+          <BellRing className="size-3.5 text-primary" aria-hidden="true" />
+          <span className="tabular-nums">{active.length}</span>
+        </button>
+      )}
     <aside
       aria-label="Active reminders"
-      className="ky-alarm-panel app-popup-surface pointer-events-auto fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-3 z-[100] w-[min(26rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-popover p-3 shadow-lg md:bottom-4 sm:right-6"
+      className={`ky-alarm-panel app-popup-surface pointer-events-auto fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-3 ${raised ? 'z-[10070]' : 'z-[45]'} w-[min(26rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-popover p-3 shadow-lg md:bottom-4 sm:right-6`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
@@ -190,5 +210,6 @@ export function AlarmPanel() {
         </div>
       )}
     </aside>
+    </>
   );
 }

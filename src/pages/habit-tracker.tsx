@@ -30,6 +30,7 @@ export default function HabitTrackerPage() {
     updateHistoryState,
     editHabit,
     reorderHabits,
+    resetHabitOrder,
     archiveHabit,
     unarchiveHabit,
     deleteHabit,
@@ -102,6 +103,10 @@ export default function HabitTrackerPage() {
             onUpdateHistory={updateHistoryState}
             onArchive={archiveHabit}
             onReorder={reorderHabits}
+            onResetOrder={async () => {
+              try { await resetHabitOrder(); toast.success('Habit order reset to the day plan.'); }
+              catch (error) { toast.error(error instanceof Error ? error.message : 'Could not reset habit order.'); }
+            }}
             onDelete={deleteHabit}
             onEdit={setEditingHabit}
             onCreate={anchor => { setHabitOpener(anchor); setIsCreatingHabit(true); }}

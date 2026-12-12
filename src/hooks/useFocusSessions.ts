@@ -27,6 +27,7 @@ import { sessionTimestampIso } from "../utils/sessionTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "@/lib/toast";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
+import { getGoalFocusSeconds } from '@/utils/goalFocusTotals';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 
 export interface NewFocusSessionInput {
@@ -47,6 +48,8 @@ export interface NewFocusSessionInput {
   activeIntervals?: FocusSession['activeIntervals'];
   taskId?: string | null;
   taskTitle?: string | null;
+  goalId?: string | null;
+  goalTitle?: string | null;
   segmentId?: string | null;
   segmentName?: string | null;
   subject?: FocusSession["subject"];
@@ -397,6 +400,8 @@ function useFocusSessionsState() {
       habitDecisionAt: input.habitDecisionAt,
       taskId: input.taskId ?? null,
       taskTitle: input.taskTitle ?? null,
+      goalId: input.goalId ?? null,
+      goalTitle: input.goalTitle ?? null,
       segmentId: input.segmentId ?? null,
       segmentName: input.segmentName ?? null,
       subject: input.subject ?? null,
@@ -512,6 +517,9 @@ function useFocusSessionsState() {
       .filter((s) => s.phase === "focus")
       .reduce((sum, s) => sum + (s.taskAttributions?.length ? s.taskAttributions.filter(part => part.taskId === taskId).reduce((seconds, part) => seconds + part.durationSeconds, 0) : s.taskId === taskId ? s.durationSeconds : 0), 0);
   };
+
+  /** Totals explicit goal-linked focus logs without inferring work from task completion. */
+  const getFocusSecondsForGoal = (goalId: string): number => getGoalFocusSeconds(sessions, goalId);
 
   const todayFocusDateId = getFocusDateId(new Date(), settings.dayBoundaryHour);
   const todayFocusSeconds = useMemo(() => {
@@ -632,6 +640,7 @@ function useFocusSessionsState() {
     assignCategoryToSessions,
     getSessionsForDate,
     getFocusSecondsForTask,
+    getFocusSecondsForGoal,
     todayFocusSeconds,
     exportData,
   };

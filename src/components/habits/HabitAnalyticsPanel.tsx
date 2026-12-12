@@ -152,8 +152,8 @@ export function HabitAnalyticsPanel({
             <div
               key={bar.key}
               title={`${bar.label}: ${bar.value}%`}
-              className="min-w-[5px] flex-1 rounded-t-sm bg-primary/75 transition-[height] duration-300 ease-out motion-reduce:transition-none"
-              style={{ height: `${Math.max(3, bar.value)}%` }}
+              className={`min-w-[5px] flex-1 transition-[height] duration-300 ease-out motion-reduce:transition-none ${bar.value > 0 ? 'rounded-t-sm bg-primary/75' : 'border-t border-muted-foreground/45 bg-muted/40'}`}
+              style={{ height: `${bar.value}%`, minHeight: bar.value > 0 ? 3 : 1 }}
             />
           ))}
         </div>

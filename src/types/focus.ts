@@ -58,6 +58,9 @@ export interface FocusSession {
   // Task Snapshot
   taskId?: string | null;
   taskTitle?: string | null;
+  /** Optional direct goal attribution for manual and timer focus logs. */
+  goalId?: string | null;
+  goalTitle?: string | null;
   segmentId?: string | null;
   segmentName?: string | null;
   // Subject & Category

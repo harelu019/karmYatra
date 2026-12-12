@@ -46,6 +46,7 @@ export function ImmersionDialog({
   const content = React.useRef<HTMLDivElement>(null);
   const { resolvedTheme } = useTheme();
   const { settings } = useSettings();
+  const motionEnabled = !settings.reduceMotion && !settings.performanceMode;
   const immersionTheme = settings.immersionAppearance !== 'dark' && resolvedTheme === 'light' ? 'light' : 'dark';
   const [zenBlackout, setZenBlackout] = React.useState(false);
   React.useEffect(() => {
@@ -106,13 +107,12 @@ export function ImmersionDialog({
           }}
           className="focus-immersion fixed inset-0 z-[10001] h-screen h-[100dvh] min-h-0 overflow-hidden outline-none"
         >
-          {zenBlackout && (
-            <div
+          <div
               data-zen-blackout="true"
               aria-hidden="true"
-              className="fixed inset-0 z-[10010] bg-black"
+              className={`fixed inset-0 z-[10010] bg-black ${motionEnabled ? 'transition-opacity duration-500 ease-out' : 'transition-none'}`}
+              style={{ opacity: zenBlackout ? 1 : 0, pointerEvents: zenBlackout ? 'auto' : 'none' }}
             />
-          )}
           <ImmersionScene onExitComplete={() => {
             if (!open) {
               requestAnimationFrame(() => {

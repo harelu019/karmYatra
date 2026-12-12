@@ -102,15 +102,16 @@ test('GlobalShortcuts removes the G-then prefix popup modal while retaining sile
   assert.match(gs, /armed\.current = start\.first/);
 });
 
-test('HomePage replaces top brief banner, start strip, and active task list with interactive StartDayCard before Start Day while keeping metrics', () => {
+test('HomePage keeps the closed-day surface until configured start time, then shows StartDayCard while keeping metrics', () => {
   const home = read('src/pages/home.tsx');
   const startCard = read('src/components/day/StartDayCard.tsx');
   const pastModal = read('src/components/day/PastJournalsModal.tsx');
 
   assert.match(home, /\{!isNotStartedView && <YesterdayReflectionBanner \/>\}/);
-  assert.match(home, /\{isNotStartedView \? \(\s*<div key="start-day-card"[\s\S]*<StartDayCard \/>/);
+  assert.match(home, /const shouldShowStartDayCard = isNotStartedView && configuredStartHasPassed/);
+  assert.match(home, /\{shouldShowStartDayCard \? \(\s*<div key="start-day-card"[\s\S]*<StartDayCard \/>/);
   assert.doesNotMatch(home, /key="start-day-banner"/);
-  assert.match(home, /if \(isNotStartedView\) return;/);
+  assert.match(home, /if \(shouldShowStartDayCard\) return;/);
 
   assert.match(startCard, /toggleStartDayPriority/);
   assert.match(startCard, /startDay\(\{ topPriorities: priorities \}\)/);

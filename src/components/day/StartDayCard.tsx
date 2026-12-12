@@ -33,6 +33,7 @@ import {
 } from '@/utils/startDayPriorities';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 const STORAGE_BRIEF_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
 
@@ -66,6 +67,8 @@ export function StartDayCard() {
   const lastSeededDateRef = useRef<string | null>(null);
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
+  const [confirmStartOpen, setConfirmStartOpen] = useState(false);
+  const [confirmedPriorities, setConfirmedPriorities] = useState<string[]>([]);
 
   const [pastJournalsOpen, setPastJournalsOpen] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => {
@@ -167,8 +170,10 @@ export function StartDayCard() {
     });
   };
 
-  const handleStart = async (priorities: string[] = selectedPriorities) => {
+  const handleStart = async (priorities: string[] = selectedPriorities, skipPriorities = false) => {
     if (startingRef.current) return;
+    // Starting without priorities is an explicit choice through "Skip Priorities".
+    if (priorities.length === 0 && !skipPriorities) return;
     startingRef.current = true;
     setStarting(true);
     try {
@@ -219,20 +224,18 @@ export function StartDayCard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {pendingTodayTasks.length > 0 && (
-              <button
-                type="button"
-                disabled={starting}
-                onClick={() => void handleStart([])}
-                className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background/60 px-3.5 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Skip Priorities
-              </button>
-            )}
             <button
               type="button"
               disabled={starting}
-              onClick={() => void handleStart()}
+              onClick={() => { setConfirmedPriorities([]); setConfirmStartOpen(true); }}
+              className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background/60 px-3.5 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Skip Priorities
+            </button>
+            <button
+              type="button"
+              disabled={starting || selectedPriorities.length === 0}
+              onClick={() => { setConfirmedPriorities(selectedPriorities); setConfirmStartOpen(true); }}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>{starting ? 'Starting…' : 'Start Today'}</span>
@@ -516,6 +519,14 @@ export function StartDayCard() {
         onClose={() => setPastJournalsOpen(false)}
         todayId={todayId}
         initialDateId={latestPastEntry?.date}
+      />
+      <ConfirmDialog
+        open={confirmStartOpen}
+        onOpenChange={setConfirmStartOpen}
+        title="Start today?"
+        description="This starts the day cycle and opens today’s workspace. Confirm that you’re ready to begin."
+        confirmLabel={confirmedPriorities.length === 0 ? 'Start without priorities' : 'Start Today'}
+        onConfirm={() => handleStart(confirmedPriorities, confirmedPriorities.length === 0)}
       />
     </>
   );

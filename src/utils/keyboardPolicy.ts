@@ -45,7 +45,7 @@ export function migrateKeyboardBindings(defaults: Record<string, string>, saved:
     // The old Schedule and Daily blocks actions could both have custom Today keys.
     // Prefer Daily blocks' explicit `day:today` binding when both were saved.
     if (id === 'schedule:today' && typeof saved['day:today'] === 'string' &&
-        saved['day:today'].toLowerCase() !== v4LegacyDefaults['day:today']) continue;
+        saved['day:today'].toLowerCase() !== v4LegacyDefaults['day:today'].toLowerCase()) continue;
     next[target] = binding;
   }
   if (fromOlderVersion && next['nav:,'] === defaults['nav:,'] &&

@@ -57,6 +57,7 @@ interface LoopHabitTrackerProps {
   onArchive?: (habitId: string) => Promise<void>;
   /** Saves a full manual order, top to bottom, as habit ids. */
   onReorder?: (orderedIds: string[]) => Promise<void>;
+  onResetOrder?: () => Promise<void>;
   onDelete?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
   onCreate?: (anchor: HTMLButtonElement) => void;
@@ -465,6 +466,7 @@ function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
 
 export function LoopHabitTracker({
   onReorder,
+  onResetOrder,
   habits,
   plannedHabitOrder = [],
   historyLogs,
@@ -917,6 +919,11 @@ export function LoopHabitTracker({
             aria-label="Search habits"
             containerClassName="min-w-32 flex-1 sm:max-w-xs"
           />
+          {reorderable && onResetOrder && habits.some((habit) => habit.sortOrder !== undefined) && (
+            <button type="button" onClick={() => void onResetOrder()} className="h-10 shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Reset order
+            </button>
+          )}
           <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"

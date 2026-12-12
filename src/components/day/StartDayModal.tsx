@@ -18,6 +18,7 @@ import { formatDurationSeconds } from "../../utils/focusTime";
 import { dayRatingLabel } from "../../utils/dayRating";
 import { classifyStartDayPriority, START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "../../utils/startDayPriorities";
 import { toast } from "@/lib/toast";
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 interface StartDayModalProps {
   isOpen: boolean;
@@ -65,6 +66,8 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
+  const [confirmStartOpen, setConfirmStartOpen] = useState(false);
+  const [confirmedPriorities, setConfirmedPriorities] = useState<string[]>([]);
 
   if (!isOpen) return null;
 
@@ -98,8 +101,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     });
   };
 
-  const handleStart = async (priorities: string[] = selectedPriorities) => {
+  const handleStart = async (priorities: string[] = selectedPriorities, skipPriorities = false) => {
     if (startingRef.current) return;
+    // Starting without priorities is an explicit choice through "Skip Priorities".
+    if (priorities.length === 0 && !skipPriorities) return;
     startingRef.current = true;
     setStarting(true);
     try {
@@ -312,14 +317,14 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
         <div className="flex items-center gap-2 pt-2 border-t border-border/50">
           <button
             type="button"
-            disabled={starting} onClick={() => handleStart([])}
+            disabled={starting} onClick={() => { setConfirmedPriorities([]); setConfirmStartOpen(true); }}
             className="px-4 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
             Skip Priorities
           </button>
           <button
             type="button"
-            disabled={starting} onClick={() => handleStart()}
+            disabled={starting || selectedPriorities.length === 0} onClick={() => { setConfirmedPriorities(selectedPriorities); setConfirmStartOpen(true); }}
             className="flex-1 py-2.5 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md flex items-center justify-center gap-1.5"
           >
             <span>Start Today</span>
@@ -327,6 +332,14 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           </button>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmStartOpen}
+        onOpenChange={setConfirmStartOpen}
+        title="Start today?"
+        description="This starts the day cycle and opens today’s workspace. Confirm that you’re ready to begin."
+        confirmLabel={confirmedPriorities.length === 0 ? 'Start without priorities' : 'Start Today'}
+        onConfirm={() => handleStart(confirmedPriorities, confirmedPriorities.length === 0)}
+      />
     </EveningReviewShell>
   );
 }

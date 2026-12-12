@@ -64,6 +64,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const [announcement, setAnnouncement] = React.useState('');
   const completedInFlight = React.useRef(false);
   const optionsTrigger = React.useRef<HTMLButtonElement>(null);
+  const returnFocusElement = React.useRef<HTMLElement | null>(null);
   const createTaskTrigger = React.useRef<HTMLElement | null>(null);
   const progress = useTaskFocusProgress();
   const { allTasks, getTaskById, setTaskStatus, addTask } = useTasks();
@@ -122,6 +123,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     [normalizedSearch, otherTargets],
   );
   const lastClickedTaskIdRef = React.useRef<string | null>(null);
+  const keyboardRangeRef = React.useRef<{ anchorId: string; base: FocusTaskTarget[] } | null>(null);
 
   const handleTaskClick = (item: SegmentTask, event: React.MouseEvent) => {
     const selected = draft.some(target => target.taskId === item.id);
@@ -133,6 +135,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         setDraft(result.next);
         if (result.reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
         lastClickedTaskIdRef.current = item.id;
+        keyboardRangeRef.current = null;
         return;
       }
     }
@@ -140,6 +143,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     if (selected) {
       setDraft(items => items.filter(target => target.taskId !== item.id));
       lastClickedTaskIdRef.current = null;
+      keyboardRangeRef.current = null;
     } else {
       if (draft.length >= FOCUS_QUEUE_LIMIT) {
         toast.warning(`Queue limit reached (${FOCUS_QUEUE_LIMIT} items)`);
@@ -147,6 +151,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       }
       setDraft(items => [...items, focusTaskTarget(item)]);
       lastClickedTaskIdRef.current = item.id;
+      keyboardRangeRef.current = null;
     }
   };
 
@@ -157,7 +162,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   };
 
   const openPicker = async () => {
+    const activeElement = document.activeElement;
     if (!await timer.openFocusQueue(owner)) return;
+    returnFocusElement.current = activeElement instanceof HTMLElement && activeElement !== document.body ? activeElement : null;
     const current = timer.getActiveSession();
     const currentTask = current?.taskId ? getTaskById(current.taskId) : undefined;
     base.current = normalizeFocusQueue(current?.focusQueue);
@@ -386,13 +393,63 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         data-popup-frame="true"
         data-keyboard-primary-overlay
         onKeyDown={event => {
-          if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
-              !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-keyboard-item')) return;
-          const previous = shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:previous'));
-          if (!previous && !shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:next'))) return;
-          const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
-          const next = items[items.indexOf(event.target) + (previous ? -1 : 1)];
-          if (next) { event.preventDefault(); next.focus(); }
+          if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+          const target = event.target;
+          const isInput = target.matches('input, textarea, select, [contenteditable="true"]');
+          const isSearch = target.matches('[data-keyboard-search]');
+          const kindTab = target.closest<HTMLElement>('[data-focus-kind-tab]');
+          const row = target.closest<HTMLElement>('[data-focus-picker-item]');
+          if ((kindTab || row) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            event.preventDefault();
+            const order = ['Tasks', 'Habits', 'Goals'] as const;
+            const index = order.indexOf(kind);
+            const next = order[(index + (event.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
+            setKind(next);
+            const dialog = event.currentTarget;
+            requestAnimationFrame(() => dialog.querySelector<HTMLElement>(`[data-focus-kind-tab="${next}"]`)?.focus({ preventScroll: true }));
+            return;
+          }
+          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (row || isSearch)) {
+            const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(`[data-focus-picker-item="${kind}"]`));
+            if (!rows.length) return;
+            event.preventDefault();
+            const currentIndex = row ? rows.indexOf(row) : event.key === 'ArrowDown' ? -1 : rows.length;
+            const nextIndex = Math.max(0, Math.min(rows.length - 1, currentIndex + (event.key === 'ArrowDown' ? 1 : -1)));
+            const nextRow = rows[nextIndex];
+            if (event.shiftKey && kind === 'Tasks') {
+              const targetId = nextRow.dataset.focusPickerId;
+              if (!targetId) return;
+              const anchorId = keyboardRangeRef.current?.anchorId ?? lastClickedTaskIdRef.current ?? row?.dataset.focusPickerId ?? targetId;
+              if (!keyboardRangeRef.current) keyboardRangeRef.current = { anchorId, base: draft };
+              const range = keyboardRangeRef.current;
+              const result = appendFocusQueueRange(range.base, tasks, range.anchorId, targetId, FOCUS_QUEUE_LIMIT);
+              setDraft(result.next);
+              if (result.reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
+            } else if (!event.shiftKey) keyboardRangeRef.current = null;
+            nextRow.focus({ preventScroll: true });
+            nextRow.scrollIntoView({ block: 'nearest' });
+            return;
+          }
+          if (row && event.shiftKey && event.key === 'Enter' && kind === 'Tasks') {
+            event.preventDefault();
+            const anchorId = keyboardRangeRef.current?.anchorId ?? lastClickedTaskIdRef.current ?? row.dataset.focusPickerId;
+            const anchorIndex = tasks.findIndex(item => item.id === anchorId);
+            const rowIndex = tasks.findIndex(item => item.id === row.dataset.focusPickerId);
+            if (anchorIndex >= 0 && rowIndex >= 0) {
+              const idsInRange = new Set(tasks.slice(Math.min(anchorIndex, rowIndex), Math.max(anchorIndex, rowIndex) + 1).map(item => item.id));
+              setDraft(items => items.filter(item => !idsInRange.has(item.taskId)));
+              lastClickedTaskIdRef.current = null;
+              keyboardRangeRef.current = null;
+            }
+            return;
+          }
+          if (settings.enableShortcuts && !isInput && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && target.hasAttribute('data-keyboard-item')) {
+            const previous = shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:previous'));
+            if (!previous && !shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:next'))) return;
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
+            const next = items[items.indexOf(target) + (previous ? -1 : 1)];
+            if (next) { event.preventDefault(); next.focus(); }
+          }
         }}
         onEscapeKeyDown={event => {
           if (!keyboardDrag) return;
@@ -401,7 +458,13 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
           setKeyboardDrag(undefined);
           setAnnouncement('Reorder cancelled.');
         }}
-        onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          const element = returnFocusElement.current;
+          returnFocusElement.current = null;
+          // Preserve the keyboard workflow that opened the picker; the queue trigger is not a focus destination by itself.
+          if (element?.isConnected && !element.closest('[inert], [data-route-inactive]')) element.focus({ preventScroll: true });
+        }}
         className="pointer-events-none fixed left-1/2 top-1/2 z-[10021] flex max-h-[min(92dvh,800px)] w-[min(95vw,1080px)] -translate-x-1/2 -translate-y-1/2 flex-col items-stretch gap-3 bg-transparent p-0 text-foreground shadow-none border-0 outline-none lg:flex-row lg:items-start lg:justify-center lg:gap-4"
       >
         {/* Main Picker Modal Card */}
@@ -446,12 +509,14 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
 
             {/* Kind switchers & single-line bucket filters */}
             <div className="flex shrink-0 flex-col gap-2.5 border-b border-border/50 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-              <div className="inline-flex w-fit shrink-0 gap-1 rounded-2xl bg-muted/60 p-1">
+              <div role="tablist" aria-label="Focus item type" className="inline-flex w-fit shrink-0 gap-1 rounded-2xl bg-muted/60 p-1">
                 {(['Tasks', 'Habits', 'Goals'] as const).map(value => (
                   <button
                     type="button"
+                    role="tab"
                     key={value}
-                    aria-pressed={kind === value}
+                    data-focus-kind-tab={value}
+                    aria-selected={kind === value}
                     onClick={() => setKind(value)}
                     className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       kind === value
@@ -488,7 +553,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             {kind === 'Tasks' && tasks.length > 0 && (
               <div className="flex shrink-0 items-center justify-between gap-2 px-0.5 text-xs">
                 <span className="hidden text-muted-foreground font-medium sm:inline">
-                  Tip: Hold <span className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold">Shift</span> + click to pick a range
+                  Tip: Hold <span className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold">Shift</span> + click or use Shift + ↑ / ↓ for a range
                 </span>
                 <button
                   type="button"
@@ -512,6 +577,8 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                     <button
                       key={item.id}
                       type="button"
+                      data-focus-picker-item="Tasks"
+                      data-focus-picker-id={item.id}
                       aria-pressed={selected}
                       disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
                       onClick={(event) => handleTaskClick(item, event)}
@@ -542,7 +609,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                     const target = focusHabitTarget(habit);
                     const tracked = session?.focusHabit?.habitId === habit.id;
                     return (
-                      <button key={habit.id} type="button" aria-pressed={tracked} onClick={() => timer.setFocusHabit(tracked ? null : target)} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tracked ? 'border-primary/40 bg-primary/15 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
+                      <button key={habit.id} type="button" data-focus-picker-item="Habits" data-focus-picker-id={habit.id} aria-pressed={tracked} onClick={() => timer.setFocusHabit(tracked ? null : target)} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tracked ? 'border-primary/40 bg-primary/15 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
                         <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${tracked ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
                           {tracked && <Check className="h-3.5 w-3.5" />}
                         </span>
@@ -564,7 +631,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                     const selected = draft.some(item => item.taskId === target.taskId);
                     const seconds = progress(target.taskId).totalSeconds;
                     return (
-                      <button key={target.taskId} type="button" aria-pressed={selected} disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT} onClick={() => setDraft(items => selected ? items.filter(item => item.taskId !== target.taskId) : [...items, target])} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'border-primary/40 bg-primary/10 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
+                    <button key={target.taskId} type="button" data-focus-picker-item="Goals" data-focus-picker-id={target.taskId} aria-pressed={selected} disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT} onClick={() => setDraft(items => selected ? items.filter(item => item.taskId !== target.taskId) : [...items, target])} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'border-primary/40 bg-primary/10 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
                         <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
                           {selected && <Check className="h-3.5 w-3.5" />}
                         </span>

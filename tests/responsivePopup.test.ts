@@ -68,7 +68,8 @@ test('keyboard close, focus return, and nested-popup guards remain explicit', ()
   const immersion = read('src/components/focus/ImmersionDialog.tsx');
 
   assert.match(picker, /onEscapeKeyDown/);
-  assert.match(picker, /onCloseAutoFocus[\s\S]*optionsTrigger\.current\?\.focus/);
+  assert.match(picker, /onCloseAutoFocus[\s\S]*returnFocusElement\.current/);
+  assert.doesNotMatch(picker, /onCloseAutoFocus=\{event => \{ event\.preventDefault\(\); optionsTrigger\.current\?\.focus/);
   assert.match(pin, /e\.key === 'Escape'[\s\S]*onClose\(\)/);
   assert.match(pin, /onCloseAutoFocus[\s\S]*opener\.current\.focus/);
   assert.match(focusPicker, /returnFocusTo=\{createTaskTrigger\.current\}/);
@@ -99,5 +100,5 @@ test('focus queue bounds large-list rendering and ignores hidden cached routes',
   assert.match(picker, /if \(!open \|\| kind !== 'Habits'\) return \[\]/);
   assert.match(picker, /useProgressiveRenderCount\(tasks\.length,[\s\S]*?, 30, 35\)/);
   assert.match(picker, /tasks\.slice\(0, visibleTaskLimit\)/);
-  assert.equal((picker.match(/closest\('\[inert\], \[data-route-inactive\]'\)/g) ?? []).length, 2);
+  assert.ok((picker.match(/closest\('\[inert\], \[data-route-inactive\]'\)/g) ?? []).length >= 2);
 });

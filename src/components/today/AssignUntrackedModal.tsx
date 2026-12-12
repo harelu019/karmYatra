@@ -14,6 +14,8 @@ import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useHabits } from '@/hooks/useHabits';
+import { useGoals } from '@/hooks/useGoals';
 import { toast } from '@/lib/toast';
 import { formatTaskDate, formatTaskTime, overdueTaskReason } from '@/utils/taskLists';
 import {
@@ -23,6 +25,7 @@ import {
   type UntrackedTaskTab,
 } from '@/utils/untrackedTaskSelector';
 import type { SegmentTask } from '@/types/tasks';
+import { moveSelectionIndex, moveTargetKind, toggleSingleTarget } from '@/utils/singleTargetSelection';
 
 interface Props {
   anchorElement?: HTMLElement | null;
@@ -114,7 +117,9 @@ function AssignUntrackedForm({
   } = useTasks();
   const { getCategory } = useCategories();
   const { save: saveChill } = useChillSessions();
-  const { addSession, getFocusSecondsForTask } = useFocusSessions();
+  const { addSession, getFocusSecondsForTask, getFocusSecondsForGoal } = useFocusSessions();
+  const { savedHabits } = useHabits(effectiveDateId);
+  const { goals } = useGoals();
 
   const tabOptions = useMemo<ReadonlyArray<{ id: UntrackedTaskTab; label: string }>>(
     () => [
@@ -144,6 +149,9 @@ function AssignUntrackedForm({
   const [startClock, setStartClock] = useState(initialStartClock);
   const [endClock, setEndClock] = useState(initialEndClock);
   const [mode, setMode] = useState<'existing' | 'new' | 'chill'>(totalCandidateCount > 0 ? 'existing' : 'new');
+  const [targetKind, setTargetKind] = useState<'task' | 'habit' | 'goal'>('task');
+  const [habitId, setHabitId] = useState('');
+  const [goalId, setGoalId] = useState('');
   const [taskTab, setTaskTab] = useState<UntrackedTaskTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [taskId, setTaskId] = useState<string>(initialList[0]?.id ?? '');
@@ -157,6 +165,7 @@ function AssignUntrackedForm({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const newTaskInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const entityOptionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const categoryNameLookup = useCallback(
     (categoryId?: string) => getCategory(categoryId)?.name,
@@ -182,6 +191,33 @@ function AssignUntrackedForm({
     () => allCandidateTasks.find((item) => item.id === taskId),
     [allCandidateTasks, taskId],
   );
+  const timeHabits = useMemo(
+    () => savedHabits.filter((habit) => habit.type === 'time_based' && !habit.archivedAt && habit.id),
+    [savedHabits],
+  );
+  const availableGoals = useMemo(
+    () => goals.filter((goal) => goal.status === 'active' || goal.status === 'wishlist'),
+    [goals],
+  );
+  const visibleHabits = useMemo(
+    () => timeHabits.filter((habit) => habit.name.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())),
+    [timeHabits, searchQuery],
+  );
+  const visibleGoals = useMemo(
+    () => availableGoals.filter((goal) => goal.title.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())),
+    [availableGoals, searchQuery],
+  );
+  const selectedHabit = timeHabits.find((habit) => habit.id === habitId);
+  const selectedGoal = availableGoals.find((goal) => goal.id === goalId);
+
+  useEffect(() => {
+    if (!habitId) return; // Empty selection is intentional and must stay empty.
+    if (!timeHabits.some((habit) => habit.id === habitId)) setHabitId(visibleHabits[0]?.id ?? '');
+  }, [timeHabits, visibleHabits, habitId]);
+  useEffect(() => {
+    if (!goalId) return;
+    if (!availableGoals.some((goal) => goal.id === goalId)) setGoalId(visibleGoals[0]?.id ?? '');
+  }, [availableGoals, visibleGoals, goalId]);
 
   const effectiveStartMs = useMemo(() => {
     if (!allowTimeAdjustment || startClock === initialStartClock) return startedAt;
@@ -216,6 +252,7 @@ function AssignUntrackedForm({
 
   // Keep selected task valid if visible list changes while previous selection disappeared
   useEffect(() => {
+    if (!taskId) return; // Empty selection is intentional and can be restored with Enter.
     if (taskId && allCandidateTasks.some((item) => item.id === taskId)) return;
     setTaskId(visibleTasks[0]?.id ?? allCandidateTasks[0]?.id ?? '');
   }, [taskId, visibleTasks, allCandidateTasks]);
@@ -228,14 +265,42 @@ function AssignUntrackedForm({
     return () => cancelAnimationFrame(frame);
   }, [isOpen, mode]);
 
+  const selectTargetKind = (next: 'task' | 'habit' | 'goal') => {
+    if (next === targetKind) return;
+    setTargetKind(next);
+    // A selection is global across tabs, so switching entity type clears the previous target.
+    setTaskId('');
+    setHabitId('');
+    setGoalId('');
+  };
+
   const handleTaskListKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!visibleTasks.length) return;
+    if (event.key === 'Enter') return; // Native button activation toggles the one active row.
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
+    if (targetKind === 'habit') {
+      if (!visibleHabits.length) return;
+      const current = visibleHabits.findIndex((item) => item.id === habitId);
+      const next = moveSelectionIndex(current, visibleHabits.length, event.key === 'ArrowDown' ? 1 : -1);
+      setHabitId(visibleHabits[next].id);
+      const node = entityOptionRefs.current.get(visibleHabits[next].id);
+      node?.scrollIntoView({ block: 'nearest' });
+      node?.focus({ preventScroll: true });
+      return;
+    }
+    if (targetKind === 'goal') {
+      if (!visibleGoals.length) return;
+      const current = visibleGoals.findIndex((item) => item.id === goalId);
+      const next = moveSelectionIndex(current, visibleGoals.length, event.key === 'ArrowDown' ? 1 : -1);
+      setGoalId(visibleGoals[next].id);
+      const node = entityOptionRefs.current.get(visibleGoals[next].id);
+      node?.scrollIntoView({ block: 'nearest' });
+      node?.focus({ preventScroll: true });
+      return;
+    }
+    if (!visibleTasks.length) return;
     const currentIdx = visibleTasks.findIndex((item) => item.id === taskId);
-    const nextIdx = event.key === 'ArrowDown'
-      ? (currentIdx + 1) % visibleTasks.length
-      : (currentIdx - 1 + visibleTasks.length) % visibleTasks.length;
+    const nextIdx = moveSelectionIndex(currentIdx, visibleTasks.length, event.key === 'ArrowDown' ? 1 : -1);
     const nextTask = visibleTasks[nextIdx];
     if (nextTask) {
       setTaskId(nextTask.id);
@@ -244,6 +309,28 @@ function AssignUntrackedForm({
       node?.focus({ preventScroll: true });
     }
   };
+
+  // Keep entity navigation separate from task date buckets: Left/Right changes the target type.
+  const handleEntityTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = moveTargetKind(targetKind, event.key === 'ArrowRight' ? 1 : -1);
+    selectTargetKind(next);
+    requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onSlash = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      event.preventDefault();
+      searchInputRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onSlash);
+    return () => document.removeEventListener('keydown', onSlash);
+  }, [isOpen]);
 
   const renderTaskMeta = (task: SegmentTask, tab: UntrackedTaskTab): string => {
     const parts: string[] = [];
@@ -293,6 +380,35 @@ function AssignUntrackedForm({
         saveChill(record);
         onAssigned();
         toast.success('Untracked time logged as Break');
+        return;
+      }
+      if (targetKind === 'habit') {
+        if (!selectedHabit) throw new Error('Please select a time-based habit');
+        await addSession({
+          recordId: `untracked_${clampedStartMs}_habit_${selectedHabit.id}`,
+          mode: 'pomodoro', phase: 'focus', completed: true, isManual: true,
+          durationSeconds: seconds, targetDurationSeconds: seconds,
+          startedAt: new Date(clampedStartMs).toISOString(), endedAt: new Date(clampedEndMs).toISOString(),
+          habitAttributions: [{ habitId: selectedHabit.id, name: selectedHabit.name, trackMinutes: true, expectedSeconds: selectedHabit.targetFocusMinutes ? selectedHabit.targetFocusMinutes * 60 : undefined, durationSeconds: seconds }],
+          categoryId: selectedHabit.categoryId ?? null,
+          notes: focusNotes.trim() || 'Assigned from untracked time',
+        });
+        onAssigned();
+        toast.success(`Time assigned to ${selectedHabit.name}`);
+        return;
+      }
+      if (targetKind === 'goal') {
+        if (!selectedGoal) throw new Error('Please select a goal');
+        await addSession({
+          recordId: `untracked_${clampedStartMs}_goal_${selectedGoal.id}`,
+          mode: 'pomodoro', phase: 'focus', completed: true, isManual: true,
+          durationSeconds: seconds, targetDurationSeconds: seconds,
+          startedAt: new Date(clampedStartMs).toISOString(), endedAt: new Date(clampedEndMs).toISOString(),
+          goalId: selectedGoal.id, goalTitle: selectedGoal.title,
+          notes: focusNotes.trim() || 'Assigned from untracked time',
+        });
+        onAssigned();
+        toast.success(`Time assigned to ${selectedGoal.title}`);
         return;
       }
       let task = selectedTask;
@@ -420,8 +536,16 @@ function AssignUntrackedForm({
               )}
             </div>
           )}
+          <div className="neu-track flex gap-1 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Assign time to" onKeyDown={handleEntityTabKeyDown}>
+            {([['task', 'Task'], ['habit', 'Habit'], ['goal', 'Goal']] as const).map(([kind, label]) => (
+              <button key={kind} type="button" role="tab" aria-selected={targetKind === kind} onClick={() => selectTargetKind(kind)}
+                className={cn('neu-control flex-1 rounded-lg px-2 py-2 text-xs sm:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', targetKind === kind ? 'bg-card font-semibold text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                {label}
+              </button>
+            ))}
+          </div>
           {/* Primary mode switcher */}
-          <div className="neu-track flex gap-1 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Time assignment mode">
+          {targetKind === 'task' && <div className="neu-track flex gap-1 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Task assignment mode">
             {([
               ['existing', 'Existing task'],
               ['new', 'New task'],
@@ -446,9 +570,30 @@ function AssignUntrackedForm({
                 </button>
               );
             })}
-          </div>
+          </div>}
 
-          {mode === 'existing' ? (
+          {targetKind === 'habit' || targetKind === 'goal' ? (
+            <div className="space-y-3">
+              <div className="relative">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input ref={searchInputRef} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={`Search ${targetKind}s…`} aria-label={`Search ${targetKind}s`} className="h-10 rounded-xl pl-9 text-sm" />
+              </div>
+              <p className="text-xs text-muted-foreground">The full interval will be logged to one selected {targetKind}. No habit checkmark or numeric value will be changed.</p>
+              <div role="listbox" aria-label={`${targetKind === 'habit' ? 'Time-based habits' : 'Goals'}`} onKeyDown={handleTaskListKeyDown} className="neu-inset max-h-[min(34dvh,15rem)] space-y-1 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-muted/20 p-1.5">
+                {targetKind === 'habit' ? visibleHabits.map((habit) => (
+                  <button key={habit.id} ref={(node) => node ? entityOptionRefs.current.set(habit.id, node) : entityOptionRefs.current.delete(habit.id)} type="button" role="option" aria-selected={habit.id === habitId} onClick={() => setHabitId((current) => toggleSingleTarget(current, habit.id))} className={cn('w-full rounded-xl border px-3 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', habit.id === habitId ? 'border-amber-500/45 bg-amber-500/10' : 'border-transparent hover:bg-card/80')}>
+                    <span className="font-medium">{habit.name}</span><span className="ml-2 text-xs text-muted-foreground">Time-based</span>
+                  </button>
+                )) : visibleGoals.map((goal) => (
+                  <button key={goal.id} ref={(node) => node ? entityOptionRefs.current.set(goal.id, node) : entityOptionRefs.current.delete(goal.id)} type="button" role="option" aria-selected={goal.id === goalId} onClick={() => setGoalId((current) => toggleSingleTarget(current, goal.id))} className={cn('w-full rounded-xl border px-3 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', goal.id === goalId ? 'border-amber-500/45 bg-amber-500/10' : 'border-transparent hover:bg-card/80')}>
+                    <span className="font-medium">{goal.title}</span><span className="ml-2 text-xs text-muted-foreground">{Math.floor(getFocusSecondsForGoal(goal.id) / 60)}m logged</span>
+                  </button>
+                ))}
+                {((targetKind === 'habit' && visibleHabits.length === 0) || (targetKind === 'goal' && visibleGoals.length === 0)) && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching {targetKind === 'habit' ? 'time-based habits' : 'goals'}.</p>}
+              </div>
+              <div className="space-y-1.5"><Label htmlFor="untracked-entity-focus-notes" className="text-xs font-medium">Session notes &amp; remarks <span className="text-muted-foreground">(optional)</span></Label><textarea id="untracked-entity-focus-notes" rows={2} maxLength={2000} value={focusNotes} onChange={(event) => setFocusNotes(event.target.value)} placeholder="What did you work on?" className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring" /></div>
+            </div>
+          ) : mode === 'existing' ? (
             <div
               key="mode-existing"
               className="ui-enter-surface space-y-3"
@@ -544,7 +689,7 @@ function AssignUntrackedForm({
                           type="button"
                           role="option"
                           aria-selected={isSelected}
-                          onClick={() => setTaskId(task.id)}
+                          onClick={() => setTaskId((current) => toggleSingleTarget(current, task.id))}
                           className={cn(
                             'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             isSelected
@@ -759,9 +904,9 @@ function AssignUntrackedForm({
           <Button
             className="border-amber-400 bg-amber-300 text-amber-950 hover:bg-amber-400"
             onClick={() => void save()}
-            disabled={saving || Boolean(timeRangeError) || (mode === 'new' ? !title.trim() : mode === 'existing' && !selectedTask)}
+            disabled={saving || Boolean(timeRangeError) || (targetKind === 'habit' ? !selectedHabit : targetKind === 'goal' ? !selectedGoal : mode === 'new' ? !title.trim() : mode === 'existing' && !selectedTask)}
           >
-            {saving ? 'Saving…' : mode === 'chill' ? 'Log as Break' : 'Assign time'}
+            {saving ? 'Saving…' : targetKind === 'task' && mode === 'chill' ? 'Log as Break' : 'Assign time'}
           </Button>
         </DialogFooter>
       </DialogContent>

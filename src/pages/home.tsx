@@ -103,7 +103,7 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [location, setLocation] = useLocation();
   const search = useSearch();
-  const { todayId, currentDayState, loading: dayLoading, todayRecord, dayRecords, openDay, isYesterdayOpen, reopenDay } = useDayCycle();
+  const { todayId, yesterdayRecord, currentDayState, loading: dayLoading, todayRecord, dayRecords, openDay, isYesterdayOpen, reopenDay } = useDayCycle();
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
@@ -150,8 +150,17 @@ export default function HomePage() {
   const now = new Date(useWallClock());
   const { settings } = useSettings();
   const showKeyboardHints = useShortcutHints(settings);
-  const isTodayClosedView = Boolean(todayRecord?.status === 'closed' && !isYesterdayOpen);
+  const configuredStartHasPassed = isClockPassedForDate(todayId, settings.dayStartTime, 'start', undefined, now.getTime());
+  // After the activity date rolls over, keep yesterday's closure card visible until today's configured start.
+  const closedSummaryRecord = todayRecord?.status === 'closed' && !isYesterdayOpen
+    ? todayRecord
+    : currentDayState === 'not_started' && !configuredStartHasPassed && yesterdayRecord?.status === 'closed'
+      ? yesterdayRecord
+      : null;
+  const isTodayClosedView = Boolean(closedSummaryRecord);
   const isNotStartedView = Boolean(currentDayState === 'not_started' && !isYesterdayOpen && !dayLoading);
+  const shouldShowStartDayCard = isNotStartedView && configuredStartHasPassed;
+  const isWaitingForStartTime = isNotStartedView && !configuredStartHasPassed && !closedSummaryRecord;
   const isBedtimeReached = Boolean(
     todayRecord?.status === 'open'
     && !isYesterdayOpen
@@ -163,10 +172,10 @@ export default function HomePage() {
   };
   useEffect(() => {
     // When Today shows the inline StartDayCard, do not cover it with a redundant modal popup on arrival.
-    if (isNotStartedView) return;
+    if (shouldShowStartDayCard) return;
     if (!user?.uid || dayLoading || currentDayState !== 'not_started' || isYesterdayOpen) return;
     if (!settings.autoPromptStartDay) return;
-    if (!isClockPassedForDate(todayId, settings.dayStartTime, 'start', undefined, now.getTime())) return;
+    if (!configuredStartHasPassed) return;
     if (endDayModalOpen || journalDate || inspectingTask) return;
     const key = `karmyatra:start-prompted:${user.uid}:${todayId}`;
     try {
@@ -175,13 +184,13 @@ export default function HomePage() {
     } catch {}
     setStartDayModalOpen(true);
   }, [
-    isNotStartedView,
+    shouldShowStartDayCard,
     user?.uid,
     dayLoading,
     currentDayState,
     isYesterdayOpen,
     settings.autoPromptStartDay,
-    settings.dayStartTime,
+    configuredStartHasPassed,
     todayId,
     now,
     endDayModalOpen,
@@ -1270,14 +1279,14 @@ export default function HomePage() {
         </div>
       </div>
 
-      {isNotStartedView ? (
+      {shouldShowStartDayCard ? (
         <div key="start-day-card" className="ui-enter-surface">
           <StartDayCard />
         </div>
-      ) : isTodayClosedView && todayRecord ? (
+      ) : isTodayClosedView && closedSummaryRecord ? (
         <div key="closed-day-summary" className="ui-enter-surface">
           <ClosedDaySummaryCard
-            dayRecord={todayRecord}
+            dayRecord={closedSummaryRecord}
             todayId={todayId}
             tasks={todayTasks}
             habits={scheduledHabits}
@@ -1287,12 +1296,17 @@ export default function HomePage() {
             sessions={sessions}
             chillSessions={chillSessions}
             onReopen={async () => {
-              await reopenDay(todayId);
+              await reopenDay(closedSummaryRecord.dateId);
               toast.success('Day reopened — active workspace restored.');
             }}
             onInspectFullSummary={() => setDaySummaryOpen(true)}
           />
         </div>
+      ) : isWaitingForStartTime ? (
+        <section key="waiting-for-start" aria-live="polite" className="app-panel rounded-3xl border border-border/80 bg-card/85 px-5 py-8 text-center shadow-sm sm:px-8">
+          <p className="font-serif text-lg font-bold text-foreground">Your day setup opens at {settings.dayStartTime}</p>
+          <p className="mt-2 text-sm text-muted-foreground">The day has not started yet. You can still review your closed-day summary or return when your configured start time arrives.</p>
+        </section>
       ) : (
         <div key="active-day-workspace" className="ui-enter-surface flex flex-col gap-5">
             {/* ── 3. Subject / Category Filter Bar ── */}

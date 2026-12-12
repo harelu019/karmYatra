@@ -19,9 +19,10 @@ The supplied implementation plan remains the best ordered checklist. The merge w
 - Verify Powerball priority/category actions apply to the dragged occurrence and preserve series data; add a regression test first.
 - Check full-screen popup sizing inside transformed page wrappers and move clipped capture syntax guides to the floating layer.
 - Migrate remaining popup forms to the shared shell where doing so improves phone reachability, fixed actions, and scrolling. The new primitives alone do not ensure all existing popups use them.
-- Add `/` to the Assign Untracked Time search, with keyboard hint and focus behavior consistent with other search fields.
-- Add a reset action for the manual habit order if the selected ordering model is retained.
-- Check and fix (with tests) the current streak before today's completion, reminders/alerts above dialogs, and any remaining rating-scale display paths.
+- Assign Untracked Time now has `/` search focus, Task/Habit/Goal destinations, and single-target selection. Verify the complete dialog keyboard path and browser focus behavior at supported viewport widths.
+- A Reset order action now clears the manual habit order back to the day-plan default; verify on a real habit workspace and with offline sync.
+- Zero-value habit trend bars now use a thin muted baseline instead of a minimum 3% filled bar, so no activity no longer reads as small positive activity.
+- The open-today streak bug has now been fixed and regression-tested. The reminder count/raise behavior has also been restored; verify its stacking in a real browser and check any remaining rating-scale display paths.
 - Resolve the lockfile/install mismatch reported by the supplied plan without losing the pre-existing `package-lock.json` edits. Confirm a clean `npm ci` in a disposable checkout.
 
 ### P1 — Keyboard workflow consistency
@@ -57,7 +58,7 @@ Do not split by line count alone. When changing a hotspot, extract a cohesive po
 
 ### P2 — Contributor and release readiness
 
-- Run `npm ci` from a clean checkout and make it a documented/CI gate; the supplied plan reported lockfile drift. Keep npm canonical unless Bun support is deliberately maintained.
+- `npm ci --dry-run --ignore-scripts` now passes and reports the lockfile up to date. A true clean-checkout `npm ci` remains a CI/release gate. The supplied plan's earlier lockfile drift does not reproduce in this checkout.
 - Add a pull request checklist that names the relevant frontend/native checks and responsive/motion checks. `npm run lint` is only a TypeScript check, not a separate lint rule set.
 - The README now reports v1.19.0 and links the contributor guide. Select a license before presenting the project as open source; do not infer a license from dependencies or a GitHub repository being public.
 - The v1.18 ZIP's `docs/KAALCHAKRA.md` describes the old route and fields. Do not restore it over `docs/GOAL_CALENDAR.md`; if retained as history, label it clearly as superseded.
@@ -67,6 +68,11 @@ Do not split by line count alone. When changing a hotspot, extract a cohesive po
 - `npm run typecheck`: passed before this audit document and the latest comment-only edits.
 - `npm run build`: passed; Vite emitted existing dependency annotation and mixed import warnings.
 - `npm run tauri:build`: completed successfully for Windows x64 and produced NSIS and MSI bundles.
+- `npm test`: passed, 162/162 test files after current feature and audit changes.
+- `npm run typecheck`: passed after current source changes.
+- `npm run build`: passed after current source changes; the existing Vite/Zod annotation and mixed import warnings remain.
+- `npm ci --dry-run --ignore-scripts`: passed with lockfile up to date.
 - `git diff --check`: passed after documentation and comment edits.
-- The full frontend and native test suites and interactive browser checks have not been run in this session.
+- Authenticated browser interaction and reduced-motion screenshots could not be checked because the local browser has no workspace. The newer `npm test` result covers frontend test files; native Rust tests have not been rerun in this follow-up.
+- A final `npm run tauri:build` is being run after this audit update; record its result and generated artifact paths when complete.
 

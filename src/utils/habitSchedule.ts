@@ -162,6 +162,9 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
     if (isComplete(habit, history, id)) {
       run += 1;
       best = Math.max(best, run);
+    } else if (offset === 0) {
+      // Today is still open. An unfinished today is not a break yet, so it is ignored.
+      continue;
     } else {
       best = Math.max(best, run);
       lastBrokenDate = id;
@@ -175,7 +178,11 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
     if (!isScheduledOnDate(habit, day)) continue;
     const id = dateId(day);
     if (isSkipped(habit, history, id)) continue;
-    if (!isScheduledAndComplete(habit, history, id)) break;
+    if (!isScheduledAndComplete(habit, history, id)) {
+      // Today can still be finished later, so an open today keeps yesterday's streak alive.
+      if (offset === 0) continue;
+      break;
+    }
     current += 1;
   }
 

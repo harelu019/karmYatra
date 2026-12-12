@@ -75,6 +75,7 @@ interface UseHabitsReturn {
   removeAllDayHabit: (habitId: string) => Promise<void>;
   editHabit: (habitId: string, updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>) => Promise<void>;
   reorderHabits: (orderedIds: string[]) => Promise<void>;
+  resetHabitOrder: () => Promise<void>;
   archiveHabit: (habitId: string) => Promise<void>;
   unarchiveHabit: (habitId: string) => Promise<void>;
   deleteHabit: (habitId: string) => Promise<void>;
@@ -1118,6 +1119,25 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     }
   };
 
+  const resetHabitOrder: UseHabitsReturn['resetHabitOrder'] = async () => {
+    const clearOrder = (items: HabitDefinition[] | undefined) => normalizeHabits(items).map((habit) =>
+      habit.sortOrder === undefined ? habit : { ...habit, sortOrder: undefined, updatedAt: Timestamp.now() },
+    );
+    const libraryChanges = Object.fromEntries(savedHabits
+      .filter((habit) => habit.sortOrder !== undefined)
+      .map((habit) => [habit.id, { ...habit, sortOrder: undefined, updatedAt: Timestamp.now() }]));
+    if (Object.keys(libraryChanges).length === 0) return;
+    const nextSegments = segments.map((segment) => ({ ...segment, habits: clearOrder(segment.habits) }));
+    const nextAllDayHabits = clearOrder(allDayHabits);
+    const nextSegmentTemplates = segmentTemplates.map((template) => ({ ...template, habits: clearOrder(template.habits) }));
+    const nextDayTemplates = dayTemplates.map((template) => ({
+      ...template,
+      allDayHabits: clearOrder(template.allDayHabits),
+      segments: template.segments.map((segment) => ({ ...segment, habits: clearOrder(segment.habits) })),
+    }));
+    await persistHabitsAndTemplates(nextSegments, wishlistHabits, nextAllDayHabits, nextSegmentTemplates, nextDayTemplates, historyLogs, defaultSleep, undefined, libraryChanges);
+  };
+
   const archiveHabit = async (habitId: string): Promise<void> => {
     await updateHabitEverywhere(habitId, (habit) => ({
       ...habit,
@@ -1463,6 +1483,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     removeAllDayHabit,
     editHabit,
     reorderHabits,
+    resetHabitOrder,
     archiveHabit,
     unarchiveHabit,
     deleteHabit,
