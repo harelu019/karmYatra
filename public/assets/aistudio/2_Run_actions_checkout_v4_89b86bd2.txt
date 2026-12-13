@@ -1,0 +1,73 @@
+2026-12-13T05:36:11.8730843Z ##[group]Run actions/checkout@v4
+2026-12-13T05:36:11.8731551Z with:
+2026-12-13T05:36:11.8731933Z   repository: nmn-programmer/karmYatra
+2026-12-13T05:36:11.8735189Z   token: ***
+2026-12-13T05:36:11.8735555Z   ssh-strict: true
+2026-12-13T05:36:11.8735923Z   ssh-user: git
+2026-12-13T05:36:11.8736297Z   persist-credentials: true
+2026-12-13T05:36:11.8736862Z   clean: true
+2026-12-13T05:36:11.8737230Z   sparse-checkout-cone-mode: true
+2026-12-13T05:36:11.8737655Z   fetch-depth: 1
+2026-12-13T05:36:11.8738012Z   fetch-tags: false
+2026-12-13T05:36:11.8738375Z   show-progress: true
+2026-12-13T05:36:11.8738743Z   lfs: false
+2026-12-13T05:36:11.8739082Z   submodules: false
+2026-12-13T05:36:11.8739443Z   set-safe-directory: true
+2026-12-13T05:36:11.8739853Z   allow-unsafe-pr-checkout: false
+2026-12-13T05:36:11.8740418Z ##[endgroup]
+2026-12-13T05:36:12.0872287Z Syncing repository: nmn-programmer/karmYatra
+2026-12-13T05:36:12.0888515Z ##[group]Getting Git version info
+2026-12-13T05:36:12.0891152Z Working directory is '/home/runner/work/karmYatra/karmYatra'
+2026-12-13T05:36:12.0919951Z [command]/usr/bin/git version
+2026-12-13T05:36:12.1084012Z git version 2.56.1
+2026-12-13T05:36:12.1131049Z ##[endgroup]
+2026-12-13T05:36:12.1146039Z Temporarily overriding HOME='/home/runner/work/_temp/5841b699-f8c1-4ac3-84e2-183561fa6b5b' before making global git config changes
+2026-12-13T05:36:12.1163185Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-13T05:36:12.1165152Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/karmYatra/karmYatra
+2026-12-13T05:36:12.1205717Z Deleting the contents of '/home/runner/work/karmYatra/karmYatra'
+2026-12-13T05:36:12.1211576Z ##[group]Initializing the repository
+2026-12-13T05:36:12.1218441Z [command]/usr/bin/git init /home/runner/work/karmYatra/karmYatra
+2026-12-13T05:36:12.1325366Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-13T05:36:12.1327278Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-13T05:36:12.1342219Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-13T05:36:12.1344314Z hint: call:
+2026-12-13T05:36:12.1344939Z hint:
+2026-12-13T05:36:12.1345663Z hint: 	git config --global init.defaultBranch <name>
+2026-12-13T05:36:12.1346725Z hint:
+2026-12-13T05:36:12.1347604Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-13T05:36:12.1348887Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-13T05:36:12.1349885Z hint:
+2026-12-13T05:36:12.1350494Z hint: 	git branch -m <name>
+2026-12-13T05:36:12.1351164Z hint:
+2026-12-13T05:36:12.1352072Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-13T05:36:12.1353479Z Initialized empty Git repository in /home/runner/work/karmYatra/karmYatra/.git/
+2026-12-13T05:36:12.1356054Z [command]/usr/bin/git remote add origin https://github.com/nmn-programmer/karmYatra
+2026-12-13T05:36:12.1403669Z ##[endgroup]
+2026-12-13T05:36:12.1404768Z ##[group]Disabling automatic garbage collection
+2026-12-13T05:36:12.1405895Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-13T05:36:12.1446221Z ##[endgroup]
+2026-12-13T05:36:12.1447545Z ##[group]Setting up auth
+2026-12-13T05:36:12.1465180Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-13T05:36:12.1525360Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-13T05:36:12.2038694Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-13T05:36:12.2113297Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-13T05:36:12.2360654Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-13T05:36:12.2401668Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-13T05:36:12.2622076Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-13T05:36:12.2667529Z ##[endgroup]
+2026-12-13T05:36:12.2668770Z ##[group]Fetching the repository
+2026-12-13T05:36:12.2678195Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +74706edc83fd885c1fcf9256074d0a1ea5f9dd80:refs/remotes/origin/main
+2026-12-13T05:36:13.4178299Z From https://github.com/nmn-programmer/karmYatra
+2026-12-13T05:36:13.4180495Z  * [new ref]         74706edc83fd885c1fcf9256074d0a1ea5f9dd80 -> origin/main
+2026-12-13T05:36:13.4187816Z ##[endgroup]
+2026-12-13T05:36:13.4190070Z ##[group]Determining the checkout info
+2026-12-13T05:36:13.4191837Z ##[endgroup]
+2026-12-13T05:36:13.4193965Z [command]/usr/bin/git sparse-checkout disable
+2026-12-13T05:36:13.4254062Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-13T05:36:13.4294311Z ##[group]Checking out the ref
+2026-12-13T05:36:13.4297802Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-13T05:36:13.5759147Z Switched to a new branch 'main'
+2026-12-13T05:36:13.5770336Z branch 'main' set up to track 'origin/main'.
+2026-12-13T05:36:13.5805967Z ##[endgroup]
+2026-12-13T05:36:13.5841402Z [command]/usr/bin/git log -1 --format=%H
+2026-12-13T05:36:13.5872645Z 74706edc83fd885c1fcf9256074d0a1ea5f9dd80

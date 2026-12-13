@@ -1,0 +1,33 @@
+2026-12-13T05:36:17.1639168Z ##[group]Run node -e '
+2026-12-13T05:36:17.1639473Z [36;1mnode -e '[0m
+2026-12-13T05:36:17.1639680Z [36;1m  const fs = require("node:fs");[0m
+2026-12-13T05:36:17.1640018Z [36;1m  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));[0m
+2026-12-13T05:36:17.1640479Z [36;1m  const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));[0m
+2026-12-13T05:36:17.1640844Z [36;1m  const defaultTag = `v${pkg.version}`;[0m
+2026-12-13T05:36:17.1641292Z [36;1m  const tag = (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : process.env.INPUT_TAG) || defaultTag;[0m
+2026-12-13T05:36:17.1641729Z [36;1m  if (!/^v\d+\.\d+\.\d+/.test(tag)) {[0m
+2026-12-13T05:36:17.1642086Z [36;1m    console.error(`Invalid release tag "${tag}". Expected format vX.Y.Z.`);[0m
+2026-12-13T05:36:17.1642408Z [36;1m    process.exit(1);[0m
+2026-12-13T05:36:17.1642605Z [36;1m  }[0m
+2026-12-13T05:36:17.1642819Z [36;1m  if (tag.replace(/^v/, "") !== pkg.version) {[0m
+2026-12-13T05:36:17.1643218Z [36;1m    console.warn(`Note: tag ${tag} differs from package.json version ${pkg.version}.`);[0m
+2026-12-13T05:36:17.1643541Z [36;1m  }[0m
+2026-12-13T05:36:17.1643742Z [36;1m  if (process.env.HAS_PRIVATE_KEY !== "true") {[0m
+2026-12-13T05:36:17.1644276Z [36;1m    console.error("Missing repository secret TAURI_SIGNING_PRIVATE_KEY. Generate one with `npx tauri signer generate` and add it to GitHub Secrets.");[0m
+2026-12-13T05:36:17.1644784Z [36;1m    process.exit(1);[0m
+2026-12-13T05:36:17.1644975Z [36;1m  }[0m
+2026-12-13T05:36:17.1645210Z [36;1m  const confPub = (tauri.plugins?.updater?.pubkey || "").trim();[0m
+2026-12-13T05:36:17.1645560Z [36;1m  const envPub = (process.env.ENV_PUBKEY || "").trim();[0m
+2026-12-13T05:36:17.1645830Z [36;1m  if (!confPub && !envPub) {[0m
+2026-12-13T05:36:17.1646365Z [36;1m    console.error("Missing updater public key. Set plugins.updater.pubkey in src-tauri/tauri.conf.json or TAURI_UPDATER_PUBKEY in repository Secrets/Variables.");[0m
+2026-12-13T05:36:17.1647212Z [36;1m    process.exit(1);[0m
+2026-12-13T05:36:17.1647410Z [36;1m  }[0m
+2026-12-13T05:36:17.1647755Z [36;1m  fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag_name=${tag}\nrelease_title=karmyatra. ${tag}\n`);[0m
+2026-12-13T05:36:17.1648129Z [36;1m'[0m
+2026-12-13T05:36:17.1782186Z shell: /usr/bin/bash -e {0}
+2026-12-13T05:36:17.1782549Z env:
+2026-12-13T05:36:17.1782826Z   INPUT_TAG: 
+2026-12-13T05:36:17.1783083Z   HAS_PRIVATE_KEY: true
+2026-12-13T05:36:17.1783994Z   ENV_PUBKEY: ***
+
+2026-12-13T05:36:17.1784182Z ##[endgroup]

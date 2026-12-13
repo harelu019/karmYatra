@@ -1,0 +1,6 @@
+{
+  "summary": "Implementation plan covering Break rating & notes in the untracked time check-in modal, a macOS-inspired viewport-aware expanding Snooze control across all alert surfaces, a redesigned searchable Today/Overdue/Tomorrow custom task selector, and root-cause hardening of Firestore/Auth network errors (including 0x3c6b, QUIC Listen errors, and redundant focusActive/current polling).",
+  "updatedAt": "2026-11-20T18:06:56.239966253Z",
+  "requestFeedback": true,
+  "userFacing": true
+}

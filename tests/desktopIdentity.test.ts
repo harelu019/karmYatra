@@ -12,7 +12,7 @@ test('Tauri desktop identity uses the karmyatra. brand', () => {
   assert.equal(config.identifier, 'app.karmyatra.desktop');
   assert.equal(config.app.windows[0].title, 'karmyatra.');
   assert.equal(linux.app.enableGTKAppId, true);
-  assert.equal(linux.bundle.linux.desktopTemplate, 'karmyatra.desktop');
+  assert.equal(linux.bundle.linux.deb.desktopTemplate, 'karmyatra.desktop');
   assert.match(desktop, /^Name=\{\{name\}\}$/m);
   assert.match(desktop, /^StartupWMClass=app\.karmyatra\.desktop$/m);
 });

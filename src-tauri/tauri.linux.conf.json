@@ -3,7 +3,12 @@
   "bundle": {
     "targets": ["appimage"],
     "linux": {
-      "desktopTemplate": "karmyatra.desktop"
+      "deb": {
+        "desktopTemplate": "karmyatra.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "karmyatra.desktop"
+      }
     }
   },
   "app": {
