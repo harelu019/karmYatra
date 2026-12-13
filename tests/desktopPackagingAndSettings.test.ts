@@ -16,6 +16,8 @@ test('CI workflows drop macOS, verify Arch packaging, and guard Windows/Linux na
   assert.match(release, /ensure-native-deps\.mjs/);
   assert.match(verify, /arch-pkgbuild\.mjs --check/);
   assert.match(verify, /archlinux:base-devel/);
+  assert.match(verify, /useradd -m -s \/bin\/bash builder/);
+  assert.doesNotMatch(verify, /\bnobody\b/);
   assert.match(release, /arch-pkgbuild\.mjs/);
   assert.match(release, /gh release upload/);
 

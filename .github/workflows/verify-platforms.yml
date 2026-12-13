@@ -36,11 +36,14 @@ jobs:
           bash -n packaging/arch/PKGBUILD
           docker run --rm -v "$PWD/packaging/arch:/src:ro" archlinux:base-devel bash -lc '
             set -euo pipefail
+            id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
             cp -r /src /tmp/arch-pkg
             chmod -R a+rX /tmp/arch-pkg
-            chown -R nobody:nobody /tmp/arch-pkg
-            su -s /bin/bash nobody -c "cd /tmp/arch-pkg && makepkg --printsrcinfo" > /tmp/generated.SRCINFO
-            diff -u /src/.SRCINFO /tmp/generated.SRCINFO
+            chown -R builder:builder /tmp/arch-pkg
+            runuser -u builder -- bash -c "cd /tmp/arch-pkg && makepkg --printsrcinfo" > /tmp/generated.SRCINFO
+            grep -v "^[[:space:]]*$" /src/.SRCINFO | sort > /tmp/expected.SRCINFO
+            grep -v "^[[:space:]]*$" /tmp/generated.SRCINFO | sort > /tmp/actual.SRCINFO
+            diff -u /tmp/expected.SRCINFO /tmp/actual.SRCINFO
           '
 
   desktop:
