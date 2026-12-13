@@ -153,5 +153,11 @@ export function diagnoseSignerFailure(output) {
       "TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, and plugins.updater.pubkey (or TAURI_UPDATER_PUBKEY)."
     );
   }
+  if (/Invalid symbol (10|13)|failed to decode base64 secret key/i.test(text)) {
+    return (
+      "TAURI_SIGNING_PRIVATE_KEY contains extra newlines or invalid base64 characters (often from copying a trailing blank line). " +
+      "Re-paste the single-line key contents from your .key file into the TAURI_SIGNING_PRIVATE_KEY GitHub Secret with no trailing newline."
+    );
+  }
   return `Tauri updater signing probe failed:\n${text.trim() || "Unknown error"}`;
 }

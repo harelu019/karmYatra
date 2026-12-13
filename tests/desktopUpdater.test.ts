@@ -152,4 +152,7 @@ test('release signing validation parses minisign key IDs and catches common secr
 
   const passwordDiag = diagnoseSignerFailure('failed to decode secret key: incorrect updater private key password: Wrong password for that key');
   assert.match(passwordDiag, /TAURI_SIGNING_PRIVATE_KEY_PASSWORD/);
+
+  const newlineDiag = diagnoseSignerFailure('failed to decode base64 secret key: Invalid symbol 10, offset 348.');
+  assert.match(newlineDiag, /trailing/i);
 });
