@@ -1,9 +1,0 @@
-{
-  "name": "karmyatra.",
-  "description": "Your private daily reflection journal. Capture what held you back, what you're proud of, and track your habits, goals, and promises.",
-  "prompt": "Daily reflection journal with habit tracking, accomplishments, and goals.",
-  "permissions": [],
-  "capabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}

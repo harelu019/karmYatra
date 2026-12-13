@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan to make active days sticky until manual closure, fix closed-day summary and inspect-modal date mismatches, enforce linked lifecycle permissions across Challenges, Journal, Habits, and Start/End modals with Start New Day Early support, and restore full 2D viewport dragging on the floating focus widget.",
-  "updatedAt":  "2026-12-12T20:09:31.353525356Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

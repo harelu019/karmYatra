@@ -1,6 +1,0 @@
-{
-  "summary": "Phasewise bug hunt, UI/UX settings overhaul, and Windows/Linux optimization plan covering untracked-time fixes, Escape focus-trap & global keybind recovery, unified day start/end boundaries, consolidated settings with Matrix toggle & theme-native inputs, Launch at Startup (start minimized), Linux tray fixes, and memory/CPU optimizations.",
-  "updatedAt": "2026-12-01T19:03:51.543643449Z",
-  "requestFeedback": true,
-  "userFacing": true
-}

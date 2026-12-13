@@ -46,3 +46,9 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# AI Studio artifacts & review worktrees
+.aistudio/
+.v118-review/
+public/assets/aistudio/
+
