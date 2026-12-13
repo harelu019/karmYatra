@@ -100,6 +100,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci || npm install
       - run: node scripts/ensure-native-deps.mjs
+      - run: npm run build:tauri
       - run: npm run test:native
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -113,8 +114,9 @@ jobs:
           releaseName: ${{ needs.preflight.outputs.release_title }}
           releaseDraft: false
           prerelease: false
-          uploadUpdaterJson: true
+          includeUpdaterJson: true
           updaterJsonPreferNsis: true
+          tauriScript: npx tauri
           args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundle }}
       - if: runner.os == 'Linux'
         name: Publish verified Arch Linux PKGBUILD and .SRCINFO

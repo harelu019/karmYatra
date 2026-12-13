@@ -108,7 +108,7 @@ test('tauri updater config, capabilities, and release workflow align with GitHub
   assert.ok(opener?.allow?.some((entry) => entry.url.includes('nmn-programmer/karmYatra/releases')));
 
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
-  assert.match(workflow, /uploadUpdaterJson:\s*true/);
+  assert.match(workflow, /includeUpdaterJson:\s*true/);
   assert.match(workflow, /updaterJsonPreferNsis:\s*true/);
   assert.match(workflow, /tauri\.release\.conf\.json/);
   assert.match(workflow, /workflow_dispatch:/);

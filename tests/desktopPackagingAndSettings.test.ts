@@ -20,6 +20,8 @@ test('CI workflows drop macOS, verify Arch packaging, and guard Windows/Linux na
   assert.doesNotMatch(verify, /\bnobody\b/);
   assert.match(release, /arch-pkgbuild\.mjs/);
   assert.match(release, /gh release upload/);
+  assert.match(release, /tauriScript:\s*npx tauri/);
+  assert.match(release, /includeUpdaterJson:\s*true/);
 
   const testNativeScript = readFileSync('scripts/test-native.mjs', 'utf8');
   assert.match(testNativeScript, /src-tauri\/Cargo\.lock/);
