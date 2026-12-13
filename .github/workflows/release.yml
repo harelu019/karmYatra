@@ -86,8 +86,6 @@ jobs:
             bundle: nsis,msi
           - runner: ubuntu-24.04
             bundle: appimage,deb
-          - runner: macos-14
-            bundle: app,dmg
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +98,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm install
+      - run: npm ci || npm install
+      - run: node scripts/ensure-native-deps.mjs
       - run: npm run test:native
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -117,3 +116,18 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundle }}
+      - if: runner.os == 'Linux'
+        name: Publish verified Arch Linux PKGBUILD and .SRCINFO
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.preflight.outputs.tag_name }}
+        run: |
+          APPIMAGE_PATH="$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          if [ -z "$APPIMAGE_PATH" ]; then
+            echo "Missing AppImage artifact for Arch PKGBUILD generation." >&2
+            exit 1
+          fi
+          APPIMAGE_NAME="$(basename "$APPIMAGE_PATH")"
+          SHA256="$(sha256sum "$APPIMAGE_PATH" | awk '{print $1}')"
+          node scripts/arch-pkgbuild.mjs --out-dir dist-arch --sha256 "$SHA256" --appimage-name "$APPIMAGE_NAME"
+          gh release upload "$TAG_NAME" dist-arch/PKGBUILD dist-arch/.SRCINFO --clobber

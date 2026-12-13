@@ -9,30 +9,70 @@
   <script src="focus-overlay.js" defer></script>
 </head>
 <body>
-  <div id="pill" class="pill" role="region" aria-label="Pinned focus timer">
-    <span id="dot" class="dot" aria-hidden="true"></span>
-    <div class="meta">
-      <div class="meta-top">
-        <span id="phase" class="phase">READY</span>
-        <span id="task" class="task" hidden></span>
+  <div id="shell" class="shell" data-direction="up" data-open="false">
+    <div id="popover" class="popover" role="menu" aria-label="Pinned focus capsule options" hidden>
+      <div class="popover-head">
+        <div class="popover-status-row">
+          <span class="popover-phase-wrap">
+            <span id="popover-dot" class="dot" aria-hidden="true"></span>
+            <span id="popover-phase" class="popover-phase">Ready</span>
+          </span>
+          <span id="popover-state" class="popover-state">Standby</span>
+        </div>
+        <p id="popover-task" class="popover-task">No task linked yet · Ready to start</p>
       </div>
-      <div id="clock" class="clock" role="timer" aria-live="off">25:00</div>
+
+      <div class="popover-divider" aria-hidden="true"></div>
+
+      <div class="popover-actions">
+        <button id="open-workspace" type="button" role="menuitem" class="menu-item">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M9 21H3v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="m21 3-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="m3 21 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <span>Open Focus Workspace</span>
+        </button>
+
+        <button id="skip" type="button" role="menuitem" class="menu-item" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <span id="skip-label">Skip current phase</span>
+        </button>
+
+        <button id="pin" type="button" role="menuitem" class="menu-item">
+          <svg id="pin-icon-on" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M12 17v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <svg id="pin-icon-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="m2 2 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <span id="pin-label">Keep above other apps</span>
+        </button>
+
+        <button id="close" type="button" role="menuitem" class="menu-item menu-item-danger">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <span>Hide focus capsule</span>
+        </button>
+      </div>
     </div>
-    <button id="toggle" type="button" class="btn btn-primary" aria-label="Start or resume focus timer" title="Start or resume">
-      <svg id="toggle-icon-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" /></svg>
-      <svg id="toggle-icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" /><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" /></svg>
-      <svg id="toggle-icon-stop" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /></svg>
-    </button>
-    <button id="skip" type="button" class="btn btn-skip" aria-label="Skip focus phase" title="Skip phase" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-    </button>
-    <button id="pin" type="button" class="btn btn-pin" aria-label="Keep focus pill above other windows" title="Keep above other windows">
-      <svg id="pin-icon-on" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M12 17v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-      <svg id="pin-icon-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="m2 2 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-    </button>
-    <button id="close" type="button" class="btn btn-close" aria-label="Hide focus pill" title="Hide focus pill">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="m6 6 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-    </button>
+
+    <div id="pill" class="pill" role="region" aria-label="Pinned focus capsule">
+      <span class="grip" aria-hidden="true">
+        <svg viewBox="0 0 12 18"><circle cx="3.5" cy="4" r="1.2" fill="currentColor" /><circle cx="8.5" cy="4" r="1.2" fill="currentColor" /><circle cx="3.5" cy="9" r="1.2" fill="currentColor" /><circle cx="8.5" cy="9" r="1.2" fill="currentColor" /><circle cx="3.5" cy="14" r="1.2" fill="currentColor" /><circle cx="8.5" cy="14" r="1.2" fill="currentColor" /></svg>
+      </span>
+      <span id="dot" class="dot" aria-hidden="true"></span>
+      <div class="meta">
+        <div class="meta-top">
+          <span id="phase" class="phase">Ready</span>
+          <span id="task-sep" class="task-sep" hidden aria-hidden="true">·</span>
+          <span id="task" class="task" hidden></span>
+        </div>
+        <div id="clock" class="clock" role="timer" aria-live="off">25:00</div>
+      </div>
+      <div class="actions">
+        <button id="toggle" type="button" class="btn btn-primary" aria-label="Start or resume focus timer" title="Start or resume">
+          <svg id="toggle-icon-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" /></svg>
+          <svg id="toggle-icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" /><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" /></svg>
+          <svg id="toggle-icon-stop" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /></svg>
+        </button>
+        <button id="menu-btn" type="button" class="btn btn-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Open focus capsule menu" title="More options">
+          <svg id="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><line x1="4" y1="18" x2="20" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <svg id="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="m6 6 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        </button>
+      </div>
+    </div>
   </div>
 </body>
 </html>

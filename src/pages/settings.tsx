@@ -48,6 +48,7 @@ import { focusAudio } from "@/utils/focusSound";
 import { isShortcutModified, resetSingleShortcutBinding } from "@/utils/shortcutCapture";
 import { exportAllUserData, importUserData } from "@/utils/backupRestore";
 import { normalizeDefaultSubjectSettingValue, resolveDefaultFocusCategory } from "@/utils/categoryResolution";
+import { computeDownloadPercent } from "@/utils/desktopUpdaterPolicy";
 
 import { ShortcutRecorderDialog } from "@/components/shortcuts/ShortcutRecorderDialog";
 import { JournalMethodSetting } from "@/components/settings/JournalMethodSetting";
@@ -393,6 +394,125 @@ function DesktopEnvironmentCard() {
   );
 }
 
+function DesktopUpdatesRow({ compact = false }: { compact?: boolean }) {
+  const updater = useDesktopUpdater();
+  if (!isDesktopApp()) return null;
+
+  const {
+    phase,
+    updateMeta,
+    downloadedBytes,
+    totalBytes,
+    lastCheckedAt,
+    error,
+    checkForUpdates,
+    openUpdateModal,
+    installUpdate,
+    relaunchNow,
+  } = updater;
+
+  const percent = computeDownloadPercent(downloadedBytes, totalBytes);
+  const isBusy = phase === "checking" || phase === "downloading" || phase === "installing";
+
+  const statusText =
+    phase === "readyToRelaunch"
+      ? `Update v${updateMeta?.version ?? ""} installed · restart required`
+      : phase === "installing"
+        ? "Installing update…"
+        : phase === "downloading"
+          ? `Downloading v${updateMeta?.version ?? ""}${percent !== null ? ` · ${percent}%` : ""}`
+          : updateMeta
+            ? `Version ${updateMeta.version} is ready to download`
+            : phase === "checking"
+              ? "Checking GitHub Releases…"
+              : phase === "error" && error
+                ? error.title
+                : phase === "upToDate" && lastCheckedAt
+                  ? `Up to date · checked ${new Date(lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  : lastCheckedAt
+                    ? `Last checked ${new Date(lastCheckedAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
+                    : `Running v${__APP_VERSION__} · signed updates via GitHub Releases`;
+
+  return (
+    <div
+      className={
+        compact
+          ? "flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3"
+          : "flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-4"
+      }
+    >
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-xs font-semibold text-foreground">Desktop App Updates</p>
+        <p className="text-[11px] text-muted-foreground">{statusText}</p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {phase === "readyToRelaunch" ? (
+          <button
+            type="button"
+            onClick={() => void relaunchNow()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Restart to Update</span>
+          </button>
+        ) : phase === "downloading" || phase === "installing" ? (
+          <button
+            type="button"
+            onClick={openUpdateModal}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary/15 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+          >
+            <ArrowDownToLine className="h-3.5 w-3.5" />
+            <span>{phase === "installing" ? "Installing…" : percent !== null ? `Downloading ${percent}%` : "Downloading…"}</span>
+          </button>
+        ) : updateMeta ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                openUpdateModal();
+                void installUpdate();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" />
+              <span>Download &amp; Install v{updateMeta.version}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openUpdateModal}
+              className="app-button-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground transition-colors"
+            >
+              <span>Release Notes</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void checkForUpdates({ manual: true, openIfAvailable: true })}
+              className="app-button-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-foreground transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${phase === "checking" ? "animate-spin" : ""}`} />
+              <span>{phase === "checking" ? "Checking…" : "Check for updates"}</span>
+            </button>
+            {phase === "error" && (
+              <button
+                type="button"
+                onClick={openUpdateModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border/70 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <span>Details</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function groupBySection(defs: SettingDefinition[]): Array<{ section: string; items: SettingDefinition[] }> {
   const groups = new Map<string, SettingDefinition[]>();
   for (const def of defs) {
@@ -416,7 +536,6 @@ export default function SettingsPage() {
   } = useSettings();
 
   const { user, isLocalWorkspace, openDeviceWorkspace, switchToAccountWorkspace, signOut } = useAuth();
-  const desktopUpdater = useDesktopUpdater();
   const { categories: userActiveCategories } = useCategories();
   const uid = user?.uid ?? "";
 
@@ -493,11 +612,12 @@ export default function SettingsPage() {
     return () => window.removeEventListener("karmyatra:clear-filters", clear);
   }, []);
 
+  const desktop = isDesktopApp();
   const categories = Object.keys(CATEGORY_METADATA) as SettingsCategory[];
 
   const activeCategorySections = React.useMemo(
-    () => groupBySection(SETTINGS_REGISTRY.filter((d) => d.category === activeCategory)),
-    [activeCategory],
+    () => groupBySection(SETTINGS_REGISTRY.filter((d) => d.category === activeCategory && (desktop || !d.desktopOnly))),
+    [activeCategory, desktop],
   );
 
   const searchResults = React.useMemo(() => {
@@ -505,12 +625,13 @@ export default function SettingsPage() {
     if (!q) return [];
     return SETTINGS_REGISTRY.filter(
       (d) =>
-        d.label.toLowerCase().includes(q) ||
-        d.description.toLowerCase().includes(q) ||
-        d.section.toLowerCase().includes(q) ||
-        CATEGORY_METADATA[d.category].label.toLowerCase().includes(q),
+        (desktop || !d.desktopOnly) &&
+        (d.label.toLowerCase().includes(q) ||
+          d.description.toLowerCase().includes(q) ||
+          d.section.toLowerCase().includes(q) ||
+          CATEGORY_METADATA[d.category].label.toLowerCase().includes(q)),
     );
-  }, [searchQuery]);
+  }, [searchQuery, desktop]);
 
   const handleExportJson = async () => {
     try {
@@ -996,7 +1117,9 @@ export default function SettingsPage() {
                         {CATEGORY_METADATA[activeCategory].label}
                       </h2>
                       <p className="text-xs text-muted-foreground">
-                        {CATEGORY_METADATA[activeCategory].description}
+                        {activeCategory === "controlsIntegrations" && !desktop
+                          ? "Keyboard shortcuts and connected calendars"
+                          : CATEGORY_METADATA[activeCategory].description}
                       </p>
                     </div>
 
@@ -1212,51 +1335,20 @@ export default function SettingsPage() {
                         </div>
                       </section>
 
-                      {/* About & Danger Zone */}
-                      <section className="app-panel flex flex-wrap items-center justify-between gap-4 p-5">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-sm font-bold text-primary-foreground">
-                            K
-                          </div>
-                          <div>
-                            <h3 className="font-serif text-base font-bold text-foreground">karmyatra.</h3>
-                            <p className="text-xs text-muted-foreground">
-                              Version <span className="font-mono tabular-nums">{__APP_VERSION__}</span> · Distraction-free planner &amp; daily review
-                            </p>
-                            {desktopUpdater.supported && desktopUpdater.lastCheckedAt && (
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {desktopUpdater.updateMeta
-                                  ? `Update v${desktopUpdater.updateMeta.version} available`
-                                  : desktopUpdater.phase === "upToDate"
-                                    ? `Up to date · checked ${new Date(desktopUpdater.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                                    : `Last update check ${new Date(desktopUpdater.lastCheckedAt).toLocaleDateString([], { month: "short", day: "numeric" })}`}
+                      {/* About & Updates */}
+                      <section className="app-panel space-y-4 p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-sm font-bold text-primary-foreground">
+                              K
+                            </div>
+                            <div>
+                              <h3 className="font-serif text-base font-bold text-foreground">karmyatra.</h3>
+                              <p className="text-xs text-muted-foreground">
+                                Version <span className="font-mono tabular-nums">{__APP_VERSION__}</span> · Distraction-free planner &amp; daily review
                               </p>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {desktopUpdater.supported && (
-                            desktopUpdater.updateMeta ? (
-                              <button
-                                type="button"
-                                onClick={desktopUpdater.openUpdateModal}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
-                              >
-                                <ArrowDownToLine className="h-3.5 w-3.5" />
-                                <span>Update to v{desktopUpdater.updateMeta.version}</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={desktopUpdater.phase === "checking" || desktopUpdater.phase === "downloading" || desktopUpdater.phase === "installing"}
-                                onClick={() => void desktopUpdater.checkForUpdates({ manual: true, openIfAvailable: true })}
-                                className="app-button-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-foreground transition-colors disabled:opacity-50"
-                              >
-                                <RefreshCw className={`h-3.5 w-3.5 ${desktopUpdater.phase === "checking" ? "animate-spin" : ""}`} />
-                                <span>{desktopUpdater.phase === "checking" ? "Checking…" : "Check for updates"}</span>
-                              </button>
-                            )
-                          )}
                           <Link
                             href="/guide"
                             className="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
@@ -1265,6 +1357,8 @@ export default function SettingsPage() {
                             <span>Explore Full Guide</span>
                           </Link>
                         </div>
+
+                        <DesktopUpdatesRow />
                       </section>
 
                       <section className="rounded-3xl border border-rose-500/30 bg-rose-500/5 p-5 flex flex-wrap items-center justify-between gap-4">
@@ -1383,18 +1477,12 @@ export default function SettingsPage() {
                             </div>
                           )}
 
-                          {/* Desktop Runtime Banner inside Desktop App section */}
-                          {activeCategory === "controlsIntegrations" && section === "Desktop App & System Tray" && (
-                            isDesktopApp() ? (
+                          {/* Desktop Runtime Banner & Updates inside Desktop App section */}
+                          {activeCategory === "controlsIntegrations" && section === "Desktop App & System Tray" && desktop && (
+                            <>
                               <DesktopEnvironmentCard />
-                            ) : (
-                              <div className="rounded-xl border border-border/60 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
-                                <p className="font-semibold text-foreground">Desktop-only controls</p>
-                                <p className="mt-0.5 leading-relaxed">
-                                  You are running karmyatra. in the browser or PWA. Startup launch, tray minimization, and global capture shortcuts apply when running the desktop app.
-                                </p>
-                              </div>
-                            )
+                              <DesktopUpdatesRow compact />
+                            </>
                           )}
 
                           <div className="divide-y divide-border/30">{items.map(renderSettingRow)}</div>

@@ -53,6 +53,7 @@ export interface SettingDefinition<T = any> {
   unit?: string;
   isPerDevice?: boolean;
   isAdvanced?: boolean;
+  desktopOnly?: boolean;
   badge?: string;
 }
 

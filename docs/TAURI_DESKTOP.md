@@ -91,12 +91,7 @@ IPC can prevent this reopen path and must be checked on target installations.
 
 ## Pinned focus pill
 
-The focus pill can open as a separate, compact native window from the floating
-timer. It shows the current phase and time, and sends start/pause/resume and skip
-actions to the main timer engine. Keeping one timer engine prevents multiple
-windows from independently completing or recording the same focus phase. The
-pill stays available while the main window is hidden and is hidden, rather than
-destroyed, when its close control is used.
+The focus pill can open as a separate, compact native micro-window (`public/focus-overlay.html`) from the floating timer's hamburger menu. It renders a single-row capsule with live status, phase, tabular clock, primary start/pause/end-break button, and a hamburger menu that expands the transparent window vertically (`set_focus_overlay_expanded`) to surface full task context, Open Focus Workspace, Skip Phase, Always-on-Top pinning, and Hide actions while keeping the capsule edge anchored. Keeping one timer engine prevents multiple windows from independently completing or recording the same focus phase. The pill stays available while the main window is hidden and records its resting coordinates when closed.
 
 Always-on-top and cross-workspace visibility depend on the operating system and
 window manager. The app requests both where Tauri supports them and reports

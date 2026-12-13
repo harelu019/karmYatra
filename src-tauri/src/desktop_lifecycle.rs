@@ -401,9 +401,10 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             if window.label() == "focus-overlay" {
                 api.prevent_close();
+                let delta = crate::desktop::focus_overlay_expanded_y_offset(app);
                 if let Ok(pos) = window.outer_position() {
                     let scale = window.scale_factor().unwrap_or(1.0);
-                    save_focus_overlay_position(app, (pos.x as f64 / scale, pos.y as f64 / scale));
+                    save_focus_overlay_position(app, (pos.x as f64 / scale, pos.y as f64 / scale + delta));
                 }
                 let _ = window.destroy();
                 return;

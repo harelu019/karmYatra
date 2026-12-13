@@ -78,11 +78,22 @@ mod desktop {
         }
     }
 
+    const FOCUS_OVERLAY_WIDTH: f64 = 296.0;
+    const FOCUS_OVERLAY_COLLAPSED_HEIGHT: f64 = 56.0;
+    const FOCUS_OVERLAY_EXPANDED_HEIGHT: f64 = 264.0;
+
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct FocusOverlayStatus {
         pinned: bool,
         visible_on_all_workspaces: bool,
+    }
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct FocusOverlayExpandStatus {
+        expanded: bool,
+        direction: &'static str,
     }
 
     fn focus_overlay_status(window: &tauri::WebviewWindow) -> FocusOverlayStatus {
@@ -100,8 +111,18 @@ mod desktop {
     }
 
     #[tauri::command]
-    pub async fn show_focus_overlay(app: AppHandle) -> Result<FocusOverlayStatus, String> {
+    pub async fn show_focus_overlay(
+        app: AppHandle,
+        state: State<'_, DesktopState>,
+    ) -> Result<FocusOverlayStatus, String> {
+        if let Ok(mut dir) = state.focus_overlay_expanded_up.lock() {
+            *dir = None;
+        }
         let window = if let Some(window) = app.get_webview_window("focus-overlay") {
+            let _ = window.set_size(tauri::LogicalSize::new(
+                FOCUS_OVERLAY_WIDTH,
+                FOCUS_OVERLAY_COLLAPSED_HEIGHT,
+            ));
             window
         } else {
             let mut builder = WebviewWindowBuilder::new(
@@ -110,9 +131,9 @@ mod desktop {
                 WebviewUrl::App("focus-overlay.html".into()),
             )
             .title("karmyatra. Focus")
-            .inner_size(340.0, 78.0)
-            .min_inner_size(340.0, 78.0)
-            .max_inner_size(340.0, 78.0)
+            .inner_size(FOCUS_OVERLAY_WIDTH, FOCUS_OVERLAY_COLLAPSED_HEIGHT)
+            .min_inner_size(FOCUS_OVERLAY_WIDTH, FOCUS_OVERLAY_COLLAPSED_HEIGHT)
+            .max_inner_size(FOCUS_OVERLAY_WIDTH, FOCUS_OVERLAY_EXPANDED_HEIGHT)
             .resizable(false)
             .decorations(false)
             .transparent(true)
@@ -132,8 +153,8 @@ mod desktop {
                     let scale = monitor.scale_factor();
                     let position = monitor.position();
                     let size = monitor.size();
-                    let x = position.x as f64 / scale + size.width as f64 / scale - 340.0 - 24.0;
-                    let y = position.y as f64 / scale + size.height as f64 / scale - 78.0 - 48.0;
+                    let x = position.x as f64 / scale + size.width as f64 / scale - FOCUS_OVERLAY_WIDTH - 24.0;
+                    let y = position.y as f64 / scale + size.height as f64 / scale - FOCUS_OVERLAY_COLLAPSED_HEIGHT - 48.0;
                     builder = builder.position(x, y);
                 } else {
                     builder = builder.center();
@@ -151,6 +172,97 @@ mod desktop {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let _ = window.set_visible_on_all_workspaces(true);
         Ok(focus_overlay_status(&window))
+    }
+
+    #[tauri::command]
+    pub fn set_focus_overlay_expanded(
+        app: AppHandle,
+        state: State<'_, DesktopState>,
+        expanded: bool,
+    ) -> Result<FocusOverlayExpandStatus, String> {
+        let window = app
+            .get_webview_window("focus-overlay")
+            .ok_or_else(|| "The desktop focus pill is not open.".to_owned())?;
+        let mut dir_lock = state
+            .focus_overlay_expanded_up
+            .lock()
+            .map_err(|_| "Focus overlay state is unavailable.".to_owned())?;
+
+        let delta = FOCUS_OVERLAY_EXPANDED_HEIGHT - FOCUS_OVERLAY_COLLAPSED_HEIGHT;
+        if expanded {
+            if let Some(was_up) = *dir_lock {
+                return Ok(FocusOverlayExpandStatus {
+                    expanded: true,
+                    direction: if was_up { "up" } else { "down" },
+                });
+            }
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let pos = window.outer_position().ok();
+            let x = pos.map_or(0.0, |p| p.x as f64 / scale);
+            let y = pos.map_or(0.0, |p| p.y as f64 / scale);
+            let monitor_top = window
+                .current_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| app.primary_monitor().ok().flatten())
+                .map_or(0.0, |m| m.position().y as f64 / m.scale_factor());
+            let expand_up = pos.is_some() && (y - monitor_top) >= (delta + 12.0);
+            if expand_up {
+                let _ = window.set_position(tauri::LogicalPosition::new(x, (y - delta).max(monitor_top)));
+            }
+            let _ = window.set_size(tauri::LogicalSize::new(
+                FOCUS_OVERLAY_WIDTH,
+                FOCUS_OVERLAY_EXPANDED_HEIGHT,
+            ));
+            *dir_lock = Some(expand_up);
+            Ok(FocusOverlayExpandStatus {
+                expanded: true,
+                direction: if expand_up { "up" } else { "down" },
+            })
+        } else {
+            let was_up = dir_lock.take().unwrap_or(false);
+            let _ = window.set_size(tauri::LogicalSize::new(
+                FOCUS_OVERLAY_WIDTH,
+                FOCUS_OVERLAY_COLLAPSED_HEIGHT,
+            ));
+            if was_up {
+                if let Ok(pos) = window.outer_position() {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let x = pos.x as f64 / scale;
+                    let y = pos.y as f64 / scale + delta;
+                    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+                }
+            }
+            Ok(FocusOverlayExpandStatus {
+                expanded: false,
+                direction: if was_up { "up" } else { "down" },
+            })
+        }
+    }
+
+    #[tauri::command]
+    pub fn open_focus_workspace_from_overlay(app: AppHandle, route: Option<String>) -> Result<(), String> {
+        crate::desktop_lifecycle::open_main(&app);
+        let target = route.unwrap_or_else(|| "/focus".to_owned());
+        let _ = app.emit_to("main", "desktop:navigate", target);
+        Ok(())
+    }
+
+    pub(crate) fn focus_overlay_expanded_y_offset(app: &AppHandle) -> f64 {
+        let Some(state) = app.try_state::<DesktopState>() else {
+            return 0.0;
+        };
+        let was_up = state
+            .focus_overlay_expanded_up
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+            .unwrap_or(false);
+        if was_up {
+            FOCUS_OVERLAY_EXPANDED_HEIGHT - FOCUS_OVERLAY_COLLAPSED_HEIGHT
+        } else {
+            0.0
+        }
     }
 
     #[tauri::command]
@@ -176,11 +288,28 @@ mod desktop {
     }
 
     #[tauri::command]
-    pub fn hide_focus_overlay(app: AppHandle) -> Result<(), String> {
+    pub fn hide_focus_overlay(
+        app: AppHandle,
+        state: State<'_, DesktopState>,
+    ) -> Result<(), String> {
+        let was_up = state
+            .focus_overlay_expanded_up
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+            .unwrap_or(false);
         if let Some(window) = app.get_webview_window("focus-overlay") {
             if let Ok(pos) = window.outer_position() {
                 let scale = window.scale_factor().unwrap_or(1.0);
-                crate::desktop_lifecycle::save_focus_overlay_position(&app, (pos.x as f64 / scale, pos.y as f64 / scale));
+                let delta = if was_up {
+                    FOCUS_OVERLAY_EXPANDED_HEIGHT - FOCUS_OVERLAY_COLLAPSED_HEIGHT
+                } else {
+                    0.0
+                };
+                crate::desktop_lifecycle::save_focus_overlay_position(
+                    &app,
+                    (pos.x as f64 / scale, pos.y as f64 / scale + delta),
+                );
             }
             let _ = window.destroy();
         }
@@ -1359,6 +1488,7 @@ mod desktop {
         tray: Mutex<Option<TrayIcon>>,
         focus_action: Mutex<Option<MenuItem<tauri::Wry>>>,
         end_focus_action: Mutex<Option<MenuItem<tauri::Wry>>>,
+        focus_overlay_expanded_up: Mutex<Option<bool>>,
         pub(super) notification_alarms: Arc<NotificationAlarmQueue>,
         pub(super) notification_scheduler_ready: AtomicBool,
         pub(super) native_audio: NativeAudioController,
@@ -2174,6 +2304,8 @@ pub fn run() {
             desktop::update_desktop_options,
             desktop::update_tray_focus_state,
             desktop::show_focus_overlay,
+            desktop::set_focus_overlay_expanded,
+            desktop::open_focus_workspace_from_overlay,
             desktop::set_focus_overlay_pinned,
             desktop::get_focus_overlay_status,
             desktop::hide_focus_overlay,

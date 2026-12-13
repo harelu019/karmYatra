@@ -1,0 +1,55 @@
+# Maintainer: nmn-programmer <https://github.com/nmn-programmer/karmYatra>
+pkgname=karmyatra-bin
+pkgver=1.19.0
+pkgrel=1
+pkgdesc="Offline-first personal workspace for planning, focus, habits, goals, and reflection."
+arch=('x86_64')
+url="https://github.com/nmn-programmer/karmYatra"
+license=('LicenseRef-AllRightsReserved')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'alsa-lib' 'hicolor-icon-theme')
+provides=('karmyatra')
+conflicts=('karmyatra')
+options=('!strip')
+_appimage="karmyatra._${pkgver}_amd64.AppImage"
+source_x86_64=("${_appimage}::https://github.com/nmn-programmer/karmYatra/releases/download/v${pkgver}/${_appimage}")
+noextract=("${_appimage}")
+sha256sums_x86_64=('SKIP')
+
+prepare() {
+  cd "${srcdir}"
+  chmod +x "${_appimage}"
+  rm -rf squashfs-root
+  ./"${_appimage}" --appimage-extract >/dev/null
+}
+
+package() {
+  cd "${srcdir}/squashfs-root"
+
+  install -dm755 "${pkgdir}/opt/karmyatra" "${pkgdir}/usr/bin"
+  cp -a . "${pkgdir}/opt/karmyatra/"
+  ln -s /opt/karmyatra/AppRun "${pkgdir}/usr/bin/karmyatra"
+
+  install -dm755 "${pkgdir}/usr/share/applications"
+  cat > "${pkgdir}/usr/share/applications/karmyatra.desktop" <<'EOF'
+[Desktop Entry]
+Name=karmyatra.
+Comment=Offline-first personal workspace for planning, focus, habits, goals, and reflection.
+Exec=/usr/bin/karmyatra %U
+Terminal=false
+Type=Application
+Icon=karmyatra
+Categories=Office;Utility;
+StartupWMClass=app.karmyatra.desktop
+EOF
+
+  local icon_src=""
+  for candidate in ".DirIcon" "usr/share/icons/hicolor/512x512/apps/"*.png "usr/share/icons/hicolor/256x256/apps/"*.png; do
+    if [ -f "${candidate}" ]; then
+      icon_src="${candidate}"
+      break
+    fi
+  done
+  if [ -n "${icon_src}" ]; then
+    install -Dm644 "${icon_src}" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/karmyatra.png"
+  fi
+}

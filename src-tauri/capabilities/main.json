@@ -14,6 +14,8 @@
     "allow-update-desktop-options",
     "allow-update-tray-focus-state",
     "allow-show-focus-overlay",
+    "allow-set-focus-overlay-expanded",
+    "allow-open-focus-workspace-from-overlay",
     "allow-set-focus-overlay-pinned",
     "allow-get-focus-overlay-status",
     "allow-hide-focus-overlay",

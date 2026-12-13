@@ -48,11 +48,21 @@ test('clampFloatingPosition handles resize shrinkage, NaN, and undersized viewpo
   );
 });
 
-test('GlobalFloatingTimer supports dragging the pill surface, deferred pointer capture, and resize re-clamping', () => {
+test('GlobalFloatingTimer supports dragging the pill surface, deferred pointer capture, resize re-clamping, and hamburger menu', () => {
   const source = readFileSync('src/components/focus/GlobalFloatingTimer.tsx', 'utf8');
   assert.match(source, /anchorOffset:\s*20,\s*edgePadding:\s*20/);
   assert.match(source, /setPointerCapture/);
   assert.match(source, /window\.addEventListener\('resize',\s*clampCurrent\)/);
   assert.match(source, /onPointerDown=\{startDrag\}[\s\S]*running=\{isRunning\}/);
   assert.match(source, /data-floating-drag-handle="true"/);
+  assert.match(source, /aria-haspopup="menu"/);
+  assert.match(source, /Open Focus Workspace/);
+  assert.match(source, /Hide floating timer/);
+
+  const overlayHtml = readFileSync('public/focus-overlay.html', 'utf8');
+  const overlayJs = readFileSync('public/focus-overlay.js', 'utf8');
+  assert.match(overlayHtml, /id="menu-btn"/);
+  assert.match(overlayHtml, /id="open-workspace"/);
+  assert.match(overlayJs, /set_focus_overlay_expanded/);
+  assert.match(overlayJs, /open_focus_workspace_from_overlay/);
 });

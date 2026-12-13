@@ -9,6 +9,8 @@
     "core:event:allow-emit-to",
     "core:window:allow-start-dragging",
     "allow-get-focus-overlay-status",
+    "allow-set-focus-overlay-expanded",
+    "allow-open-focus-workspace-from-overlay",
     "allow-set-focus-overlay-pinned",
     "allow-hide-focus-overlay"
   ]

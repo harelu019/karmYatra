@@ -6,6 +6,7 @@ fn main() {
             "google_oauth",
             "get_desktop_diagnostics",
             "update_desktop_options", "update_tray_focus_state", "show_focus_overlay",
+            "set_focus_overlay_expanded", "open_focus_workspace_from_overlay",
             "set_focus_overlay_pinned", "get_focus_overlay_status", "hide_focus_overlay",
             "start_ambient_sound", "stop_ambient_sound", "set_ambient_sound_volume",
             "reconcile_native_alerts", "acknowledge_native_alert", "get_native_alert_state", "get_native_alert_namespace", "get_native_alert_epoch", "bind_native_alert_namespace",

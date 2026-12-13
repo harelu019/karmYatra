@@ -1068,6 +1068,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
+    desktopOnly: true,
   },
   {
     id: "startMinimized",
@@ -1078,6 +1079,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
+    desktopOnly: true,
   },
   {
     id: "showSystemTray",
@@ -1088,6 +1090,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
+    desktopOnly: true,
   },
   {
     id: "closeToTray",
@@ -1098,6 +1101,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "boolean",
     defaultValue: true,
     isPerDevice: true,
+    desktopOnly: true,
   },
   {
     id: "globalQuickCaptureShortcut",
@@ -1108,6 +1112,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
+    desktopOnly: true,
   },
 
   // ── 7. Account, Data & About ──────────────────────────────────────────

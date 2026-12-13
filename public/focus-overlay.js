@@ -2,17 +2,30 @@
 (() => {
   "use strict";
 
+  const shell = document.getElementById("shell");
   const pill = document.getElementById("pill");
   const dot = document.getElementById("dot");
+  const popoverDot = document.getElementById("popover-dot");
   const phaseEl = document.getElementById("phase");
+  const taskSepEl = document.getElementById("task-sep");
   const taskEl = document.getElementById("task");
   const clockEl = document.getElementById("clock");
+  const popover = document.getElementById("popover");
+  const popoverPhaseEl = document.getElementById("popover-phase");
+  const popoverStateEl = document.getElementById("popover-state");
+  const popoverTaskEl = document.getElementById("popover-task");
   const toggleBtn = document.getElementById("toggle");
   const playIcon = document.getElementById("toggle-icon-play");
   const pauseIcon = document.getElementById("toggle-icon-pause");
   const stopIcon = document.getElementById("toggle-icon-stop");
+  const menuBtn = document.getElementById("menu-btn");
+  const menuIconOpen = document.getElementById("menu-icon-open");
+  const menuIconClose = document.getElementById("menu-icon-close");
+  const openWorkspaceBtn = document.getElementById("open-workspace");
   const skipBtn = document.getElementById("skip");
+  const skipLabel = document.getElementById("skip-label");
   const pinBtn = document.getElementById("pin");
+  const pinLabel = document.getElementById("pin-label");
   const pinIconOn = document.getElementById("pin-icon-on");
   const pinIconOff = document.getElementById("pin-icon-off");
   const closeBtn = document.getElementById("close");
@@ -20,6 +33,8 @@
   const api = window.__TAURI__;
   let snapshot = readInitialSnapshot();
   let pinned = false;
+  let menuOpen = false;
+  let menuPending = false;
   let tickTimer = null;
   let unlisten = null;
   let disposed = false;
@@ -34,7 +49,6 @@
       if (saved === "light") {
         document.documentElement.dataset.theme = "light";
       } else if (saved && saved !== "system") {
-        // Dark palette ids include dark/midnight themes; explicit 'light' themes start with 'light'.
         document.documentElement.dataset.theme = /dark|midnight|eclipse|void|obsidian|carbon|noir/i.test(saved) ? "dark" : "";
       }
     } catch {
@@ -121,15 +135,15 @@
   function phaseLabel(session) {
     switch (session?.phase) {
       case "focus":
-        return "FOCUS";
+        return "Focus";
       case "shortBreak":
-        return "SHORT BREAK";
+        return "Short Break";
       case "longBreak":
-        return "LONG BREAK";
+        return "Long Break";
       case "recovery":
-        return "RECOVERY";
+        return "Recovery";
       default:
-        return "READY";
+        return "Ready";
     }
   }
 
@@ -159,15 +173,30 @@
 
     const isBreak = Boolean(chill);
     const isRunning = activeSession?.status === "running";
+    const isPaused = activeSession?.status === "paused";
     const isFlow = activeSession?.mode === "flow";
 
-    pill.setAttribute("aria-label", isBreak ? "Pinned Break timer" : "Pinned focus timer");
-    dot.dataset.running = String(isBreak || isRunning);
-    phaseEl.textContent = isBreak ? "BREAK" : phaseLabel(activeSession);
+    const dotState = isBreak ? "break" : isRunning ? "running" : "paused";
+    const phaseText = isBreak ? "Break" : phaseLabel(activeSession);
+    const stateText = isBreak ? "Active break" : isRunning ? "Running" : isPaused ? "Paused" : "Standby";
 
-    const taskTitle = !isBreak && activeSession?.taskTitle ? activeSession.taskTitle : "";
+    pill.setAttribute("aria-label", isBreak ? "Pinned Break capsule" : "Pinned focus capsule");
+    dot.dataset.state = dotState;
+    popoverDot.dataset.state = dotState;
+    phaseEl.textContent = phaseText;
+    popoverPhaseEl.textContent = phaseText;
+    popoverStateEl.textContent = stateText;
+
+    const taskTitle = isBreak
+      ? ""
+      : activeSession?.taskTitle || activeSession?.focusHabit?.name || "";
+
     taskEl.textContent = taskTitle;
     taskEl.hidden = !taskTitle;
+    taskSepEl.hidden = !taskTitle;
+    popoverTaskEl.textContent = isBreak
+      ? "Take a breath away from tasks"
+      : taskTitle || (activeSession?.phase === "focus" ? "Unattached focus · Uncategorized" : "No task linked yet · Ready to start");
 
     toggleBtn.disabled = !isBreak && (Boolean(focusBlocked) || Boolean(activeSession?.reviewHold));
     toggleBtn.setAttribute(
@@ -179,20 +208,46 @@
     pauseIcon.hidden = isBreak || !isRunning;
     stopIcon.hidden = !isBreak;
 
-    skipBtn.disabled = isBreak || Boolean(focusBlocked) || !activeSession || isFlow;
-    skipBtn.title = isFlow ? "Flow sessions do not have phases to skip" : "Skip phase";
+    const showSkip = Boolean(activeSession && !isBreak);
+    skipBtn.hidden = !showSkip;
+    skipBtn.disabled = !showSkip || Boolean(focusBlocked) || isFlow;
+    skipLabel.textContent = isFlow ? "Skip unavailable in Flow" : "Skip current phase";
 
-    pinBtn.dataset.pinned = String(pinned);
-    pinBtn.title = pinned ? "Unpin from above other windows" : "Keep above other windows";
-    pinBtn.setAttribute(
-      "aria-label",
-      pinned ? "Unpin focus pill" : "Pin focus pill above other windows",
-    );
+    pinBtn.dataset.active = String(pinned);
+    pinLabel.textContent = pinned ? "Pinned above other apps" : "Keep above other apps";
     pinIconOn.hidden = !pinned;
     pinIconOff.hidden = pinned;
 
+    shell.dataset.open = String(menuOpen);
+    popover.hidden = !menuOpen;
+    menuBtn.setAttribute("aria-expanded", String(menuOpen));
+    menuBtn.setAttribute("aria-label", menuOpen ? "Close focus capsule menu" : "Open focus capsule menu");
+    menuBtn.title = menuOpen ? "Close menu" : "More options";
+    menuIconOpen.hidden = menuOpen;
+    menuIconClose.hidden = !menuOpen;
+
     renderClock();
     scheduleTick();
+  }
+
+  async function setMenuExpanded(nextOpen) {
+    if (menuPending || menuOpen === nextOpen) return;
+    menuPending = true;
+    try {
+      if (api?.core?.invoke) {
+        const res = await api.core.invoke("set_focus_overlay_expanded", { expanded: nextOpen });
+        if (res?.direction) shell.dataset.direction = res.direction;
+        menuOpen = Boolean(res?.expanded);
+      } else {
+        menuOpen = nextOpen;
+      }
+      render();
+    } catch {
+      menuOpen = nextOpen;
+      render();
+    } finally {
+      menuPending = false;
+    }
   }
 
   async function togglePinned() {
@@ -233,18 +288,59 @@
     sendAction("toggle");
   });
 
-  skipBtn.addEventListener("click", () => sendAction("skip"));
-  pinBtn.addEventListener("click", () => { void togglePinned(); });
-  closeBtn.addEventListener("click", () => { void hideOverlay(); });
+  menuBtn.addEventListener("click", () => {
+    void setMenuExpanded(!menuOpen);
+  });
+
+  openWorkspaceBtn.addEventListener("click", async () => {
+    await setMenuExpanded(false);
+    if (!api?.core?.invoke) return;
+    const route = snapshot.chill ? "/focus?tab=break" : "/focus";
+    void api.core.invoke("open_focus_workspace_from_overlay", { route }).catch(() => {});
+  });
+
+  skipBtn.addEventListener("click", () => {
+    sendAction("skip");
+    void setMenuExpanded(false);
+  });
+
+  pinBtn.addEventListener("click", () => {
+    void togglePinned();
+  });
+
+  closeBtn.addEventListener("click", () => {
+    void hideOverlay();
+  });
 
   pill.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     const target = event.target;
     if (target instanceof Element && target.closest("button")) return;
+    if (menuOpen) {
+      void setMenuExpanded(false);
+      return;
+    }
     const current = api?.window?.getCurrentWindow?.();
     if (current?.startDragging) {
       void current.startDragging().catch(() => {});
     }
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!menuOpen) return;
+    const target = event.target;
+    if (target instanceof Node && (pill.contains(target) || popover.contains(target))) return;
+    void setMenuExpanded(false);
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menuOpen) {
+      void setMenuExpanded(false);
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    if (menuOpen) void setMenuExpanded(false);
   });
 
   document.addEventListener("visibilitychange", () => {
