@@ -15,6 +15,12 @@ import {
   writeLastUpdateCheckAt,
   writeSkippedUpdateVersion,
 } from '../src/utils/desktopUpdaterPolicy';
+import {
+  diagnoseSignerFailure,
+  parseMinisignSignatureKeyId,
+  parseUpdaterPubkey,
+  validateSigningPrivateKeyInput,
+} from '../scripts/releaseSigningCheck.mjs';
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -111,5 +117,39 @@ test('tauri updater config, capabilities, and release workflow align with GitHub
   assert.match(workflow, /includeUpdaterJson:\s*true/);
   assert.match(workflow, /updaterJsonPreferNsis:\s*true/);
   assert.match(workflow, /tauri\.release\.conf\.json/);
+  assert.match(workflow, /verify-release-signing\.mjs/);
   assert.match(workflow, /workflow_dispatch:/);
+});
+
+test('release signing validation parses minisign key IDs and catches common secret mistakes', () => {
+  const samplePub =
+    'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYyODUzQkIwNDNFOTE0NUEKUldSYUZPbERzRHVGOHV5ZlFUcEtrSVcwTGE1UVkwRVZDSWFTb3FvUWlTcStrN1J3YThNQmFlWjAK';
+  const sampleSig = [
+    'untrusted comment: signature from tauri secret key',
+    'RURaFOlDsDuF8hc8shI2QqLYzIjDx3WZICAuRNtrMxf6L+4bScH5RONaN4Jwu5uPkkjUnMpGNhFnw4cOOaoJEEJOgm05Pz7Yxgs=',
+    'trusted comment: timestamp:1797162149\tfile:dummy.bin',
+    'vSRJc7UxZzUlT658UFcjp+ranGrE5DKbYVoIZDNdSAYyBrZIzpzxMoTSaInA6qgI5YuF6Xnojt47GL1ONkgHDQ==',
+  ].join('\n');
+
+  const pubParsed = parseUpdaterPubkey(samplePub);
+  assert.equal(pubParsed.ok, true);
+  assert.equal(pubParsed.keyIdHex, 'F2853BB043E9145A');
+
+  const sigParsed = parseMinisignSignatureKeyId(sampleSig);
+  assert.equal(sigParsed.ok, true);
+  assert.equal(sigParsed.keyIdHex, 'F2853BB043E9145A');
+
+  assert.equal(parseUpdaterPubkey('').ok, false);
+  assert.equal(parseUpdaterPubkey('untrusted comment: minisign public key: ABC\nRW123').ok, false);
+
+  assert.equal(validateSigningPrivateKeyInput('~/.tauri/karmyatra.key').ok, false);
+  assert.equal(validateSigningPrivateKeyInput('C:\\Users\\me\\.tauri\\karmyatra.key').ok, false);
+  assert.equal(validateSigningPrivateKeyInput(samplePub).ok, false);
+
+  const samplePriv =
+    'dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5ClJXUlRZMEl5ZlNqQjlseDBVdHF4QUNpY0FKeHAvVXNIRDhySERJTnpDeWNhSjdKV3Qxa0FBQkFBQUFBQUFBQUFBQUlBQUFBQVZLbm9IbGJQYXhzOXRQazlRbGszYkdrb1RZNTl4MXVQN0ZhN0Z2RStiRWdaZUxyc1UvQ0FlaFRyaC9wNkNWM0hUVkhKSGE5ZWZhNlVFbjNybCtxYmRZRmRNclJnbFllSFRpYTZhOTBLY1J1MDVvV1JCTkdIUEdpRWhObFA4dmpMK0Y4U2NjSXI1MEE9Cg==';
+  assert.equal(validateSigningPrivateKeyInput(samplePriv).ok, true);
+
+  const passwordDiag = diagnoseSignerFailure('failed to decode secret key: incorrect updater private key password: Wrong password for that key');
+  assert.match(passwordDiag, /TAURI_SIGNING_PRIVATE_KEY_PASSWORD/);
 });

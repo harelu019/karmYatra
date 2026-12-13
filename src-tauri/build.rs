@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=TAURI_UPDATER_PUBKEY");
     // Explicitly enable app-command ACLs. Without an app manifest, custom Rust
     // commands are callable from every window despite narrow plugin permissions.
     tauri_build::try_build(

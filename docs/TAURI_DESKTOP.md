@@ -222,15 +222,21 @@ configured, so ordinary local and CI builds never fail on missing signing keys.
    ```
 
 2. Add the **private key** file contents as repository secret
-   `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if
-   password-protected) in GitHub repository Settings → Secrets and variables → Actions.
-3. Put the generated **public key** string into `plugins.updater.pubkey` in
-   `src-tauri/tauri.conf.json` (or store it as `TAURI_UPDATER_PUBKEY` in
-   repository Secrets/Variables).
-4. Push a version tag matching `v*` (for example `v1.20.0`) or run the
-   **Desktop Release** workflow manually via GitHub Actions. The workflow passes
-   `src-tauri/tauri.release.conf.json` (`createUpdaterArtifacts: true`) and
-   publishes signed installers plus `latest.json` to GitHub Releases.
+   `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if you
+   entered a password during generation) in GitHub repository Settings →
+   Secrets and variables → Actions.
+3. Put the generated **public key** string (from the `.key.pub` file) into
+   `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` so both local
+   `npm run tauri:build` binaries and CI releases can verify updates, or store it
+   as `TAURI_UPDATER_PUBKEY` in repository Secrets/Variables (`src-tauri/build.rs`
+   tracks `TAURI_UPDATER_PUBKEY` across rebuilds).
+4. Push a version tag matching `v*` (for example `v1.19.1`) or run the
+   **Desktop Release** workflow manually via GitHub Actions. Preflight runs
+   `scripts/verify-release-signing.mjs` to prove the private key, password, and
+   public key belong to the same keypair before creating a release or building
+   installers. The publish job then passes `src-tauri/tauri.release.conf.json`
+   (`createUpdaterArtifacts: true`) and publishes signed installers plus
+   `latest.json` to GitHub Releases.
 5. Existing installations pause any running focus clock, flush local workspace
    snapshots (`saveDesktopWorkspaceSnapshot`), verify the package signature,
    run the installer, and restart cleanly.

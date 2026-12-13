@@ -1,6 +1,6 @@
 pkgbase = karmyatra-bin
 	pkgdesc = Offline-first personal workspace for planning, focus, habits, goals, and reflection.
-	pkgver = 1.19.0
+	pkgver = 1.19.1
 	pkgrel = 1
 	url = https://github.com/nmn-programmer/karmYatra
 	arch = x86_64
@@ -12,9 +12,9 @@ pkgbase = karmyatra-bin
 	depends = hicolor-icon-theme
 	provides = karmyatra
 	conflicts = karmyatra
-	noextract = karmyatra._1.19.0_amd64.AppImage
+	noextract = karmyatra._1.19.1_amd64.AppImage
 	options = !strip
-	source_x86_64 = karmyatra._1.19.0_amd64.AppImage::https://github.com/nmn-programmer/karmYatra/releases/download/v1.19.0/karmyatra._1.19.0_amd64.AppImage
+	source_x86_64 = karmyatra._1.19.1_amd64.AppImage::https://github.com/nmn-programmer/karmYatra/releases/download/v1.19.1/karmyatra._1.19.1_amd64.AppImage
 	sha256sums_x86_64 = SKIP
 
 pkgname = karmyatra-bin

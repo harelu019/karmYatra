@@ -59,6 +59,12 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag_name=${tag}\nrelease_title=karmyatra. ${tag}\n`);
           '
       - run: npm ci
+      - name: Verify updater signing key, password, and public key match
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY || vars.TAURI_UPDATER_PUBKEY }}
+        run: node scripts/verify-release-signing.mjs
       - run: npm run typecheck
       - run: npm test
       - name: Ensure GitHub Release exists
