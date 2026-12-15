@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CssPresence } from '@/components/ui/css-motion';
 import { format, parseISO } from 'date-fns';
 import { CheckCircle2, History, X } from 'lucide-react';
@@ -32,13 +33,15 @@ export function ReviewHistoryModal({
 }: ReviewHistoryModalProps) {
   const [selectedReview, setSelectedReview] = useState<WeeklyReview | null>(null);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <CssPresence open={isOpen}>
       {(presenceState) => (
-        <>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
           <div
             data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
+            className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
             onClick={onClose}
           />
           <div
@@ -46,7 +49,7 @@ export function ReviewHistoryModal({
             role="dialog"
             aria-modal="true"
             aria-label="Weekly review history"
-            className="ui-presence-surface app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[90vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+            className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="flex items-center gap-2">
@@ -111,9 +114,10 @@ export function ReviewHistoryModal({
               )}
             </div>
           </div>
-        </>
+        </div>
       )}
-    </CssPresence>
+    </CssPresence>,
+    document.body
   );
 }
 

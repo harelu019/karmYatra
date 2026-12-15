@@ -11,9 +11,11 @@ import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-r
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { createPortal } from 'react-dom';
 import { DurationInput } from './DurationInput';
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
 import { HabitIcon } from './habits/HabitIcon';
+import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 
 interface HabitTrackingModalProps {
   isOpen: boolean;
@@ -157,7 +159,14 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
         <button type="button" role="checkbox" aria-checked={done}
           aria-label={`${done ? 'Reopen' : dropped ? 'Restore' : 'Complete'} ${task.title}`}
           disabled={saving.has(task.id)}
-          onClick={() => void update(task.id, done || dropped ? 'pending' : 'finished')}
+          onClick={(e) => {
+            const willFinish = !done && !dropped;
+            if (willFinish) {
+              fireConfettiAtElement(e.currentTarget);
+              playCompletionChime();
+            }
+            void update(task.id, willFinish ? 'finished' : 'pending');
+          }}
           className="completion-checkbox task-completion-checkbox size-6 shrink-0 disabled:opacity-50"><Check aria-hidden="true" /></button>
         <div className="min-w-0 flex-1">
           <p className={`break-words text-sm font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</p>
@@ -208,13 +217,15 @@ export function HabitTrackingModal({
   }, [isOpen]);
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <CssPresence open={isOpen}>
       {(presenceState) => (
-        <>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
           <div
             data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
+            className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
             onClick={onClose}
           />
           <div
@@ -233,7 +244,7 @@ export function HabitTrackingModal({
             data-state={presenceState}
             aria-modal="true"
             aria-label={title}
-            className="ui-presence-surface app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
+            className="ui-presence-surface app-popup-surface relative z-10 my-auto max-h-[86dvh] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
               <div className="min-w-0">

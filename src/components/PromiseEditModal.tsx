@@ -4,6 +4,7 @@ import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import type { PromiseUpdate } from '../hooks/usePromises';
@@ -179,28 +180,29 @@ export function PromiseEditModal({
 
   return (
     <>
-      <CssPresence open={isOpen}>
-        {(presenceState) => (
-          <>
-            {/* Backdrop */}
-            <div
-              data-state={presenceState}
-              className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
-              onClick={onClose}
-            />
+      {typeof document !== 'undefined' && createPortal(
+        <CssPresence open={isOpen}>
+          {(presenceState) => (
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+              {/* Backdrop */}
+              <div
+                data-state={presenceState}
+                className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
+                onClick={onClose}
+              />
 
-            {/* Modal content */}
-            <div
-              data-state={presenceState}
-              role="dialog"
-              aria-modal="true"
-              aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
-              className="
-                ui-presence-surface app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
-                w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
-                rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
-              "
-            >
+              {/* Modal content */}
+              <div
+                data-state={presenceState}
+                role="dialog"
+                aria-modal="true"
+                aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
+                className="
+                  ui-presence-surface app-popup-surface relative z-10 my-auto
+                  w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
+                  rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
+                "
+              >
               {/* Header */}
               <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
                 <h2 className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
@@ -363,10 +365,12 @@ export function PromiseEditModal({
                   </button>
                 </div>
               </form>
+              </div>
             </div>
-          </>
-        )}
-      </CssPresence>
+          )}
+        </CssPresence>,
+        document.body
+      )}
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}

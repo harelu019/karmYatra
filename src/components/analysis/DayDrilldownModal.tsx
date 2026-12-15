@@ -1,6 +1,23 @@
 import { JournalPrompts } from '@/components/JournalPrompts';
 import { DayRating } from '@/components/DayRating';
+import { JournalRecoveryToolbar } from '@/components/journal/JournalRecoveryToolbar';
+import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
+import {
+  appendJournalSnapshot,
+  createJournalUndoHistory,
+  evaluateClearGuard,
+  hasMeaningfulJournalData,
+  loadJournalSnapshots,
+  pushJournalUndoState,
+  reflectionHasMeaningfulContent,
+  saveJournalSnapshots,
+  stepJournalRedo,
+  stepJournalUndo,
+  type JournalRevisionState,
+  type JournalSnapshot,
+  type JournalUndoHistory,
+} from '@/lib/journalSafety';
 import { journalForEntry, journalPatch, journalRatingScale, type JournalContent } from '@/utils/journalMethods';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -84,6 +101,8 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
   const challengeResults = useDayChallenges(dateId, dateId, open);
   const { categories } = useCategories();
 
+  const { user } = useAuth();
+  const uid = user?.uid ?? '';
   const { settings } = useSettings();
   const [editing, setEditing] = useState(false);
   const [draftContent, setDraftContent] = useState<JournalContent>(() => journalForEntry());
@@ -91,6 +110,10 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
   const [savingReflection, setSavingReflection] = useState(false);
   const [savingFavorite, setSavingFavorite] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [undoHistory, setUndoHistory] = useState<JournalUndoHistory>(createJournalUndoHistory);
+  const [snapshots, setSnapshots] = useState<JournalSnapshot[]>([]);
+  const [clearGuardPending, setClearGuardPending] = useState(false);
+  const [clearConfirmed, setClearConfirmed] = useState(false);
 
   const dayRecord = useMemo(
     () => (dateId ? dayRecords.find((r) => r.dateId === dateId) ?? historicalDay.dayRecord : historicalDay.dayRecord),
@@ -110,9 +133,24 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
 
   useEffect(() => {
     setEditing(false);
-    setDraftContent(journalForEntry(reflection, settings.journalMethod));
-    setDraftRating(reflection?.rating ?? 0);
-  }, [dateId, reflection, settings.journalMethod]);
+    const initialContent = journalForEntry(reflection, settings.journalMethod);
+    const initialRating = reflection?.rating ?? 0;
+    setDraftContent(initialContent);
+    setDraftRating(initialRating);
+    setUndoHistory(createJournalUndoHistory());
+    setClearGuardPending(false);
+    setClearConfirmed(false);
+    if (uid && dateId) {
+      const existingSnaps = loadJournalSnapshots(uid, dateId);
+      const seeded = hasMeaningfulJournalData(initialContent, initialRating)
+        ? appendJournalSnapshot(existingSnaps, { content: initialContent, rating: initialRating, reason: 'autosave' })
+        : existingSnaps;
+      if (seeded !== existingSnaps) saveJournalSnapshots(uid, dateId, seeded);
+      setSnapshots(seeded);
+    } else {
+      setSnapshots([]);
+    }
+  }, [uid, dateId, reflection, settings.journalMethod]);
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];
@@ -192,8 +230,51 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
 
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  async function handleSaveJournal() {
+  const updateDraftState = (nextContent: JournalContent, nextRating: number, confirmed = false) => {
+    const prevState: JournalRevisionState = { content: draftContent, rating: draftRating };
+    const nextState: JournalRevisionState = { content: nextContent, rating: nextRating };
+    if (hasMeaningfulJournalData(prevState.content, prevState.rating) && !hasMeaningfulJournalData(nextContent, nextRating) && uid && dateId) {
+      setSnapshots((prev) => {
+        const nextSnaps = appendJournalSnapshot(prev, { content: prevState.content, rating: prevState.rating, reason: 'before-clear' });
+        if (nextSnaps !== prev) saveJournalSnapshots(uid, dateId, nextSnaps);
+        return nextSnaps;
+      });
+    }
+    setUndoHistory((prev) => pushJournalUndoState(prev, prevState, nextState));
+    setDraftContent(nextContent);
+    setDraftRating(nextRating);
+    setClearConfirmed(confirmed);
+    const guard = evaluateClearGuard({
+      nextContent,
+      nextRating,
+      hadSavedNonEmptyBaseline: reflectionHasMeaningfulContent(reflection),
+      clearConfirmed: confirmed,
+    });
+    setClearGuardPending(guard.shouldHoldAutoSave);
+  };
+
+  async function handleSaveJournal(forceClear = false) {
     if (!dateId) return;
+    const guard = evaluateClearGuard({
+      nextContent: draftContent,
+      nextRating: draftRating,
+      hadSavedNonEmptyBaseline: reflectionHasMeaningfulContent(reflection),
+      clearConfirmed: forceClear || clearConfirmed,
+    });
+    if (guard.shouldHoldAutoSave) {
+      setClearGuardPending(true);
+      toast.warning('Your previous journal entry is protected. Restore it or click Confirm clear to save an empty entry.');
+      return;
+    }
+
+    if (uid && hasMeaningfulJournalData(draftContent, draftRating)) {
+      setSnapshots((prev) => {
+        const nextSnaps = appendJournalSnapshot(prev, { content: draftContent, rating: draftRating, reason: 'autosave' });
+        if (nextSnaps !== prev) saveJournalSnapshots(uid, dateId, nextSnaps);
+        return nextSnaps;
+      });
+    }
+
     setSavingReflection(true);
     try {
       const next: ReflectionEntry = {
@@ -205,6 +286,8 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
       };
       await saveReflection(next);
       setEditing(false);
+      setClearGuardPending(false);
+      setClearConfirmed(false);
       toast.success('Journal entry updated.');
     } catch {
       toast.error('Could not save reflection.');
@@ -400,9 +483,82 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
                     </div>
 
                     {editing && !readOnly ? (
-                      <div className="space-y-3">
-                        {draftContent.method.stars !== 0 && <DayRating size="sm" value={draftRating} max={draftContent.method.stars} onChange={setDraftRating} />}
-                        <JournalPrompts content={draftContent} onChange={setDraftContent} />
+                      <div className="space-y-3" onKeyDown={(event) => {
+                        const mod = event.metaKey || event.ctrlKey;
+                        if (!mod || event.altKey) return;
+                        if (event.key.toLowerCase() === 'z' && !event.shiftKey && undoHistory.past.length > 0) {
+                          event.preventDefault();
+                          const stepped = stepJournalUndo(undoHistory, { content: draftContent, rating: draftRating });
+                          if (stepped) {
+                            setUndoHistory(stepped.history);
+                            setDraftContent(stepped.state.content);
+                            setDraftRating(stepped.state.rating);
+                            setClearGuardPending(false);
+                          }
+                        } else if (((event.key.toLowerCase() === 'z' && event.shiftKey) || event.key.toLowerCase() === 'y') && undoHistory.future.length > 0) {
+                          event.preventDefault();
+                          const stepped = stepJournalRedo(undoHistory, { content: draftContent, rating: draftRating });
+                          if (stepped) {
+                            setUndoHistory(stepped.history);
+                            setDraftContent(stepped.state.content);
+                            setDraftRating(stepped.state.rating);
+                          }
+                        }
+                      }}>
+                        <JournalRecoveryToolbar
+                          compact
+                          canUndo={undoHistory.past.length > 0}
+                          canRedo={undoHistory.future.length > 0}
+                          snapshots={snapshots}
+                          clearGuardPending={clearGuardPending}
+                          disabled={savingReflection}
+                          onUndo={() => {
+                            const stepped = stepJournalUndo(undoHistory, { content: draftContent, rating: draftRating });
+                            if (stepped) {
+                              setUndoHistory(stepped.history);
+                              setDraftContent(stepped.state.content);
+                              setDraftRating(stepped.state.rating);
+                              setClearGuardPending(false);
+                            }
+                          }}
+                          onRedo={() => {
+                            const stepped = stepJournalRedo(undoHistory, { content: draftContent, rating: draftRating });
+                            if (stepped) {
+                              setUndoHistory(stepped.history);
+                              setDraftContent(stepped.state.content);
+                              setDraftRating(stepped.state.rating);
+                            }
+                          }}
+                          onRestoreSnapshot={(snapshot) => {
+                            updateDraftState({ method: snapshot.method, answers: [...snapshot.answers] }, snapshot.rating);
+                            toast.success('Snapshot restored into draft.');
+                          }}
+                          onRestoreLatest={() => {
+                            const stepped = stepJournalUndo(undoHistory, { content: draftContent, rating: draftRating });
+                            if (stepped) {
+                              setUndoHistory(stepped.history);
+                              setDraftContent(stepped.state.content);
+                              setDraftRating(stepped.state.rating);
+                              setClearGuardPending(false);
+                              return;
+                            }
+                            if (snapshots[0]) {
+                              updateDraftState({ method: snapshots[0].method, answers: [...snapshots[0].answers] }, snapshots[0].rating);
+                            }
+                          }}
+                          onConfirmClear={() => {
+                            void handleSaveJournal(true);
+                          }}
+                        />
+                        {draftContent.method.stars !== 0 && (
+                          <DayRating
+                            size="sm"
+                            value={draftRating}
+                            max={draftContent.method.stars}
+                            onChange={(val) => updateDraftState(draftContent, val)}
+                          />
+                        )}
+                        <JournalPrompts content={draftContent} onChange={(next) => updateDraftState(next, draftRating)} />
                         <div className="flex justify-end">
                           <button type="button" disabled={savingReflection} onClick={() => void handleSaveJournal()}
                             className="ui-control inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">

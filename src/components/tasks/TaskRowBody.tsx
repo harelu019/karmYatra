@@ -11,6 +11,7 @@ import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
 import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import type { SegmentTask } from '@/types/tasks';
 import type { Category } from '@/types/categories';
+import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 
 interface TaskRowBodyProps {
   task: SegmentTask;
@@ -103,7 +104,7 @@ export function TaskRowBody({
     }
   }, [childTasks, checklistItems]);
 
-  const toggleSubtask = (target: SubtaskCompletionTarget, completing: boolean, toggle: () => void | Promise<unknown>) => {
+  const toggleSubtask = (target: SubtaskCompletionTarget, completing: boolean, toggle: () => void | Promise<unknown>, triggerElement?: Element | null) => {
     const key = subtaskCompletionKey(target);
     if (!completing) {
       successfulCompletions.current.delete(key);
@@ -132,6 +133,8 @@ export function TaskRowBody({
     }
     if (completionAttempts.current.has(key)) return;
 
+    if (triggerElement) fireConfettiAtElement(triggerElement);
+    playCompletionChime();
     completionAttempts.current.add(key);
     const interactionVersion = drawerInteractionVersion.current;
     const finish = (result: unknown) => {
@@ -346,7 +349,7 @@ export function TaskRowBody({
                             onClick={(event) => {
                               event.stopPropagation();
                               toggleSubtask({ kind: 'linked', id: child.id }, child.status === 'pending',
-                                () => onToggleChildTask(child.id));
+                                () => onToggleChildTask(child.id), event.currentTarget);
                             }}
                             className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0"
                           >
@@ -428,7 +431,7 @@ export function TaskRowBody({
                           onClick={(event) => {
                             event.stopPropagation();
                             toggleSubtask({ kind: 'checklist', id: item.id }, !item.completed,
-                              () => onToggleChecklistItem(item.id));
+                              () => onToggleChecklistItem(item.id), event.currentTarget);
                           }}
                           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                         >

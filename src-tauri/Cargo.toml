@@ -2,7 +2,7 @@
 
 [package]
 name = "karmyatra"
-version = "1.19.1"
+version = "1.19.2"
 description = "karmyatra. offline-first productivity workspace"
 authors = ["karmyatra."]
 edition = "2021"

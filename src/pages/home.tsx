@@ -4,7 +4,7 @@ import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
 import { resolveHomeDayPresentation } from '@/utils/dayLifecycle';
 import { isTypingTarget, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
-import { journalFields } from '@/utils/journalMethods';
+import { journalFields, readJournalDraft } from '@/utils/journalMethods';
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   MoonStar,
+  Check,
   CheckCircle2,
   Clock,
   ChevronDown,
@@ -393,7 +394,13 @@ export default function HomePage() {
     () => reflections.find((entry) => entry.date === displayDateId),
     [reflections, displayDateId],
   );
-  const journalPreview = (displayReflection ? journalFields(displayReflection).map(field => field.text) : [])
+  const draftReflectionPreview = useMemo(() => {
+    if (!todayHasJournalDraft) return undefined;
+    const parsed = readJournalDraft(journalDraft.draft);
+    if (!parsed) return undefined;
+    return journalFields(parsed).map((field) => field.text).find((value) => value?.trim())?.trim();
+  }, [todayHasJournalDraft, journalDraft.draft]);
+  const journalPreview = draftReflectionPreview || (displayReflection ? journalFields(displayReflection).map(field => field.text) : [])
     .find((value) => value?.trim())?.trim();
 
   const onTodayTab = location === '/';
@@ -1609,6 +1616,8 @@ export default function HomePage() {
                   return <div key={habit.id} className="flex w-full items-center gap-2 app-row px-2.5 py-2">
                     <button
                       type="button"
+                      role="checkbox"
+                      aria-checked={done}
                       disabled={!canToggleBlockHabit}
                       title={!canToggleBlockHabit ? (isTodayClosedView ? 'Day closed — reopen day to log habits' : 'Start your day first to log habits') : undefined}
                       onClick={(event) => {
@@ -1616,9 +1625,8 @@ export default function HomePage() {
                         completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) }));
                       }}
                       aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`}
-                      aria-pressed={done}
-                      className={`completion-checkbox flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45 ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}
-                    >✓</button>
+                      className="completion-checkbox task-completion-checkbox size-6 shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
+                    ><Check aria-hidden="true" /></button>
                     <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
                   </div>;

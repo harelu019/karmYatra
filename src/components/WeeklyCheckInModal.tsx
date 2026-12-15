@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { CssPresence } from '@/components/ui/css-motion';
 import { useState, useEffect } from 'react';
 import { X, Star, Loader2 } from 'lucide-react';
@@ -83,13 +84,15 @@ export function WeeklyCheckInModal({
     day: 'numeric',
   });
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <CssPresence open={isOpen}>
       {(state) => (
-        <>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
           <div
             data-state={state}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
+            className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
             onClick={onClose}
           />
 
@@ -98,14 +101,7 @@ export function WeeklyCheckInModal({
             role="dialog"
             aria-modal="true"
             aria-label="Daily Checkup"
-            className="
-              ui-presence-surface fixed z-50 inset-x-0 bottom-0
-              sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2
-              sm:w-full sm:max-w-lg
-              bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
-              rounded-t-2xl sm:rounded-2xl shadow-2xl
-              flex flex-col max-h-[88vh]
-            "
+            className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
@@ -244,8 +240,9 @@ export function WeeklyCheckInModal({
               </button>
             </div>
           </div>
-        </>
+        </div>
       )}
-    </CssPresence>
+    </CssPresence>,
+    document.body
   );
 }

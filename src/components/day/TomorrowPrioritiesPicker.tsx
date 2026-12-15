@@ -127,7 +127,7 @@ export function TomorrowPrioritiesPicker({
                 disabled={saving}
                 aria-pressed={isSelected}
                 onClick={() => void onTogglePriority(task.id)}
-                className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
+                className={`neu-control flex min-h-10 w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
                   rowOverLimit
                     ? 'border-rose-500/55 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
                     : isSelected
@@ -205,12 +205,12 @@ export function TomorrowPrioritiesPicker({
             onChange={(event) => setDraftTitle(event.target.value)}
             placeholder={`Add task for ${formattedTomorrow}…`}
             aria-label={`Add task for ${formattedTomorrow}`}
-            className="min-w-0 flex-1 rounded-xl border border-border/70 bg-background/70 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-10 min-w-0 flex-1 rounded-xl border border-border/70 bg-background/70 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <button
             type="submit"
             disabled={addingTask || !draftTitle.trim()}
-            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="neu-control inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{addingTask ? 'Adding…' : 'Add'}</span>

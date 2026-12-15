@@ -44,6 +44,7 @@ import { HabitAnalyticsPanel } from "./habits/HabitAnalyticsPanel";
 import { moveHabitId, reorderHabitIds } from "../utils/habitOrder";
 import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
+import { fireConfettiAtElement, playCompletionChime } from "@/lib/confetti";
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
@@ -1635,152 +1636,60 @@ export function LoopHabitTracker({
         ) : null}
       </CssPresence>, document.body)}
 
-      <CssPresence open={Boolean(overrideEditor)}>
-        {(state) => renderedOverrideEditor ? (
-          <div
-            data-state={state}
-            className="ui-presence-fade fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 surface-tint"
-            onClick={() => setOverrideEditor(null)}
-          >
-            <div
-              data-state={state}
-              role="dialog" aria-modal="true" aria-label="Habit override"
-              className="ui-presence-surface app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="mb-3 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
-                    Override
-                  </p>
-                  <h3 className="truncate text-sm font-bold text-foreground">
-                    {renderedOverrideEditor.habit.name}
-                  </h3>
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    {renderedOverrideEditor.date}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOverrideEditor(null)}
-                  className="ui-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label="Close override editor"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {renderedOverrideEditor.habit.type === "checkmark" ? (
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateHistory(
-                        renderedOverrideEditor.habit.id,
-                        renderedOverrideEditor.date,
-                        { status: "finished" },
-                      )
-                    }
-                    className="h-10 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
-                  >
-                    Check
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateHistory(
-                        renderedOverrideEditor.habit.id,
-                        renderedOverrideEditor.date,
-                        { status: "skipped" },
-                      )
-                    }
-                    className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    Skip
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateHistory(
-                        renderedOverrideEditor.habit.id,
-                        renderedOverrideEditor.date,
-                        { status: "pending" },
-                      )
-                    }
-                    className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    Uncheck
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const state = getState(
-                          renderedOverrideEditor.habit,
-                          historyLogs,
-                          renderedOverrideEditor.date,
-                        );
-                        onUpdateHistory(
-                          renderedOverrideEditor.habit.id,
-                          renderedOverrideEditor.date,
-                          numericState(
-                            renderedOverrideEditor.habit,
-                            Math.max(0, (state.value ?? 0) - 1),
-                          ),
-                        );
-                      }}
-                      className="h-10 w-10 rounded-xl border border-border text-sm font-bold"
-                    >
-                      -
-                    </button>
-                    <input
-                      type="number"
-                      min={0}
-                      value={
-                        getState(
-                          renderedOverrideEditor.habit,
-                          historyLogs,
-                          renderedOverrideEditor.date,
-                        ).value ?? 0
-                      }
-                      onChange={(event) =>
-                        onUpdateHistory(
-                          renderedOverrideEditor.habit.id,
-                          renderedOverrideEditor.date,
-                          numericState(
-                            renderedOverrideEditor.habit,
-                            Number(event.target.value),
-                          ),
-                        )
-                      }
-                      className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-sm font-bold outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const state = getState(
-                          renderedOverrideEditor.habit,
-                          historyLogs,
-                          renderedOverrideEditor.date,
-                        );
-                        onUpdateHistory(
-                          renderedOverrideEditor.habit.id,
-                          renderedOverrideEditor.date,
-                          numericState(
-                            renderedOverrideEditor.habit,
-                            (state.value ?? 0) + 1,
-                          ),
-                        );
-                      }}
-                      className="h-10 w-10 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
-                    >
-                      +
-                    </button>
+      {typeof document !== 'undefined' ? createPortal(
+        <CssPresence open={Boolean(overrideEditor)}>
+          {(state) => renderedOverrideEditor ? (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+              <div
+                data-state={state}
+                className="ui-presence-fade fixed inset-0 bg-black/55 surface-tint"
+                onClick={() => setOverrideEditor(null)}
+              />
+              <div
+                data-state={state}
+                role="dialog" aria-modal="true" aria-label="Habit override"
+                className="ui-presence-surface app-popup-surface relative z-10 my-auto w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
+                      Override
+                    </p>
+                    <h3 className="truncate text-sm font-bold text-foreground">
+                      {renderedOverrideEditor.habit.name}
+                    </h3>
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {renderedOverrideEditor.date}
+                    </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOverrideEditor(null)}
+                    className="ui-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label="Close override editor"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {renderedOverrideEditor.habit.type === "checkmark" ? (
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        fireConfettiAtElement(e.currentTarget);
+                        playCompletionChime();
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          { status: "finished" },
+                        );
+                      }}
+                      className="h-10 rounded-xl bg-primary text-xs font-bold text-primary-foreground hover:bg-primary/90"
+                    >
+                      Check
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1805,15 +1714,118 @@ export function LoopHabitTracker({
                       }
                       className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                     >
-                      Clear
+                      Uncheck
                     </button>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const state = getState(
+                            renderedOverrideEditor.habit,
+                            historyLogs,
+                            renderedOverrideEditor.date,
+                          );
+                          onUpdateHistory(
+                            renderedOverrideEditor.habit.id,
+                            renderedOverrideEditor.date,
+                            numericState(
+                              renderedOverrideEditor.habit,
+                              Math.max(0, (state.value ?? 0) - 1),
+                            ),
+                          );
+                        }}
+                        className="h-10 w-10 rounded-xl border border-border text-sm font-bold"
+                      >
+                        -
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        value={
+                          getState(
+                            renderedOverrideEditor.habit,
+                            historyLogs,
+                            renderedOverrideEditor.date,
+                          ).value ?? 0
+                        }
+                        onChange={(event) =>
+                          onUpdateHistory(
+                            renderedOverrideEditor.habit.id,
+                            renderedOverrideEditor.date,
+                            numericState(
+                              renderedOverrideEditor.habit,
+                              Number(event.target.value),
+                            ),
+                          )
+                        }
+                        className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-sm font-bold outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const state = getState(
+                            renderedOverrideEditor.habit,
+                            historyLogs,
+                            renderedOverrideEditor.date,
+                          );
+                          const nextVal = (state.value ?? 0) + 1;
+                          if (isHabitTargetMet(renderedOverrideEditor.habit, nextVal)) {
+                            fireConfettiAtElement(e.currentTarget);
+                            playCompletionChime();
+                          }
+                          onUpdateHistory(
+                            renderedOverrideEditor.habit.id,
+                            renderedOverrideEditor.date,
+                            numericState(
+                              renderedOverrideEditor.habit,
+                              nextVal,
+                            ),
+                          );
+                        }}
+                        className="h-10 w-10 rounded-xl bg-primary text-sm font-bold text-primary-foreground hover:bg-primary/90"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateHistory(
+                            renderedOverrideEditor.habit.id,
+                            renderedOverrideEditor.date,
+                            { status: "skipped" },
+                          )
+                        }
+                        className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        Skip
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateHistory(
+                            renderedOverrideEditor.habit.id,
+                            renderedOverrideEditor.date,
+                            { status: "pending" },
+                          )
+                        }
+                        className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ) : null}
-      </CssPresence>
+          ) : null}
+        </CssPresence>,
+        document.body
+      ) : null}
     </section>
   );
 }

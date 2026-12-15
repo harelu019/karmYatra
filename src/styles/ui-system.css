@@ -69,7 +69,9 @@
 /* Feedback belongs to the control/title, not to a filtered subtree. */
 .completion-checkbox {
   transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
-    border-color var(--ui-motion-fast) var(--ui-motion-ease), color var(--ui-motion-fast) var(--ui-motion-ease);
+    border-color var(--ui-motion-fast) var(--ui-motion-ease),
+    color var(--ui-motion-fast) var(--ui-motion-ease),
+    transform var(--ui-motion-fast) var(--ui-motion-ease);
 }
 @media (pointer: coarse) {
   .task-status-control::before { content: ''; position: absolute; inset: -8px; }

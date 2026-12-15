@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CssPresence } from '@/components/ui/css-motion';
 import { format, parseISO } from 'date-fns';
 import { History, Sparkles, X } from 'lucide-react';
@@ -43,22 +44,23 @@ export function WeeklyReviewModal({
 
   return (
     <>
-      <CssPresence open={isOpen}>
-        {(state) => (
-          <>
-            <div
-              data-state={state}
-              className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
-              onClick={onClose}
-            />
+      {typeof document !== 'undefined' ? createPortal(
+        <CssPresence open={isOpen}>
+          {(state) => (
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+              <div
+                data-state={state}
+                className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
+                onClick={onClose}
+              />
 
-            <div
-              data-state={state}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Weekly review"
-              className="ui-presence-surface app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-popover shadow-2xl sm:inset-x-4 sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[92vh] sm:w-full sm:max-w-4xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
-            >
+              <div
+                data-state={state}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Weekly review"
+                className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
+              >
               <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -110,9 +112,11 @@ export function WeeklyReviewModal({
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
-      </CssPresence>
+      </CssPresence>,
+      document.body
+    ) : null}
 
       <ReviewHistoryModal
         isOpen={historyOpen}

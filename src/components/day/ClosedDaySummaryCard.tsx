@@ -12,6 +12,7 @@ import {
   Star,
   Sunrise,
   Target,
+  XCircle,
 } from 'lucide-react';
 import type { DayRecord } from '@/types/dayCycle';
 import type { SegmentTask } from '@/types/tasks';
@@ -378,20 +379,42 @@ export function ClosedDaySummaryCard({
                     <Target className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                     Top Priorities
                   </p>
-                  <ul className="space-y-1">
+                  <ul className="space-y-1.5">
                     {priorityTasks.map((task) => {
                       const done = task.status === 'finished';
                       return (
                         <li
                           key={task.id}
-                          className="flex items-center gap-2 text-xs text-foreground"
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition-colors ${
+                            done
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200'
+                              : 'border-rose-500/30 bg-rose-500/10 text-rose-950 dark:text-rose-200'
+                          }`}
                         >
-                          <CheckCircle2
-                            className={`h-3.5 w-3.5 shrink-0 ${done ? 'text-emerald-500' : 'text-muted-foreground/50'}`}
-                            aria-hidden="true"
-                          />
-                          <span className={done ? 'line-through text-muted-foreground' : ''}>
-                            {task.title}
+                          <div className="flex min-w-0 items-center gap-2">
+                            {done ? (
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <XCircle
+                                className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className={`truncate font-medium ${done ? 'line-through opacity-80' : ''}`}>
+                              {task.title}
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                              done
+                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {done ? 'Done' : 'Missed'}
                           </span>
                         </li>
                       );

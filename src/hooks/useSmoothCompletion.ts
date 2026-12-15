@@ -22,6 +22,7 @@ export function useSmoothCompletion(scopeKey?: string) {
 
   return {
     completingTaskIds,
+    reopeningTaskIds,
     isCompleting: (id: string) => completingTaskIds.has(id),
     isReopening: (id: string) => reopeningTaskIds.has(id),
     isSaving: (id: string) => queue.current!.isSaving(id),

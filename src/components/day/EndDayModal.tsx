@@ -1,44 +1,70 @@
-// Owns the Day Closure review, including its tracked-time summary and journal draft.
+// Owns the Day Closure review, sharing Today's live journal state and collapsible section summaries.
 
-import { useDraftJournal } from '@/hooks/useDraftJournal';
-import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
-import { journalPatch, journalRatingOutOfFive, journalRatingScale } from '@/utils/journalMethods';
-import { mergeBreakSessions } from '@/utils/cycleBreaks';
-import { useChillSessions } from '@/hooks/useChillSessions';
-import { ChillClock } from '@/components/chill/ChillClock';
-import { DayReviewItem, DayReviewGrid } from './DayReviewItem';
-import { DayReviewHabits } from './DayReviewHabits';
-import { DayReviewChallenges } from './DayReviewChallenges';
-import { DayReviewGoals, DayReviewPromises } from './DayReviewCommitments';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
-import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
-import { type DayReviewSection } from '@/utils/dayReviewSections';
-import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
-import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
-import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
-import { GoalCalendarExperience } from '@/components/goal-calendar/GoalCalendarExperience';
-import { GoalCalendarDayReview } from '@/context/GoalCalendarContext';
-import { EveningReviewShell } from './EveningReviewShell';
-import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
-import { activityDateId } from '@/utils/activityDay';
-import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { format, parseISO } from "date-fns";
 import {
-  MoonStar,
-  CheckCircle2,
-  Clock,
-  Sparkles,
-  Target,
-  X,
-  Star,
+  AlertTriangle,
   BookOpen,
   Calendar,
-  AlertTriangle,
-  RotateCcw,
-  XCircle,
-  Sun,
+  Check,
+  CheckCircle2,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Clock,
+  CloudOff,
   Flame,
+  Hourglass,
+  LoaderCircle,
+  MoonStar,
+  Sparkles,
+  Star,
+  Sun,
+  Target,
+  Timer,
+  Coffee,
+  Sunrise,
+  X,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
+import { useDraftJournal } from "@/hooks/useDraftJournal";
+import { useUnifiedJournal } from "@/hooks/useUnifiedJournal";
+import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
+import { useFlipList } from "@/hooks/useFlipList";
+import { JournalPrompts, JournalRatingRow } from "@/components/JournalPrompts";
+import { JournalRecoveryToolbar } from "@/components/journal/JournalRecoveryToolbar";
+import { journalPatch, journalRatingOutOfFive, journalRatingScale } from "@/utils/journalMethods";
+import { countAnsweredPrompts, countJournalWords } from "@/lib/journalSafety";
+import { mergeBreakSessions } from "@/utils/cycleBreaks";
+import { useChillSessions } from "@/hooks/useChillSessions";
+import { ChillClock } from "@/components/chill/ChillClock";
+import { DayReviewItem, DayReviewGrid } from "./DayReviewItem";
+import { DayReviewSection } from "./DayReviewSection";
+import { DayReviewHabits } from "./DayReviewHabits";
+import { DayReviewChallenges } from "./DayReviewChallenges";
+import { DayReviewGoals, DayReviewPromises } from "./DayReviewCommitments";
+import { shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
+import { getOccurrenceDate, getTaskSeriesId } from "@/utils/taskRecurrence";
+import { type DayReviewSection as DayReviewSectionKey } from "@/utils/dayReviewSections";
+import {
+  formatCalendarSectionPreview,
+  formatDayRatingPreview,
+  formatReflectionPreview,
+  formatSummarySectionPreview,
+  formatTomorrowPrioritiesPreview,
+  formatTomorrowTasksPreview,
+  formatUnfinishedTasksPreview,
+  resolveTaskTriageVisualTone,
+  type TaskTriageVisualTone,
+} from "@/utils/dayClosurePresentation";
+import { TomorrowPrioritiesPicker } from "./TomorrowPrioritiesPicker";
+import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "@/utils/startDayPriorities";
+import { GoalCalendarExperience } from "@/components/goal-calendar/GoalCalendarExperience";
+import { GoalCalendarDayReview } from "@/context/GoalCalendarContext";
+import { EveningReviewShell } from "./EveningReviewShell";
+import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
+import { activityDateId } from "@/utils/activityDay";
+import { hasGoalCalendarCross } from "@/utils/goalCalendar";
 import { useDayCycle } from "../../hooks/useDayCycle";
 import { useTasks } from "../../hooks/useTasks";
 import { useFocusSessions } from "../../hooks/useFocusSessions";
@@ -49,24 +75,24 @@ import { useHabits } from "../../hooks/useHabits";
 import { formatDurationMinutes, formatDurationSeconds } from "../../utils/focusTime";
 import { resolveCategoryReference } from "../../utils/categoryResolution";
 import { toast } from "@/lib/toast";
-import { format, parseISO } from "date-fns";
 import { useAuth } from "../../context/AuthContext";
 import { localCache } from "../../lib/localCache";
 import { fireDayCelebration } from "../../lib/confetti";
 import { isDaySaving } from "../../lib/dayClosure";
-import { carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from '@/lib/dayClosureIntent';
+import { carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from "@/lib/dayClosureIntent";
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
-import { computeTodayWakingTimelineSummary } from '@/utils/todayDurationTotals';
-import { remainingWakingMinutesUntilDayEnd } from '@/utils/dayWindow';
-import { computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
-import { useWallClock } from '@/hooks/useWallClock';
+import { computeTodayWakingTimelineSummary } from "@/utils/todayDurationTotals";
+import { remainingWakingMinutesUntilDayEnd } from "@/utils/dayWindow";
+import { computeHistoricalPlanningInsights } from "@/utils/planningFeedback";
+import { useWallClock } from "@/hooks/useWallClock";
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "@/utils/dayScheduleTiming";
-import { doc, onSnapshot } from '@/lib/dataStore';
-import { db } from '@/lib/firebase';
-import type { DayRecord } from '@/types/dayCycle';
-import { blocksDayReview, pausedFocusForDayReview } from '@/utils/dayReviewTimer';
-import { journalForReview, reviewJournalSource, restoreReviewDraft, reviewConflicts, resolveReviewConflicts, type ReflectionField, type ReviewDraft, type ReviewReflection } from '@/lib/dayClosureDraft';
+import { doc, onSnapshot } from "@/lib/dataStore";
+import { db } from "@/lib/firebase";
+import type { DayRecord } from "@/types/dayCycle";
+import { blocksDayReview, pausedFocusForDayReview } from "@/utils/dayReviewTimer";
+import type { ReviewDraft } from "@/lib/dayClosureDraft";
+import { cn } from "@/lib/utils";
 
 interface EndDayModalProps {
   isOpen: boolean;
@@ -74,122 +100,224 @@ interface EndDayModalProps {
   dateId?: string;
 }
 
-function TriageButton({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" aria-pressed={selected} onClick={onClick}
-    className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${selected ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border/70 bg-card text-muted-foreground hover:text-foreground'}`}>
-    {children}
-  </button>;
+const TRIAGE_BUTTON_SELECTED: Record<TaskTriageVisualTone | "neutral", string> = {
+  keep: "border-amber-500/55 bg-amber-500/15 text-amber-800 dark:text-amber-200",
+  carry: "border-sky-500/55 bg-sky-500/15 text-sky-800 dark:text-sky-200",
+  drop: "border-rose-500/55 bg-rose-500/15 text-rose-800 dark:text-rose-200",
+  neutral: "border-primary/45 bg-primary/12 text-primary",
+};
+
+function TriageButton({
+  selected,
+  tone = "neutral",
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  tone?: TaskTriageVisualTone | "neutral";
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cn(
+        "neu-control inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-8 sm:px-2 sm:py-1",
+        selected
+          ? TRIAGE_BUTTON_SELECTED[tone]
+          : "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
 }
 
 // Keep the closure metrics shaped like Today so time and progress are easy to scan.
-function DayReviewMetric({ icon: Icon, label, value, detail, tone = 'neutral' }: {
+function DayReviewMetric({
+  icon: Icon,
+  label,
+  value,
+  detail,
+  tone = "neutral",
+}: {
   icon: LucideIcon;
   label: string;
   value: string;
   detail: string;
-  tone?: 'neutral' | 'focus' | 'break' | 'success' | 'sky' | 'amber' | 'violet' | 'primary';
+  tone?: "neutral" | "focus" | "break" | "success" | "sky" | "amber" | "violet" | "primary";
 }) {
   const tones = {
-    neutral: 'border-border/60 bg-card/60',
-    focus: 'border-emerald-500/30 bg-emerald-500/[0.045]',
-    break: 'border-teal-500/30 bg-teal-500/[0.045]',
-    success: 'border-emerald-500/25 bg-emerald-500/[0.035]',
-    sky: 'border-sky-500/25 bg-sky-500/[0.035]',
-    amber: 'border-amber-500/25 bg-amber-500/[0.035]',
-    violet: 'border-violet-500/25 bg-violet-500/[0.035]',
-    primary: 'border-primary/25 bg-primary/[0.035]',
+    neutral: "border-border/60 bg-card/60",
+    focus: "border-emerald-500/30 bg-emerald-500/[0.045]",
+    break: "border-teal-500/30 bg-teal-500/[0.045]",
+    success: "border-emerald-500/25 bg-emerald-500/[0.035]",
+    sky: "border-sky-500/25 bg-sky-500/[0.035]",
+    amber: "border-amber-500/25 bg-amber-500/[0.035]",
+    violet: "border-violet-500/25 bg-violet-500/[0.035]",
+    primary: "border-primary/25 bg-primary/[0.035]",
   };
   const iconTones = {
-    neutral: 'text-muted-foreground', focus: 'text-emerald-600 dark:text-emerald-300',
-    break: 'text-teal-700 dark:text-teal-300', success: 'text-emerald-600 dark:text-emerald-300',
-    sky: 'text-sky-700 dark:text-sky-300', amber: 'text-amber-700 dark:text-amber-300',
-    violet: 'text-violet-700 dark:text-violet-300', primary: 'text-primary',
+    neutral: "text-muted-foreground",
+    focus: "text-emerald-600 dark:text-emerald-300",
+    break: "text-teal-700 dark:text-teal-300",
+    success: "text-emerald-600 dark:text-emerald-300",
+    sky: "text-sky-700 dark:text-sky-300",
+    amber: "text-amber-700 dark:text-amber-300",
+    violet: "text-violet-700 dark:text-violet-300",
+    primary: "text-primary",
   };
-  return <div className={`day-review-metric min-w-0 rounded-2xl border p-3 ${tones[tone]}`}>
-    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-      <span className="truncate">{label}</span>
-      <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconTones[tone]}`} />
+  return (
+    <div className={`day-review-metric neu-panel min-w-0 rounded-2xl border p-3 ${tones[tone]}`}>
+      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="truncate">{label}</span>
+        <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconTones[tone]}`} />
+      </div>
+      <p className="mt-1 font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">{value}</p>
+      <p className="mt-0.5 truncate text-[10px] tabular-nums text-muted-foreground" title={detail}>
+        {detail}
+      </p>
     </div>
-    <p className="mt-1 font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">{value}</p>
-    <p className="mt-0.5 truncate text-[10px] tabular-nums text-muted-foreground" title={detail}>{detail}</p>
-  </div>;
+  );
 }
+
+const TASK_STATE_BADGE_CLASSES: Record<TaskTriageVisualTone | "done", string> = {
+  done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+  carry: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+  keep: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30",
+  drop: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+};
 
 export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const { user } = useAuth();
   const { openDay, todayId, queueDayReview, dayRecords, pendingReviews, setTopPrioritiesForDate } = useDayCycle();
   const reviewDate = useRef<string | null>(null);
   if (!isOpen) reviewDate.current = null;
-  else if (!reviewDate.current || dateId && dateId !== reviewDate.current) reviewDate.current = dateId || openDay?.dateId || todayId;
+  else if (!reviewDate.current || (dateId && dateId !== reviewDate.current)) {
+    reviewDate.current = dateId || openDay?.dateId || todayId;
+  }
   const targetDateId = reviewDate.current || dateId || openDay?.dateId || todayId;
-  const journalDraft = useDraftJournal(isOpen ? user?.uid ?? '' : '', targetDateId);
-  const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
-  const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
+  const journalDraft = useDraftJournal(isOpen ? user?.uid ?? "" : "", targetDateId);
+  const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({
+    dateId: targetDateId,
+    loaded: false,
+  });
+  const targetDayRecord =
+    targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find((record) => record.dateId === targetDateId);
   const { allTasks, getTasksForDate, setTaskStatus, addTask, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
-  const { activeSession, chill, remoteChill, remoteConflict, pendingFocusRecords, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
-  const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
-  const { allCategories } = useCategories();
-  // The closure dialog is present on Today even when closed, so do not keep its habit listeners alive in the background.
-  const { scheduledHabits, savedHabitsLoading, savedHabitsError, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError, updateHistoryState } = useHabits(targetDateId, isOpen);
-  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
-  const { settings } = useSettings();
-  const reviewClock = useWallClock(60_000, isOpen);
-  const [reviewStart, reviewEnd] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
-  const runningChillInReview = [chill, remoteChill].some(session => session && session.startedAt < reviewEnd && Date.now() >= reviewStart);
-  const assertTimersForReview = () => {
-    const currentChill = getChill() ?? remoteChill;
-    if (currentChill && currentChill.startedAt < reviewEnd && Date.now() >= reviewStart) {
-      throw new Error('Stop and log Break before closing this day.');
-    }
-    assertPausedTimerForDayReview(activeSession);
-  };
-  const pausedFocus = useMemo(() => {
-    const record = pausedFocusForDayReview(activeSession, user?.uid ?? '');
-    const [start, end] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
-    return record && focusSecondsWithin(record, start, end) > 0 ? record : undefined;
-  }, [activeSession, user?.uid, targetDateId, settings.dayBoundaryHour]);
-  const pausedFocusToSave = pausedFocus && !sessions.some(session => session.id === pausedFocus.id && session.durationSeconds >= pausedFocus.durationSeconds) ? pausedFocus : undefined;
-  const reviewSessions = useMemo(() => pausedFocusToSave
-    ? [...sessions.filter(session => session.id !== pausedFocusToSave.id), pausedFocusToSave]
-    : sessions, [sessions, pausedFocusToSave]);
-  const wakingTimeline = useMemo(() => isOpen ? computeTodayWakingTimelineSummary({
-    sessions: reviewSessions,
-    pendingFocusRecords,
-    chillSessions,
+  const {
     activeSession,
     chill,
     remoteChill,
     remoteConflict,
-    todayId: targetDateId,
-    settings,
-    now: reviewClock,
-    actualStartTime: targetDayRecord?.startedAt,
-    actualEndTime: targetDayRecord?.status === 'closed' ? targetDayRecord.endedAt : undefined,
-    isDayNotStarted: targetDayRecord?.status === 'not_started',
-  }) : null, [isOpen, reviewSessions, pendingFocusRecords, chillSessions, activeSession, chill, remoteChill, remoteConflict,
-    targetDateId, settings, reviewClock, targetDayRecord?.startedAt, targetDayRecord?.endedAt, targetDayRecord?.status]);
+    pendingFocusRecords,
+    getChill,
+    stopChill,
+    assertPausedTimerForDayReview,
+    releasePausedTimerForDayReview,
+  } = useFocusTimer();
+  const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
+  const { allCategories } = useCategories();
+  // The closure dialog is present on Today even when closed, so do not keep its habit listeners alive in the background.
+  const {
+    scheduledHabits,
+    savedHabitsLoading,
+    savedHabitsError,
+    historyLogs,
+    loading: habitsLoading,
+    templatesLoading,
+    error: habitsError,
+    updateHistoryState,
+  } = useHabits(targetDateId, isOpen);
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, saveReflection } = useReflections();
+  const { settings, updateSetting } = useSettings();
+  const reviewClock = useWallClock(60_000, isOpen);
+  const [reviewStart, reviewEnd] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
+  const runningChillInReview = [chill, remoteChill].some(
+    (session) => session && session.startedAt < reviewEnd && Date.now() >= reviewStart,
+  );
+  const assertTimersForReview = () => {
+    const currentChill = getChill() ?? remoteChill;
+    if (currentChill && currentChill.startedAt < reviewEnd && Date.now() >= reviewStart) {
+      throw new Error("Stop and log Break before closing this day.");
+    }
+    assertPausedTimerForDayReview(activeSession);
+  };
+  const pausedFocus = useMemo(() => {
+    const record = pausedFocusForDayReview(activeSession, user?.uid ?? "");
+    const [start, end] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
+    return record && focusSecondsWithin(record, start, end) > 0 ? record : undefined;
+  }, [activeSession, user?.uid, targetDateId, settings.dayBoundaryHour]);
+  const pausedFocusToSave =
+    pausedFocus &&
+    !sessions.some(
+      (session) => session.id === pausedFocus.id && session.durationSeconds >= pausedFocus.durationSeconds,
+    )
+      ? pausedFocus
+      : undefined;
+  const reviewSessions = useMemo(
+    () =>
+      pausedFocusToSave
+        ? [...sessions.filter((session) => session.id !== pausedFocusToSave.id), pausedFocusToSave]
+        : sessions,
+    [sessions, pausedFocusToSave],
+  );
+  const wakingTimeline = useMemo(
+    () =>
+      isOpen
+        ? computeTodayWakingTimelineSummary({
+            sessions: reviewSessions,
+            pendingFocusRecords,
+            chillSessions,
+            activeSession,
+            chill,
+            remoteChill,
+            remoteConflict,
+            todayId: targetDateId,
+            settings,
+            now: reviewClock,
+            actualStartTime: targetDayRecord?.startedAt,
+            actualEndTime: targetDayRecord?.status === "closed" ? targetDayRecord.endedAt : undefined,
+            isDayNotStarted: targetDayRecord?.status === "not_started",
+          })
+        : null,
+    [
+      isOpen,
+      reviewSessions,
+      pendingFocusRecords,
+      chillSessions,
+      activeSession,
+      chill,
+      remoteChill,
+      remoteConflict,
+      targetDateId,
+      settings,
+      reviewClock,
+      targetDayRecord?.startedAt,
+      targetDayRecord?.endedAt,
+      targetDayRecord?.status,
+    ],
+  );
 
-  const [dayRating, setDayRating] = useState<number>(0);
-  const [journalText, setJournalText] = useState<string>();
   const [habitSaving, setHabitSaving] = useState(false);
   const [challengeSaving, setChallengeSaving] = useState(false);
-  const [taskUpdate, setTaskUpdate] = useState<{ id: string; status: 'pending' | 'finished'; committedAt?: number } | null>(null);
-  const taskUpdateLock = useRef(false);
-  const taskStatusFocus = useRef<HTMLButtonElement | null>(null);
-  const reviewItemSaving = habitSaving || challengeSaving || taskUpdate !== null;
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const [isClosing, setIsClosing] = useState(false);
   const [ritualDate, setRitualDate] = useState<string | null>(null);
   const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
-  const dirtyRef = useRef<Partial<Record<ReflectionField, boolean>>>({});
-  const baseRef = useRef<ReviewReflection>({ good: "", wrong: "", improve: "", rating: 4 });
-  const [resolutionVersion, setResolutionVersion] = useState(0);
+  // All collapsible sections default to collapsed when Day Closure opens.
+  const [expandedSections, setExpandedSections] = useState<Partial<Record<DayReviewSectionKey, boolean>>>({});
 
-  // Journal reflection states
-  const [tomorrowExpanded, setTomorrowExpanded] = useState(true);
+  const completion = useSmoothCompletion(`end-day-${targetDateId}`);
+  const taskTransitionPending =
+    completion.completingTaskIds.size > 0 || completion.reopeningTaskIds.size > 0;
+  const reviewItemSaving = habitSaving || challengeSaving || taskTransitionPending;
+
   const tomorrowId = shiftTaskDate(targetDateId, 1);
   const tomorrowRecord = useMemo(
     () => dayRecords.find((record) => record.dateId === tomorrowId),
@@ -200,86 +328,87 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   useEffect(() => {
     setOptimisticTomorrowPriorities(null);
   }, [tomorrowId, tomorrowRecord?.topPriorities]);
-  const tomorrowTasks = useMemo(() => isOpen ? getTasksForDate(tomorrowId).filter(task => task.status === "pending") : [], [getTasksForDate, isOpen, tomorrowId]);
+
+  const tomorrowTasks = useMemo(
+    () => (isOpen ? getTasksForDate(tomorrowId).filter((task) => task.status === "pending") : []),
+    [getTasksForDate, isOpen, tomorrowId],
+  );
   const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
-  const planningInsights = useMemo(() => isOpen ? computeHistoricalPlanningInsights({
-    allTasks,
-    dayTasks: todayTasks,
-    sessions: reviewSessions,
-    todayId: targetDateId,
-    settings,
-    now: reviewClock,
-  }) : null, [isOpen, allTasks, todayTasks, reviewSessions, targetDateId, settings, reviewClock]);
+  const planningInsights = useMemo(
+    () =>
+      isOpen
+        ? computeHistoricalPlanningInsights({
+            allTasks,
+            dayTasks: todayTasks,
+            sessions: reviewSessions,
+            todayId: targetDateId,
+            settings,
+            now: reviewClock,
+          })
+        : null,
+    [isOpen, allTasks, todayTasks, reviewSessions, targetDateId, settings, reviewClock],
+  );
   const existingReflection = useMemo(
     () => reflections.find((e: ReflectionEntry) => e.date === targetDateId),
-    [reflections, targetDateId]
+    [reflections, targetDateId],
   );
+  const queuedReview = pendingReviews.find((review) => review.uid === user?.uid && review.dateId === targetDateId);
+  const queuedReflection = queuedReview?.writes.find((write) => write.collection === "reflections")?.patch as
+    | Partial<ReflectionEntry>
+    | undefined;
 
-  const [goodText, setGoodText] = useState(existingReflection?.good || "");
-  const [wrongText, setWrongText] = useState(existingReflection?.wrong || "");
-  const [improveText, setImproveText] = useState(existingReflection?.improve || "");
+  // Shared live journal pipeline: matches TodayJournalModal so edits flow both ways immediately.
+  const unifiedJournal = useUnifiedJournal({
+    isOpen,
+    uid: user?.uid ?? "",
+    dateId: targetDateId,
+    existingReflection,
+    journalLoaded: reflectionsLoaded,
+    draft: journalDraft,
+    settingsMethod: settings.journalMethod,
+    onUpdateSettingMethod: async (method) => {
+      await updateSetting("journalMethod", method);
+    },
+    onSave: saveReflection,
+    queuedReflection,
+  });
 
-  const pendingTasks = useMemo(
-    () => todayTasks.filter((t) => t.status === "pending"),
-    [todayTasks]
+  const pendingTasks = useMemo(() => todayTasks.filter((t) => t.status === "pending"), [todayTasks]);
+  const completedTasks = useMemo(() => todayTasks.filter((task) => task.status === "finished"), [todayTasks]);
+  const orderedDayTasks = useMemo(() => [...pendingTasks, ...completedTasks], [pendingTasks, completedTasks]);
+  const taskFlipKey = useMemo(
+    () => orderedDayTasks.map((task) => `${task.id}:${task.status}`).join("|"),
+    [orderedDayTasks],
   );
-  const completedTasks = useMemo(() => todayTasks.filter(task => task.status === 'finished'), [todayTasks]);
-
-  useEffect(() => {
-    if (!taskUpdate?.committedAt) return;
-    const task = todayTasks.find(task => task.id === taskUpdate.id);
-    const finish = () => {
-      taskUpdateLock.current = false;
-      setTaskUpdate(null);
-    };
-    if (!task || task.status === taskUpdate.status) {
-      finish();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      toast.error('The task list has not refreshed yet. Check the task status before closing the day.');
-      finish();
-    }, Math.max(0, taskUpdate.committedAt + 5000 - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [taskUpdate, todayTasks]);
-
-  useLayoutEffect(() => {
-    const button = taskStatusFocus.current;
-    if (button?.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
-    if (!taskUpdate) taskStatusFocus.current = null;
-  }, [taskUpdate, todayTasks]);
-
-  const updateTaskStatus = async (id: string, completed: boolean, button: HTMLButtonElement) => {
-    if (taskUpdateLock.current || submittingRef.current || tasksLoading || tasksError) return;
-    taskUpdateLock.current = true;
-    if (document.activeElement === button) taskStatusFocus.current = button;
-    const status = completed ? 'pending' : 'finished';
-    setTaskUpdate({ id, status });
-    try {
-      await setTaskStatus(id, status);
-      setTaskUpdate({ id, status, committedAt: Date.now() });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not update this task. Please try again.');
-      taskUpdateLock.current = false;
-      setTaskUpdate(null);
-    }
-  };
+  const tasksFlip = useFlipList<HTMLUListElement>(taskFlipKey);
 
   const [triageActions, setTriageActions] = useState<Record<string, TaskTriageAction>>({});
   const savedKeptTaskIds = useMemo(() => new Set(targetDayRecord?.keptTaskIds ?? []), [targetDayRecord?.keptTaskIds]);
-  const effectiveTriage = useMemo(() => Object.assign(
-    Object.fromEntries<TaskTriageAction>(Array.from(savedKeptTaskIds, id => [id, 'keep'])), triageActions,
-  ), [savedKeptTaskIds, triageActions]);
+  const effectiveTriage = useMemo(
+    () =>
+      Object.assign(
+        Object.fromEntries<TaskTriageAction>(Array.from(savedKeptTaskIds, (id) => [id, "keep"])),
+        triageActions,
+      ),
+    [savedKeptTaskIds, triageActions],
+  );
   const triageEdited = useRef(false);
-  const updateTriage = (update: React.SetStateAction<Record<string, TaskTriageAction>>) => {
-    triageEdited.current = true;
-    setTriageActions(update);
-  };
+
   // Keep every hook unconditional above the early !isOpen / blocksDayReview returns so toggling Day Closure never trips React hook-order checks (#310).
   const { carried, planned } = useMemo(
     () => (isOpen ? planTaskTriage(pendingTasks, tomorrowTasks, effectiveTriage) : { carried: [], planned: [] }),
     [isOpen, pendingTasks, tomorrowTasks, effectiveTriage],
   );
+  const tomorrowRows = useMemo(
+    () => [...planned.map((task) => ({ task, carry: false })), ...carried.map((task) => ({ task, carry: true }))],
+    [planned, carried],
+  );
+  const tomorrowFlipKey = useMemo(
+    () => tomorrowRows.map(({ task, carry }) => `${task.id}:${carry ? "1" : "0"}`).join("|"),
+    [tomorrowRows],
+  );
+  const tomorrowFlip = useFlipList<HTMLUListElement>(tomorrowFlipKey);
+
   const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
   const tomorrowPriorityCandidates = useMemo(() => {
     const seen = new Set<string>();
@@ -290,99 +419,83 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     });
   }, [planned, carried]);
 
+  const updateTriage = (update: React.SetStateAction<Record<string, TaskTriageAction>>) => {
+    tomorrowFlip.captureSnapshot();
+    triageEdited.current = true;
+    setTriageActions(update);
+  };
+
   useEffect(() => {
     if (!isOpen || !user?.uid) return;
     setTargetDay({ dateId: targetDateId, loaded: false });
-    return onSnapshot(doc(db, 'users', user.uid, 'dayRecords', targetDateId), snapshot => {
-      setTargetDay({ dateId: targetDateId, loaded: true, record: snapshot.exists() ? snapshot.data() as DayRecord : undefined });
-    }, () => setTargetDay({ dateId: targetDateId, loaded: true, error: 'This day’s priorities could not be loaded. Reopen the review to retry.' }));
+    return onSnapshot(
+      doc(db, "users", user.uid, "dayRecords", targetDateId),
+      (snapshot) => {
+        setTargetDay({
+          dateId: targetDateId,
+          loaded: true,
+          record: snapshot.exists() ? (snapshot.data() as DayRecord) : undefined,
+        });
+      },
+      () =>
+        setTargetDay({
+          dateId: targetDateId,
+          loaded: true,
+          error: "This day’s priorities could not be loaded. Reopen the review to retry.",
+        }),
+    );
   }, [isOpen, user?.uid, targetDateId]);
 
-  const queuedReview = pendingReviews.find(review => review.uid === user?.uid && review.dateId === targetDateId);
-  const queuedReflection = queuedReview?.writes.find(write => write.collection === 'reflections')?.patch;
-  const source = reviewJournalSource(journalDraft.isReady ? journalDraft.draft : '', existingReflection, queuedReflection);
   const initializedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen) { initializedKey.current = null; setDraftReadyKey(null); setTomorrowExpanded(true); return; }
+    if (!isOpen) {
+      initializedKey.current = null;
+      setDraftReadyKey(null);
+      setExpandedSections((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
     if (!reflectionsLoaded || !journalDraft.isReady || !user?.uid) return;
     const key = `${user.uid}:${targetDateId}`;
     if (initializedKey.current === key) return;
     const draft = localCache.get<ReviewDraft>(user.uid, `endDayDraft:${targetDateId}`);
-    const restored = restoreReviewDraft(draft, source);
-    dirtyRef.current = restored.dirty;
-    baseRef.current = restored.base;
-    setGoodText(restored.values.good); setWrongText(restored.values.wrong);
-    setImproveText(restored.values.improve); setDayRating(restored.values.rating); setJournalText(restored.values.journal);
     triageEdited.current = Boolean(draft?.triage && Object.keys(draft.triage).length);
     setTriageActions(triageEdited.current ? draft!.triage : restoreTaskTriage(queuedReview));
     setRitualDate(null);
+    setExpandedSections((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     initializedKey.current = key;
     setDraftReadyKey(key);
-    setIsSubmitting(false); setIsClosing(false); setSubmitError(null); submittingRef.current = false;
-  }, [isOpen, targetDateId, user?.uid, reflectionsLoaded, journalDraft.isReady]);
+    setIsSubmitting(false);
+    setIsClosing(false);
+    setSubmitError(null);
+    submittingRef.current = false;
+  }, [isOpen, targetDateId, user?.uid, reflectionsLoaded, journalDraft.isReady, queuedReview]);
 
   useEffect(() => {
-    if (isOpen && queuedReview && !triageEdited.current && draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`) {
+    if (isOpen && queuedReview && !triageEdited.current && draftReadyKey === `${user?.uid ?? ""}:${targetDateId}`) {
       setTriageActions(restoreTaskTriage(queuedReview));
     }
   }, [isOpen, queuedReview, draftReadyKey, user?.uid, targetDateId]);
 
-  // Reflect later cache/network hydration and same-day saves only in untouched fields.
-  useEffect(() => {
-    if (!isOpen || !user?.uid || draftReadyKey !== `${user.uid}:${targetDateId}` || initializedKey.current !== draftReadyKey) return;
-    const dirty = dirtyRef.current;
-    if (!dirty.good) setGoodText(source.good);
-    if (!dirty.wrong) setWrongText(source.wrong);
-    if (!dirty.improve) setImproveText(source.improve);
-    if (!dirty.rating) setDayRating(source.rating);
-    if (!dirty.journal) setJournalText(source.journal);
-    for (const field of ['good', 'wrong', 'improve', 'rating', 'journal'] as const) {
-      if (!dirty[field]) Object.assign(baseRef.current, { [field]: source[field] });
-    }
-  }, [isOpen, user?.uid, targetDateId, draftReadyKey, source.good, source.wrong, source.improve, source.rating, source.journal, journalText, goodText, wrongText, improveText, dayRating]);
-
-  const values: ReviewReflection = {
-    good: dirtyRef.current.good ? goodText : source.good,
-    wrong: dirtyRef.current.wrong ? wrongText : source.wrong,
-    improve: dirtyRef.current.improve ? improveText : source.improve,
-    rating: dirtyRef.current.rating ? dayRating : source.rating,
-    journal: dirtyRef.current.journal ? journalText : source.journal,
-  };
-  const journal = journalForReview(values, settings.journalMethod);
-  const reviewedJournal = journalPatch(journal, values.rating);
-  const conflicts = draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`
-    ? reviewConflicts(values, dirtyRef.current, baseRef.current, source) : [];
-  const resolveConflicts = (choice: 'saved' | 'review') => {
-    const resolved = resolveReviewConflicts(conflicts, choice, dirtyRef.current, baseRef.current, source);
-    dirtyRef.current = resolved.dirty;
-    baseRef.current = resolved.base;
-    setResolutionVersion(version => version + 1);
-  };
-  const markEdited = (field: ReflectionField) => {
-    if (!dirtyRef.current[field]) Object.assign(baseRef.current, { [field]: source[field] });
-    dirtyRef.current[field] = true;
-  };
-  const draftData = () => ({ ...values, triage: triageActions, dirty: { ...dirtyRef.current }, base: { ...baseRef.current } });
-
-  const keepDraft = () => {
+  const keepTriageDraft = () => {
     if (user?.uid && draftReadyKey === `${user.uid}:${targetDateId}` && !isSubmitting && !isClosing) {
-      localCache.set(user.uid, `endDayDraft:${targetDateId}`, draftData());
+      // Persist only task triage in endDayDraft so journal text/rating stays unified in useDraftJournal & useReflections.
+      localCache.set(user.uid, `endDayDraft:${targetDateId}`, { triage: triageActions });
     }
   };
   useEffect(() => {
-    if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ''}:${targetDateId}`) return;
-    const timer = window.setTimeout(keepDraft, 400);
+    if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
+    const timer = window.setTimeout(keepTriageDraft, 400);
     return () => window.clearTimeout(timer);
-  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing, source.good, source.wrong, source.improve, source.rating, source.journal, journalText, resolutionVersion]);
-  const draftSnapshot = useRef<{ uid: string; dateId: string; data: Record<string, unknown>; writable: boolean } | null>(null);
-  if (isOpen && user?.uid && draftReadyKey === `${user.uid}:${targetDateId}`) {
-    draftSnapshot.current = { uid: user.uid, dateId: targetDateId, data: draftData(), writable: !isSubmitting && !isClosing };
-  }
-  useEffect(() => {
-    const owner = user?.uid, date = targetDateId;
-    return () => { const snapshot = draftSnapshot.current; if (isOpen && snapshot?.writable && snapshot.uid === owner && snapshot.dateId === date) localCache.set(snapshot.uid, `endDayDraft:${date}`, snapshot.data); };
-  }, [isOpen, user?.uid, targetDateId]);
-  const closeReview = () => { if (!isSubmitting && !taskUpdateLock.current && !reviewItemSaving && !isClosing) { keepDraft(); onClose(); } };
+  }, [isOpen, user?.uid, targetDateId, triageActions, draftReadyKey, isSubmitting, isClosing]);
+
+  const closeReview = () => {
+    if (!isSubmitting && !reviewItemSaving && !isClosing) {
+      keepTriageDraft();
+      journalDraft.flushDraft();
+      unifiedJournal.flushAutoSave();
+      onClose();
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -390,20 +503,19 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   if (blocksDayReview(activeSession)) {
     return (
       <EveningReviewShell open={isOpen} onClose={closeReview}>
-        <div className="app-popup-surface w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
+        <div className="app-popup-surface end-day-panel neu-panel relative my-auto w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
           </div>
-          <h2 className="text-lg font-bold text-foreground">
-            Focus Timer Running
-          </h2>
+          <h2 className="text-lg font-bold text-foreground">Focus Timer Running</h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Pause or complete your running timer to review and finish your day.
             Paused focus time will be included in Day Closure.
           </p>
           <button
+            type="button"
             onClick={closeReview}
-            className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md"
+            className="neu-control w-full min-h-10 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md"
           >
             Return to Focus
           </button>
@@ -412,35 +524,85 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     );
   }
 
+  const journal = unifiedJournal.content;
+  const ratingValue = unifiedJournal.rating;
+  const reviewedJournal = journalPatch(journal, ratingValue);
+
   const snapshot = buildDayReviewSummary({
-    dateId: targetDateId, todayId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions: mergeBreakSessions(chillSessions, activeSession),
-    tasks: todayTasks, habits: scheduledHabits,
-    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: journalRatingOutOfFive(reviewedJournal) ?? 0,
+    dateId: targetDateId,
+    todayId,
+    dayBoundaryHour: settings.dayBoundaryHour,
+    sessions: reviewSessions,
+    chillSessions: mergeBreakSessions(chillSessions, activeSession),
+    tasks: todayTasks,
+    habits: scheduledHabits,
+    history: historyLogs,
+    priorities: targetDayRecord?.topPriorities || [],
+    rating: journalRatingOutOfFive(reviewedJournal) ?? 0,
     ratingScale: journalRatingScale(reviewedJournal),
     categories: allCategories,
   });
-  const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
-    topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
+  const {
+    totalFocusSeconds,
+    totalChillSeconds,
+    tasksPlanned,
+    tasksCompleted,
+    habitsTotal,
+    habitsCompleted,
+    topPrioritiesTotal,
+    topPrioritiesCompleted,
+    longestSessionSeconds,
+    bestFocusHour,
+    focusTimePerCategory,
+  } = snapshot;
   const timeLeftMinutes = remainingWakingMinutesUntilDayEnd(targetDateId, settings, reviewClock);
-  const statsLoading = chillLoading || tasksLoading || sessionsLoading || habitsLoading || templatesLoading || savedHabitsLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
-  const statsError = chillError || tasksError || sessionsError || habitsError || savedHabitsError || reflectionsError || targetDay.error;
+  const statsLoading =
+    chillLoading ||
+    tasksLoading ||
+    sessionsLoading ||
+    habitsLoading ||
+    templatesLoading ||
+    savedHabitsLoading ||
+    !reflectionsLoaded ||
+    targetDay.dateId !== targetDateId ||
+    !targetDay.loaded;
+  const statsError =
+    chillError ||
+    tasksError ||
+    sessionsError ||
+    habitsError ||
+    savedHabitsError ||
+    reflectionsError ||
+    targetDay.error;
 
-  const seriesKeepingBoth = new Set(carried.filter(task => effectiveTriage[task.id] === 'carry-both').map(getTaskSeriesId));
-  const regularTasksTomorrow = new Map(tomorrowTasks.filter(task => getOccurrenceDate(task) === tomorrowId).map(task => [getTaskSeriesId(task), task]));
+  const seriesKeepingBoth = new Set(
+    carried.filter((task) => effectiveTriage[task.id] === "carry-both").map(getTaskSeriesId),
+  );
+  const regularTasksTomorrow = new Map(
+    tomorrowTasks.filter((task) => getOccurrenceDate(task) === tomorrowId).map((task) => [getTaskSeriesId(task), task]),
+  );
   const collisionOwner = new Map<string, string>();
   for (const task of carried) {
     const seriesId = getTaskSeriesId(task);
-    if (regularTasksTomorrow.has(seriesId) && !collisionOwner.has(seriesId)) collisionOwner.set(seriesId, task.id);
+    if (regularTasksTomorrow.has(seriesId) && !collisionOwner.has(seriesId)) {
+      collisionOwner.set(seriesId, task.id);
+    }
   }
 
   const handleCarryAll = () => {
-    updateTriage(Object.fromEntries(pendingTasks.map(task => [task.id, seriesKeepingBoth.has(getTaskSeriesId(task)) ? 'carry-both' : 'carry'])));
+    updateTriage(
+      Object.fromEntries(
+        pendingTasks.map((task) => [task.id, seriesKeepingBoth.has(getTaskSeriesId(task)) ? "carry-both" : "carry"]),
+      ),
+    );
     toast.success("All unfinished tasks set to carry forward to tomorrow");
   };
 
-  const resolveCarryCollision = (seriesId: string, action: 'carry' | 'carry-both') => {
-    updateTriage(previous => ({ ...previous, ...Object.fromEntries(carried
-      .filter(task => getTaskSeriesId(task) === seriesId).map(task => [task.id, action])) }));
+  const resolveCarryCollision = (seriesId: string, action: "carry" | "carry-both") => {
+    updateTriage((previous) => ({
+      ...previous,
+      ...Object.fromEntries(carried.filter((task) => getTaskSeriesId(task) === seriesId).map((task) => [task.id, action])),
+    }));
   };
 
   const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
@@ -460,7 +622,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       await setTopPrioritiesForDate(tomorrowId, result.next);
     } catch (error) {
       setOptimisticTomorrowPriorities(null);
-      toast.error(error instanceof Error ? error.message : 'Could not save tomorrow’s priorities.');
+      toast.error(error instanceof Error ? error.message : "Could not save tomorrow’s priorities.");
     } finally {
       setTomorrowPrioritiesSaving(false);
     }
@@ -468,20 +630,32 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   const handleQuickAddTomorrowTask = async (title: string) => {
     if (!tomorrowId) return;
+    tomorrowFlip.captureSnapshot();
     await addTask({
       title,
       dateId: tomorrowId,
-      segmentId: '',
-      segmentName: '',
+      segmentId: "",
+      segmentName: "",
       order: tomorrowTasks.length,
     });
-    toast.success('Added task for tomorrow.');
+    toast.success("Added task for tomorrow.");
   };
 
   const handleFinishEndDay = async () => {
-    if (submittingRef.current || taskUpdateLock.current || reviewItemSaving || conflicts.length || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
+    if (submittingRef.current || reviewItemSaving || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
     const uid = user?.uid;
-    if (!uid) { setSubmitError("Sign in before saving your review."); return; }
+    if (!uid) {
+      setSubmitError("Sign in before saving your review.");
+      return;
+    }
+    if (unifiedJournal.clearGuardPending) {
+      setExpandedSections((prev) => ({ ...prev, reflection: true }));
+      const guardMessage =
+        "Your saved journal writing is protected against an accidental blank clear. Restore it or confirm clear inside Today’s journal before closing the day.";
+      setSubmitError(guardMessage);
+      toast.warning(guardMessage);
+      return;
+    }
     if (isDaySaving(`${uid}:${targetDateId}`)) {
       toast.info("Your review is already saving. Its progress appears in the saved reviews panel.");
       return;
@@ -492,7 +666,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       submittingRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
-      localCache.set(uid, `endDayDraft:${targetDateId}`, draftData());
+      localCache.set(uid, `endDayDraft:${targetDateId}`, { triage: triageActions });
       // Prune any pre-picked priority whose unfinished task was moved back to keep/drop.
       if (tomorrowId && selectedTomorrowPriorities.length > 0) {
         const candidateIds = new Set(tomorrowPriorityCandidates.map((task) => task.id));
@@ -502,25 +676,42 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         }
       }
       // The dialog closes only after its full recovery intent is in IndexedDB.
-      await queueDayReview({
-        dateId: targetDateId, tasks: pendingTasks, triage: effectiveTriage, snapshot, pausedFocus: pausedFocusToSave,
-        ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour) ? { ritual: { dateId: ritualDate } } : {}),
-        reflection: { ...reviewedJournal,
-          createdAt: existingReflection?.createdAt },
-      }, assertTimersForReview);
+      await queueDayReview(
+        {
+          dateId: targetDateId,
+          tasks: pendingTasks,
+          triage: effectiveTriage,
+          snapshot,
+          pausedFocus: pausedFocusToSave,
+          ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour)
+            ? { ritual: { dateId: ritualDate } }
+            : {}),
+          reflection: { ...reviewedJournal, createdAt: existingReflection?.createdAt },
+        },
+        assertTimersForReview,
+      );
       if (journalDraft.hasDraft && !queuedReflection) journalDraft.clearDraft(journalDraft.draft);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
       setIsClosing(true);
-      window.setTimeout(() => { onClose(); fireDayCelebration(); toast.success("Day complete. Every effort counts.", { description: "Rest well. Bring what you learned into your next day.", duration: 6000 }); }, 360);
+      window.setTimeout(() => {
+        onClose();
+        fireDayCelebration();
+        toast.success("Day complete. Every effort counts.", {
+          description: "Rest well. Bring what you learned into your next day.",
+          duration: 6000,
+        });
+      }, 360);
       toast.success("Review kept safely on this device. Your day is saving in the background.");
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Could not keep your review safely. Your draft is still available; please retry.");
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : "Could not keep your review safely. Your draft is still available; please retry.",
+      );
       setIsSubmitting(false);
       submittingRef.current = false;
     }
   };
-
-
 
   let formattedDate = targetDateId;
   try {
@@ -533,264 +724,695 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     expectedTime: settings.dayEndTime,
     dayStartTime: settings.dayStartTime,
     graceMinutes: settings.dayScheduleGraceMinutes,
-    kind: 'end',
+    kind: "end",
   });
   const endTimingLabel = formatVarianceLabel(endTimingPreview.varianceMinutes, endTimingPreview.status);
-  let startedClockText = '';
+  let startedClockText = "";
   if (targetDayRecord?.startedAt) {
     try {
-      startedClockText = format(new Date(targetDayRecord.startedAt), 'HH:mm');
+      startedClockText = format(new Date(targetDayRecord.startedAt), "HH:mm");
     } catch {}
   }
-  const startVarianceLabel = targetDayRecord?.startVarianceMinutes != null
-    ? formatVarianceLabel(targetDayRecord.startVarianceMinutes, targetDayRecord.startStatus)
-    : '';
+  const startVarianceLabel =
+    targetDayRecord?.startVarianceMinutes != null
+      ? formatVarianceLabel(targetDayRecord.startVarianceMinutes, targetDayRecord.startStatus)
+      : "";
 
-  const tomorrowRows = [...planned.map(task => ({ task, carry: false })), ...carried.map(task => ({ task, carry: true }))];
-  const sections: Record<DayReviewSection, React.ReactNode> = {
+  const setSectionOpen = (id: DayReviewSectionKey, open: boolean) => {
+    setExpandedSections((prev) => ({ ...prev, [id]: open }));
+  };
+
+  const triageCounts = { carry: 0, keep: 0, drop: 0 };
+  for (const task of pendingTasks) {
+    const tone = resolveTaskTriageVisualTone(effectiveTriage[task.id]);
+    triageCounts[tone] += 1;
+  }
+
+  const summaryPreview = formatSummarySectionPreview({
+    sessionsLoading,
+    sessionsError,
+    focusLabel: formatDurationSeconds(totalFocusSeconds),
+    tasksLoading,
+    tasksError,
+    tasksCompleted,
+    tasksPlanned,
+    untrackedLabel:
+      !sessionsLoading && !sessionsError && !chillLoading && !chillError && wakingTimeline
+        ? formatDurationMinutes(wakingTimeline.untrackedMinutes)
+        : null,
+  });
+
+  const unfinishedPreview = formatUnfinishedTasksPreview({
+    loading: tasksLoading,
+    error: tasksError,
+    pendingCount: pendingTasks.length,
+    completedCount: completedTasks.length,
+    triageCounts,
+  });
+
+  const ratingPreview = formatDayRatingPreview({
+    rating: ratingValue,
+    maxStars: journal.method.stars,
+  });
+
+  const reflectionPreview = formatReflectionPreview({
+    answeredPrompts: countAnsweredPrompts(journal),
+    totalPrompts: journal.method.prompts.length,
+    words: countJournalWords(journal),
+    protectedClear: unifiedJournal.clearGuardPending,
+  });
+
+  const tomorrowPreview = formatTomorrowTasksPreview({
+    total: tomorrowRows.length,
+    carriedCount: carried.length,
+  });
+
+  const tomorrowPrioritiesPreview = formatTomorrowPrioritiesPreview({
+    selectedCount: selectedTomorrowPriorities.filter((id) =>
+      tomorrowPriorityCandidates.some((task) => task.id === id),
+    ).length,
+    limit: recommendedPrioritiesLimit,
+    candidateCount: tomorrowPriorityCandidates.length,
+  });
+
+  const calendarPreview = formatCalendarSectionPreview({
+    isClosedWithCross: Boolean(hasGoalCalendarCross(targetDayRecord)),
+    isClosedWithoutCross: targetDayRecord?.status === "closed" && !hasGoalCalendarCross(targetDayRecord),
+    isPreparedToday: ritualDate === targetDateId && targetDateId === todayId,
+    hasPending: Boolean(queuedReview),
+  });
+
+  const renderJournalStatus = () => {
+    if (!reflectionsLoaded || !journalDraft.isReady) return "Loading journal…";
+    if (unifiedJournal.clearGuardPending) return "Saved writing protected · undo or confirm clear";
+    if (unifiedJournal.autoSaveState === "pending" || unifiedJournal.autoSaveState === "saving") return "Saving…";
+    if (unifiedJournal.autoSaveState === "error") return "Saved on this device · waiting to sync";
+    if (unifiedJournal.autoSaveState === "saved" || existingReflection) return "Synced with Today’s journal";
+    return "Saves automatically & syncs with Today’s journal";
+  };
+
+  const sections: Record<DayReviewSectionKey, React.ReactNode> = {
     summary: (
-      <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-primary" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Focus & Productivity
-              </h3>
-            </div>
+      <DayReviewSection
+        title="Focus & Productivity"
+        icon={Sparkles}
+        tone="primary"
+        summary={summaryPreview}
+        open={expandedSections.summary ?? false}
+        onOpenChange={(open) => setSectionOpen("summary", open)}
+      >
+        {/* These cards reuse Today’s simple labels and timer colors for quick scanning. */}
+        <div className="end-day-metrics-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <DayReviewMetric
+            icon={Timer}
+            tone="focus"
+            label="Focus"
+            value={sessionsLoading ? "…" : sessionsError ? "—" : formatDurationSeconds(totalFocusSeconds)}
+            detail={
+              sessionsError
+                ? "Focus sessions unavailable"
+                : `${snapshot.sessionsCount} ${snapshot.sessionsCount === 1 ? "session" : "sessions"}`
+            }
+          />
+          <DayReviewMetric
+            icon={Coffee}
+            tone="break"
+            label="Break"
+            value={chillLoading ? "…" : chillError ? "—" : formatDurationSeconds(totalChillSeconds ?? 0)}
+            detail={chillError ? "Break records unavailable" : "Recorded rest"}
+          />
+          <DayReviewMetric
+            icon={CheckCircle2}
+            tone="success"
+            label="Tasks done"
+            value={tasksLoading ? "…" : tasksError ? "—" : `${tasksCompleted}/${tasksPlanned}`}
+            detail={
+              tasksError
+                ? "Task records unavailable"
+                : tasksPlanned
+                  ? `${Math.round((tasksCompleted / tasksPlanned) * 100)}% completed`
+                  : "No tasks"
+            }
+          />
+          <DayReviewMetric
+            icon={Flame}
+            label="Habits"
+            value={
+              habitsLoading || templatesLoading || savedHabitsLoading
+                ? "…"
+                : habitsError || savedHabitsError
+                  ? "—"
+                  : `${habitsCompleted}/${habitsTotal}`
+            }
+            detail={habitsTotal ? `${Math.round((habitsCompleted / habitsTotal) * 100)}% completed` : "No scheduled habits"}
+          />
+          <DayReviewMetric
+            icon={Target}
+            tone="primary"
+            label="Top priorities"
+            value={targetDay.dateId === targetDateId && targetDay.loaded ? `${topPrioritiesCompleted}/${topPrioritiesTotal}` : "…"}
+            detail={topPrioritiesTotal ? `${Math.round((topPrioritiesCompleted / topPrioritiesTotal) * 100)}% completed` : "None selected"}
+          />
+          <DayReviewMetric
+            icon={Flame}
+            tone="amber"
+            label="Peak sprint"
+            value={longestSessionSeconds > 0 ? formatDurationSeconds(longestSessionSeconds) : "0m"}
+            detail={bestFocusHour !== null ? `Best hour: ${bestFocusHour}:00` : "No focus session yet"}
+          />
+          <DayReviewMetric
+            icon={Clock}
+            label="Estimate left"
+            value={
+              tasksLoading || sessionsLoading
+                ? "…"
+                : tasksError || sessionsError
+                  ? "—"
+                  : formatDurationMinutes(planningInsights?.adjustedRemainingMinutes ?? 0)
+            }
+            detail="For unfinished tasks"
+          />
+          <DayReviewMetric
+            icon={Clock}
+            tone="sky"
+            label="Time left"
+            value={timeLeftMinutes === null ? "—" : formatDurationMinutes(timeLeftMinutes)}
+            detail={timeLeftMinutes === null ? "Set a day end time" : "Before scheduled day end"}
+          />
+          <DayReviewMetric
+            icon={Hourglass}
+            tone="amber"
+            label="Untracked"
+            value={
+              sessionsLoading || sessionsError || chillLoading || chillError
+                ? "…"
+                : formatDurationMinutes(wakingTimeline?.untrackedMinutes ?? 0)
+            }
+            detail="Of waking time"
+          />
+          <DayReviewMetric
+            icon={Sunrise}
+            tone="violet"
+            label="Day spent"
+            value={formatDurationMinutes(wakingTimeline?.elapsedWakingMinutes ?? 0)}
+            detail={targetDayRecord?.startedAt ? "Since day start" : "Since planned wake time"}
+          />
+        </div>
 
-            {/* These cards reuse Today’s simple labels and timer colors for quick scanning. */}
-            <div className="end-day-metrics-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              <DayReviewMetric icon={Timer} tone="focus" label="Focus" value={sessionsLoading ? '…' : sessionsError ? '—' : formatDurationSeconds(totalFocusSeconds)}
-                detail={sessionsError ? 'Focus sessions unavailable' : `${snapshot.sessionsCount} ${snapshot.sessionsCount === 1 ? 'session' : 'sessions'}`} />
-              <DayReviewMetric icon={Coffee} tone="break" label="Break" value={chillLoading ? '…' : chillError ? '—' : formatDurationSeconds(totalChillSeconds ?? 0)}
-                detail={chillError ? 'Break records unavailable' : 'Recorded rest'} />
-              <DayReviewMetric icon={CheckCircle2} tone="success" label="Tasks done"
-                value={tasksLoading ? '…' : tasksError ? '—' : `${tasksCompleted}/${tasksPlanned}`}
-                detail={tasksError ? 'Task records unavailable' : tasksPlanned ? `${Math.round((tasksCompleted / tasksPlanned) * 100)}% completed` : 'No tasks'} />
-              <DayReviewMetric icon={Flame} label="Habits"
-                value={habitsLoading || templatesLoading || savedHabitsLoading ? '…' : habitsError || savedHabitsError ? '—' : `${habitsCompleted}/${habitsTotal}`}
-                detail={habitsTotal ? `${Math.round((habitsCompleted / habitsTotal) * 100)}% completed` : 'No scheduled habits'} />
-              <DayReviewMetric icon={Target} tone="primary" label="Top priorities"
-                value={targetDay.dateId === targetDateId && targetDay.loaded ? `${topPrioritiesCompleted}/${topPrioritiesTotal}` : '…'}
-                detail={topPrioritiesTotal ? `${Math.round((topPrioritiesCompleted / topPrioritiesTotal) * 100)}% completed` : 'None selected'} />
-              <DayReviewMetric icon={Flame} tone="amber" label="Peak sprint"
-                value={longestSessionSeconds > 0 ? formatDurationSeconds(longestSessionSeconds) : '0m'}
-                detail={bestFocusHour !== null ? `Best hour: ${bestFocusHour}:00` : 'No focus session yet'} />
-              <DayReviewMetric icon={Clock} label="Estimate left"
-                value={tasksLoading || sessionsLoading ? '…' : tasksError || sessionsError ? '—' : formatDurationMinutes(planningInsights?.adjustedRemainingMinutes ?? 0)}
-                detail="For unfinished tasks" />
-              <DayReviewMetric icon={Clock} tone="sky" label="Time left"
-                value={timeLeftMinutes === null ? '—' : formatDurationMinutes(timeLeftMinutes)}
-                detail={timeLeftMinutes === null ? 'Set a day end time' : 'Before scheduled day end'} />
-              <DayReviewMetric icon={Hourglass} tone="amber" label="Untracked"
-                value={sessionsLoading || sessionsError || chillLoading || chillError ? '…' : formatDurationMinutes(wakingTimeline?.untrackedMinutes ?? 0)}
-                detail="Of waking time" />
-              <DayReviewMetric icon={Sunrise} tone="violet" label="Day spent"
-                value={formatDurationMinutes(wakingTimeline?.elapsedWakingMinutes ?? 0)}
-                detail={targetDayRecord?.startedAt ? 'Since day start' : 'Since planned wake time'} />
-            </div>
-
-            {/* Category Focus Distribution Chips */}
-            {Object.keys(focusTimePerCategory).length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Focus category breakdown:
-                </span>
-                {Object.entries(focusTimePerCategory).map(([catId, secs]) => {
-                  const resolved = resolveCategoryReference({ categoryId: catId }, allCategories);
-                  return (
-                    <span
-                      key={catId}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border/60 bg-muted/30"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: resolved.color }}
-                      />
-                      <span>{resolved.displayLabel}:</span>
-                      <strong className="font-mono font-bold tabular-nums text-foreground">
-                        {Math.round(secs / 60)}m
-                      </strong>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-    ),
-    unfinished: (
-      <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Target aria-hidden="true" className="size-4 shrink-0 text-amber-500" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Tasks for this day
-                </h3>
-                <span className="text-xs text-muted-foreground">{pendingTasks.length} unfinished · {completedTasks.length} completed</span>
-              </div>
-              {pendingTasks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleCarryAll}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
+        {/* Category Focus Distribution Chips */}
+        {Object.keys(focusTimePerCategory).length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+              Focus category breakdown:
+            </span>
+            {Object.entries(focusTimePerCategory).map(([catId, secs]) => {
+              const resolved = resolveCategoryReference({ categoryId: catId }, allCategories);
+              return (
+                <span
+                  key={catId}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border/60 bg-muted/30"
                 >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>Carry All to Tomorrow</span>
-                </button>
-              )}
-            </div>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: resolved.color }} />
+                  <span>{resolved.displayLabel}:</span>
+                  <strong className="font-mono font-bold tabular-nums text-foreground">{Math.round(secs / 60)}m</strong>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </DayReviewSection>
+    ),
 
-            {tasksLoading ? <p role="status" className="text-xs text-muted-foreground">Loading tasks…</p>
-              : !tasksError && pendingTasks.length + completedTasks.length === 0 && (
-              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-500 shrink-0">
-                  <CheckCircle2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-foreground">
-                    No tasks to review
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    There are no unfinished or completed tasks for this date.
-                  </p>
-                </div>
+    unfinished: (
+      <DayReviewSection
+        title="Tasks for this day"
+        icon={CheckCircle2}
+        tone="amber"
+        summary={unfinishedPreview}
+        open={expandedSections.unfinished ?? false}
+        onOpenChange={(open) => setSectionOpen("unfinished", open)}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {pendingTasks.length} unfinished · {completedTasks.length} completed
+          </span>
+          {pendingTasks.length > 0 && (
+            <button
+              type="button"
+              onClick={handleCarryAll}
+              className="neu-control flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/12 px-2.5 py-1.5 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-300"
+            >
+              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Carry All to Tomorrow</span>
+            </button>
+          )}
+        </div>
+
+        {tasksLoading ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Loading tasks…
+          </p>
+        ) : (
+          !tasksError &&
+          orderedDayTasks.length === 0 && (
+            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-500 shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
               </div>
-            )}
-            {taskUpdate && <p role="status" className="sr-only">Saving task status…</p>}
-            {pendingTasks.length + completedTasks.length > 0 && (
-              <DayReviewGrid>
-                {[...pendingTasks, ...completedTasks].map((task, index) => {
-                  const completed = task.status === 'finished';
-                  const currentAction = effectiveTriage[task.id] ?? 'carry';
-                  const category = allCategories.find((c) => c.id === task.categoryId);
-                  const seriesId = getTaskSeriesId(task);
-                  const collision = collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
-                  const keepBoth = seriesKeepingBoth.has(seriesId);
+              <div>
+                <p className="text-xs font-bold text-foreground">No tasks to review</p>
+                <p className="text-[11px] text-muted-foreground">
+                  There are no unfinished or completed tasks for this date.
+                </p>
+              </div>
+            </div>
+          )
+        )}
 
-                  return (
-                    <React.Fragment key={task.id}>
-                      {completed && index === pendingTasks.length && index > 0 && <li aria-hidden="true" className="day-review-bento-break" />}
-                      <DayReviewItem title={task.title} notes={task.notes} completed={completed}
-                        detail={task.estimatedMinutes ? '~' + task.estimatedMinutes + 'm' : undefined}
-                        marker={<>
-                          <button type="button" role="checkbox" aria-checked={completed}
-                            aria-label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
-                            aria-disabled={taskUpdate !== null || tasksLoading || Boolean(tasksError)}
-                            className="task-completion-checkbox size-6 shrink-0 self-center aria-disabled:opacity-60"
-                            onClick={event => { void updateTaskStatus(task.id, completed, event.currentTarget); }}>
-                            <Check aria-hidden="true" />
-                          </button>
-                          {category && <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: category.color }} />}
-                        </>}
-                        actions={!completed && <div className="min-w-0 space-y-2.5">
-                          <div role="group" aria-label={`Unfinished task decision for ${task.title}`} className="flex flex-wrap gap-1.5">
-                            <TriageButton selected={currentAction === 'keep'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'keep' }))}>
-                              <Calendar aria-hidden className="size-3.5" />Keep on this date
+        {taskTransitionPending && (
+          <p role="status" className="sr-only">
+            Saving task status…
+          </p>
+        )}
+
+        {orderedDayTasks.length > 0 && (
+          <DayReviewGrid ref={tasksFlip.containerRef}>
+            {orderedDayTasks.map((task, index) => {
+              const completed = task.status === "finished";
+              const isCompleting = completion.isCompleting(task.id);
+              const isReopening = completion.isReopening(task.id);
+              const visualCompleted = (completed && !isReopening) || isCompleting;
+              const currentAction = effectiveTriage[task.id] ?? "carry";
+              const triageTone = resolveTaskTriageVisualTone(currentAction);
+              const category = allCategories.find((c) => c.id === task.categoryId);
+              const seriesId = getTaskSeriesId(task);
+              const collision =
+                collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
+              const keepBoth = seriesKeepingBoth.has(seriesId);
+
+              const badgeTone = visualCompleted ? "done" : triageTone;
+              const badgeLabel = visualCompleted
+                ? "Done"
+                : triageTone === "carry"
+                  ? "Tomorrow"
+                  : triageTone === "keep"
+                    ? "Today"
+                    : "Drop";
+
+              return (
+                <React.Fragment key={task.id}>
+                  {completed && index === pendingTasks.length && index > 0 && (
+                    <li aria-hidden="true" className="day-review-bento-break" />
+                  )}
+                  <DayReviewItem
+                    title={task.title}
+                    notes={task.notes}
+                    completed={visualCompleted}
+                    completing={isCompleting}
+                    reopening={isReopening}
+                    triage={triageTone}
+                    flipId={task.id}
+                    flipGroup={completed ? "done" : "pending"}
+                    detail={
+                      <span className="inline-flex items-center gap-1.5">
+                        {task.estimatedMinutes ? (
+                          <span className="font-mono tabular-nums">~{task.estimatedMinutes}m</span>
+                        ) : null}
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold",
+                            TASK_STATE_BADGE_CLASSES[badgeTone],
+                          )}
+                        >
+                          {badgeLabel}
+                        </span>
+                      </span>
+                    }
+                    marker={
+                      <>
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={visualCompleted}
+                          aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                          aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
+                          className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
+                          onClick={(event) => {
+                            if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
+                            const nextStatus = completed ? "pending" : "finished";
+                            completion.toggleCompletion(task.id, completed, event.currentTarget, async () => {
+                              tasksFlip.captureSnapshot();
+                              tomorrowFlip.captureSnapshot();
+                              await setTaskStatus(task.id, nextStatus);
+                            });
+                          }}
+                        >
+                          <Check aria-hidden="true" />
+                        </button>
+                        {category && (
+                          <span
+                            aria-hidden="true"
+                            className="size-2 shrink-0 self-center rounded-full"
+                            style={{ backgroundColor: category.color }}
+                          />
+                        )}
+                      </>
+                    }
+                    actions={
+                      !visualCompleted && (
+                        <div className="min-w-0 space-y-2.5">
+                          <div
+                            role="group"
+                            aria-label={`Unfinished task decision for ${task.title}`}
+                            className="flex flex-wrap gap-1.5"
+                          >
+                            <TriageButton
+                              tone="keep"
+                              selected={currentAction === "keep"}
+                              onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "keep" }))}
+                            >
+                              <Calendar aria-hidden="true" className="size-3.5" />
+                              Keep on this date
                             </TriageButton>
-                            <TriageButton selected={carriesTask(currentAction)} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: keepBoth ? 'carry-both' : 'carry' }))}>
-                              <Sun aria-hidden className="size-3.5" />Tomorrow
+                            <TriageButton
+                              tone="carry"
+                              selected={carriesTask(currentAction)}
+                              onClick={() =>
+                                updateTriage((previous) => ({
+                                  ...previous,
+                                  [task.id]: keepBoth ? "carry-both" : "carry",
+                                }))
+                              }
+                            >
+                              <Sun aria-hidden="true" className="size-3.5" />
+                              Tomorrow
                             </TriageButton>
-                            <TriageButton selected={currentAction === 'drop'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'drop' }))}>
-                              <XCircle aria-hidden className="size-3.5" />Drop
+                            <TriageButton
+                              tone="drop"
+                              selected={currentAction === "drop"}
+                              onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "drop" }))}
+                            >
+                              <XCircle aria-hidden="true" className="size-3.5" />
+                              Drop
                             </TriageButton>
                           </div>
-                          {collision && <div role="group" aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`} className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5">
-                            <p className="break-words text-xs text-muted-foreground">“{collision.title}” already repeats tomorrow.</p>
-                            <div className="flex flex-wrap gap-1.5">
-                              <TriageButton selected={!keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry')}>Use carried task</TriageButton>
-                              <TriageButton selected={keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry-both')}>Keep both</TriageButton>
+                          {collision && (
+                            <div
+                              role="group"
+                              aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`}
+                              className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5"
+                            >
+                              <p className="break-words text-xs text-muted-foreground">
+                                “{collision.title}” already repeats tomorrow.
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                <TriageButton
+                                  tone="carry"
+                                  selected={!keepBoth}
+                                  onClick={() => resolveCarryCollision(seriesId, "carry")}
+                                >
+                                  Use carried task
+                                </TriageButton>
+                                <TriageButton
+                                  tone="keep"
+                                  selected={keepBoth}
+                                  onClick={() => resolveCarryCollision(seriesId, "carry-both")}
+                                >
+                                  Keep both
+                                </TriageButton>
+                              </div>
                             </div>
-                          </div>}
-                        </div>} />
-                    </React.Fragment>
-                  );
-                })}
-              </DayReviewGrid>
-            )}
-          </div>
+                          )}
+                        </div>
+                      )
+                    }
+                  />
+                </React.Fragment>
+              );
+            })}
+          </DayReviewGrid>
+        )}
+      </DayReviewSection>
     ),
+
     rating: journal.method.stars ? (
-      <JournalRatingRow value={values.rating} max={journal.method.stars} onChange={value => {
-        markEdited('rating');
-        setDayRating(value);
-      }} />
+      <DayReviewSection
+        title="Day rating"
+        icon={Star}
+        tone="amber"
+        summary={ratingPreview}
+        open={expandedSections.rating ?? false}
+        onOpenChange={(open) => setSectionOpen("rating", open)}
+      >
+        <JournalRatingRow
+          value={ratingValue}
+          max={journal.method.stars}
+          onChange={unifiedJournal.handleRatingChange}
+        />
+      </DayReviewSection>
     ) : null,
+
     reflection: (
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold">{journal.method.name}</h3>
-        <JournalPrompts content={journal} onChange={content => {
-          markEdited('journal');
-          setJournalText(JSON.stringify(content));
-        }} />
-      </section>
+      <DayReviewSection
+        title="Today’s journal"
+        icon={BookOpen}
+        tone="primary"
+        summary={reflectionPreview}
+        badge={
+          unifiedJournal.clearGuardPending ? (
+            <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+              Protected
+            </span>
+          ) : undefined
+        }
+        open={expandedSections.reflection ?? false}
+        onOpenChange={(open) => setSectionOpen("reflection", open)}
+      >
+        <section className="space-y-3" onKeyDown={unifiedJournal.handleKeyDown}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-foreground">{journal.method.name}</h3>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground" aria-live="polite">
+              {(unifiedJournal.autoSaveState === "pending" || unifiedJournal.autoSaveState === "saving") && (
+                <LoaderCircle className="h-3 w-3 animate-spin text-primary" aria-hidden="true" />
+              )}
+              {(unifiedJournal.autoSaveState === "saved" || (existingReflection && !unifiedJournal.clearGuardPending)) &&
+                unifiedJournal.autoSaveState !== "pending" &&
+                unifiedJournal.autoSaveState !== "saving" &&
+                unifiedJournal.autoSaveState !== "error" && (
+                  <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                )}
+              {(unifiedJournal.autoSaveState === "error" || unifiedJournal.clearGuardPending) && (
+                <CloudOff className="h-3 w-3 text-amber-500" aria-hidden="true" />
+              )}
+              <span>{renderJournalStatus()}</span>
+            </span>
+          </div>
+
+          <JournalRecoveryToolbar
+            canUndo={unifiedJournal.canUndo}
+            canRedo={unifiedJournal.canRedo}
+            snapshots={unifiedJournal.snapshots}
+            clearGuardPending={unifiedJournal.clearGuardPending}
+            disabled={!reflectionsLoaded || !journalDraft.isReady || isSubmitting}
+            onUndo={() => {
+              if (unifiedJournal.undo()) toast.info("Reverted last journal change.");
+            }}
+            onRedo={() => {
+              if (unifiedJournal.redo()) toast.info("Restored undone change.");
+            }}
+            onRestoreSnapshot={(snap) => {
+              unifiedJournal.restoreSnapshot(snap);
+              toast.success("Snapshot restored to journal.");
+            }}
+            onRestoreLatest={() => {
+              if (unifiedJournal.restoreLatestSnapshot()) toast.success("Previous journal writing restored.");
+            }}
+            onConfirmClear={() => {
+              unifiedJournal.confirmClearEntry();
+              toast.info("Journal cleared. Earlier text stays available in History.");
+            }}
+          />
+
+          <JournalPrompts content={journal} onChange={unifiedJournal.handleContentChange} />
+        </section>
+      </DayReviewSection>
     ),
+
     calendar: (
-      <section aria-label="Goal Calendar">
-        <GoalCalendarDayReview>
-          <GoalCalendarExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
-        </GoalCalendarDayReview>
-      </section>
+      <DayReviewSection
+        title="Goal Calendar"
+        icon={Calendar}
+        tone="amber"
+        summary={calendarPreview}
+        open={expandedSections.calendar ?? false}
+        onOpenChange={(open) => setSectionOpen("calendar", open)}
+      >
+        <section aria-label="Goal Calendar">
+          <GoalCalendarDayReview>
+            <GoalCalendarExperience
+              key={targetDateId}
+              compact
+              reviewDate={targetDateId}
+              preparedDate={ritualDate === todayId ? ritualDate : null}
+              onPrepare={(date) => {
+                if (date === targetDateId) setRitualDate(date);
+              }}
+              onReset={() => setRitualDate(null)}
+            />
+          </GoalCalendarDayReview>
+        </section>
+      </DayReviewSection>
     ),
-    tomorrow: <Collapsible open={tomorrowExpanded} onOpenChange={setTomorrowExpanded}>
-      <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-left text-sm font-semibold hover:bg-muted/40 focus-visible:outline-ring">
-        <span>Tomorrow’s tasks <span className="ml-1 text-xs font-normal text-muted-foreground">{tomorrowRows.length}</span></span>
-        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="day-review-collapse overflow-hidden">
-        {tomorrowRows.length ? <DayReviewGrid className="px-1 py-2">
-          {tomorrowRows.map(({ task, carry }) => <DayReviewItem key={task.id} title={task.title} notes={task.notes}
-            detail={carry ? 'Carry forward' : task.scheduledTime ? formatTaskTime(task.scheduledTime) : undefined} />)}
-        </DayReviewGrid> : <p className="px-2 py-2 text-xs text-muted-foreground">No tasks planned for tomorrow.</p>}
-      </CollapsibleContent>
-    </Collapsible>,
+
+    tomorrow: (
+      <DayReviewSection
+        title="Tomorrow’s tasks"
+        icon={Sun}
+        tone="sky"
+        summary={tomorrowPreview}
+        open={expandedSections.tomorrow ?? false}
+        onOpenChange={(open) => setSectionOpen("tomorrow", open)}
+      >
+        {tomorrowRows.length ? (
+          <DayReviewGrid ref={tomorrowFlip.containerRef}>
+            {tomorrowRows.map(({ task, carry }) => (
+              <DayReviewItem
+                key={task.id}
+                title={task.title}
+                notes={task.notes}
+                triage={carry ? "carry" : undefined}
+                flipId={task.id}
+                flipGroup={carry ? "carried" : "planned"}
+                detail={
+                  carry ? (
+                    <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                      Carry forward
+                    </span>
+                  ) : task.scheduledTime ? (
+                    formatTaskTime(task.scheduledTime)
+                  ) : undefined
+                }
+              />
+            ))}
+          </DayReviewGrid>
+        ) : (
+          <p className="text-xs text-muted-foreground">No tasks planned for tomorrow.</p>
+        )}
+      </DayReviewSection>
+    ),
+
     tomorrowPriorities: tomorrowId ? (
-      <TomorrowPrioritiesPicker
-        tomorrowDateId={tomorrowId}
-        tasks={tomorrowPriorityCandidates}
-        carriedTaskIds={carriedTaskIdSet}
-        selectedPriorities={selectedTomorrowPriorities}
-        onTogglePriority={handleToggleTomorrowPriority}
-        onQuickAddTask={handleQuickAddTomorrowTask}
-        categories={allCategories}
-        recommendedLimit={recommendedPrioritiesLimit}
-        saving={tomorrowPrioritiesSaving}
-      />
+      <DayReviewSection
+        title="Tomorrow’s top priorities"
+        icon={Target}
+        tone="primary"
+        summary={tomorrowPrioritiesPreview}
+        open={expandedSections.tomorrowPriorities ?? false}
+        onOpenChange={(open) => setSectionOpen("tomorrowPriorities", open)}
+      >
+        <TomorrowPrioritiesPicker
+          tomorrowDateId={tomorrowId}
+          tasks={tomorrowPriorityCandidates}
+          carriedTaskIds={carriedTaskIdSet}
+          selectedPriorities={selectedTomorrowPriorities}
+          onTogglePriority={handleToggleTomorrowPriority}
+          onQuickAddTask={handleQuickAddTomorrowTask}
+          categories={allCategories}
+          recommendedLimit={recommendedPrioritiesLimit}
+          saving={tomorrowPrioritiesSaving}
+        />
+      </DayReviewSection>
     ) : null,
-    goals: <DayReviewGoals />,
-    challenges: <DayReviewChallenges key={targetDateId} dateId={targetDateId} todayId={todayId} onBusyChange={setChallengeSaving} />,
-    promises: <DayReviewPromises key={targetDateId} />,
-    habits: <DayReviewHabits habits={scheduledHabits}
-      history={historyLogs} dateId={targetDateId} todayId={todayId} loading={habitsLoading || templatesLoading || savedHabitsLoading} error={habitsError || savedHabitsError} onUpdate={updateHistoryState} onBusyChange={setHabitSaving} />,
+
+    goals: (
+      <DayReviewGoals
+        open={expandedSections.goals ?? false}
+        onOpenChange={(open) => setSectionOpen("goals", open)}
+      />
+    ),
+
+    challenges: (
+      <DayReviewChallenges
+        key={targetDateId}
+        dateId={targetDateId}
+        todayId={todayId}
+        onBusyChange={setChallengeSaving}
+        open={expandedSections.challenges ?? false}
+        onOpenChange={(open) => setSectionOpen("challenges", open)}
+      />
+    ),
+
+    promises: (
+      <DayReviewPromises
+        key={targetDateId}
+        open={expandedSections.promises ?? false}
+        onOpenChange={(open) => setSectionOpen("promises", open)}
+      />
+    ),
+
+    habits: (
+      <DayReviewHabits
+        habits={scheduledHabits}
+        history={historyLogs}
+        dateId={targetDateId}
+        todayId={todayId}
+        loading={habitsLoading || templatesLoading || savedHabitsLoading}
+        error={habitsError || savedHabitsError}
+        onUpdate={updateHistoryState}
+        onBusyChange={setHabitSaving}
+        open={expandedSections.habits ?? false}
+        onOpenChange={(open) => setSectionOpen("habits", open)}
+      />
+    ),
   };
 
   const renderedSections = settings.dayReviewSections.filter((id) => Boolean(sections[id]));
+  const expandedCount = renderedSections.filter((id) => Boolean(expandedSections[id])).length;
+  const allExpanded = renderedSections.length > 0 && expandedCount === renderedSections.length;
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedSections({});
+      return;
+    }
+    const next: Partial<Record<DayReviewSectionKey, boolean>> = {};
+    for (const id of renderedSections) next[id] = true;
+    setExpandedSections(next);
+  };
 
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting || reviewItemSaving} closing={isClosing}>
-      <div className="app-popup-surface end-day-panel relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
-
+      <div className="app-popup-surface end-day-panel neu-panel relative my-auto w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
         {/* ── Sticky Header ── */}
-        <ResponsivePopup.Header className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs">
+        <ResponsivePopup.Header className="day-review-header shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs shrink-0">
               <MoonStar className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
-                Day Closure
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {formattedDate}
-              </p>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">Day Closure</h2>
+              <p className="text-xs text-muted-foreground truncate">{formattedDate}</p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
                 {startedClockText && (
                   <>
-                    <span>Started {startedClockText}{startVarianceLabel ? ` (${startVarianceLabel})` : ''}</span>
+                    <span>
+                      Started {startedClockText}
+                      {startVarianceLabel ? ` (${startVarianceLabel})` : ""}
+                    </span>
                     <span aria-hidden="true">·</span>
                   </>
                 )}
-                <span>Expected close {endTimingPreview.expectedTime} ({endTimingPreview.graceMinutes}m grace)</span>
+                <span>
+                  Expected close {endTimingPreview.expectedTime} ({endTimingPreview.graceMinutes}m grace)
+                </span>
                 <span aria-hidden="true">·</span>
-                <span className={endTimingPreview.status === 'on_time' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-amber-600 dark:text-amber-400'}>
+                <span
+                  className={
+                    endTimingPreview.status === "on_time"
+                      ? "font-semibold text-emerald-600 dark:text-emerald-400"
+                      : "font-semibold text-amber-600 dark:text-amber-400"
+                  }
+                >
                   Closing now: {endTimingLabel}
                 </span>
               </p>
@@ -801,53 +1423,104 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             onClick={closeReview}
             disabled={isSubmitting || reviewItemSaving}
             aria-label="Close Day Closure"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+            className="neu-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </ResponsivePopup.Header>
 
-        {/* ── Scrollable Responsive Two-Column Body ── */}
-        <ResponsivePopup.Body ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        {/* ── Scrollable Body ── */}
+        <ResponsivePopup.Body
+          ref={(node) => {
+            if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`;
+          }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
+        >
           {(runningChillInReview || pausedFocusToSave) && (
-            <div className="mb-5 space-y-2.5">
-              {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
-                <span>Break is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
-                <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => { if (chill) stopChill(Date.now(), chill.id); }}>End Break</button>
-              </div>}
-              {runningChillInReview && !chill && remoteChill && <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">Break is running on another device. Stop it there to include it in this review.</p>}
-              {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-                Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below. Completing this review will log it and clear the paused timer.
-              </p>}
+            <div className="mb-4 space-y-2.5">
+              {runningChillInReview && chill && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+                  <span>
+                    Break is running{" "}
+                    <strong className="ml-1 font-mono">
+                      <ChillClock session={chill} />
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="neu-control rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800"
+                    onClick={() => {
+                      if (chill) stopChill(Date.now(), chill.id);
+                    }}
+                  >
+                    End Break
+                  </button>
+                </div>
+              )}
+              {runningChillInReview && !chill && remoteChill && (
+                <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+                  Break is running on another device. Stop it there to include it in this review.
+                </p>
+              )}
+              {pausedFocusToSave && (
+                <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                  Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below.
+                  Completing this review will log it and clear the paused timer.
+                </p>
+              )}
             </div>
           )}
 
-          <div className="space-y-6">
-            {renderedSections.map((sectionId, idx) => (
-              <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
-                {sections[sectionId]}
-              </div>
+          {renderedSections.length > 0 && (
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {expandedCount}/{renderedSections.length} sections open · tap any card to review
+              </p>
+              <button
+                type="button"
+                onClick={toggleExpandAll}
+                className="neu-control inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {allExpanded ? (
+                  <>
+                    <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Collapse all</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Expand all</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {renderedSections.map((sectionId) => (
+              <React.Fragment key={sectionId}>{sections[sectionId]}</React.Fragment>
             ))}
           </div>
 
-        {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
-        {conflicts.length > 0 && <div role="alert" className="space-y-2 px-6 pb-3 text-xs text-amber-600">
-          <p>Your journal and unfinished Day Closure edits differ. Choose which version to use before closing the day:</p>
-          {conflicts.map(field => <div key={field} className="rounded-lg border border-amber-500/30 p-2">
-            <strong>{field === 'good' ? 'Wins' : field === 'wrong' ? 'Difficulties' : field === 'improve' ? 'Improvements' : field === 'journal' ? 'Journal responses' : 'Rating'}</strong>
-            <p>Journal: {String(source[field]) || '(empty)'}</p><p>Day Closure: {String(values[field]) || '(empty)'}</p>
-          </div>)}
-          <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>
-        </div>}
-        {(submitError || statsError) && <p role="alert" className="px-6 pb-3 text-xs text-rose-500">{submitError || statsError} Your review stays open so you can retry.</p>}
+          {statsLoading && (
+            <p role="status" className="px-1 pt-3 text-xs text-muted-foreground">
+              Loading the saved records for this day…
+            </p>
+          )}
+          {(submitError || statsError) && (
+            <p role="alert" className="px-1 pt-3 text-xs text-rose-500">
+              {submitError || statsError} Your review stays open so you can retry.
+            </p>
+          )}
         </ResponsivePopup.Body>
+
         {/* ── Sticky Footer ── */}
-        <ResponsivePopup.Footer className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
+        <ResponsivePopup.Footer className="day-review-footer shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
           <button
             type="button"
             onClick={closeReview}
             disabled={isSubmitting || reviewItemSaving}
-            className="px-4 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-50"
+            className="neu-control min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -855,14 +1528,20 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           <button
             type="button"
             onClick={handleFinishEndDay}
-            disabled={isSubmitting || reviewItemSaving || runningChillInReview || statsLoading || Boolean(statsError) || conflicts.length > 0 || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
+            disabled={
+              isSubmitting ||
+              reviewItemSaving ||
+              runningChillInReview ||
+              statsLoading ||
+              Boolean(statsError) ||
+              draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`
+            }
+            className="neu-control flex min-h-10 items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
           >
             <MoonStar className="w-4 h-4" />
             <span>{isSubmitting ? "Saving…" : "Close day"}</span>
           </button>
         </ResponsivePopup.Footer>
-
       </div>
     </EveningReviewShell>
   );

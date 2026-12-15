@@ -4,8 +4,10 @@ import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { FocusLabel } from '@/components/FocusLabel';
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useLocation } from 'wouter';
+import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
+import { cn } from '@/lib/utils';
 import {
   Menu,
   Timer,
@@ -87,25 +89,30 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   }, [savedHabits]);
   const headerGoals = goals.filter((goal) => goal.status === 'active' && goal.showInHeader);
 
-  const saveNumericHeaderHabit = async (habit: HabitDefinition, rawValue: string) => {
+  const saveNumericHeaderHabit = async (habit: HabitDefinition, rawValue: string, triggerElement?: Element | null) => {
     const value = Number(rawValue);
     if (!Number.isFinite(value) || value < 0) {
       toast.error('Enter a valid non-negative number');
       return;
     }
     try {
+      const met = isHabitTargetMet(habit, value);
+      if (met) {
+        if (triggerElement) fireConfettiAtElement(triggerElement);
+        playCompletionChime();
+      }
       await updateHistoryState(habit.id, todayId, {
-        status: isHabitTargetMet(habit, value) ? 'finished' : 'pending',
+        status: met ? 'finished' : 'pending',
         value,
       });
       setHabitEditor(null);
-      if (isHabitTargetMet(habit, value)) toast.success(`${habit.name} target reached`);
+      if (met) toast.success(`${habit.name} target reached`);
     } catch {
       toast.error(`Could not save ${habit.name}. Please try again.`);
     }
   };
 
-  const markCheckmarkHabit = async (habit: HabitDefinition) => {
+  const markCheckmarkHabit = async (habit: HabitDefinition, triggerElement?: Element | null) => {
     const today = todayId;
     if (!isScheduledOnDate(habit, new Date(`${today}T00:00:00`))) {
       toast.info(`${habit.name} is not scheduled today`);
@@ -113,6 +120,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     }
     const state = historyLogs[habit.id]?.[today] ?? { status: 'pending' as const };
     const next = state.status === 'pending' ? 'finished' : state.status === 'finished' ? 'skipped' : 'pending';
+    if (next === 'finished') {
+      if (triggerElement) fireConfettiAtElement(triggerElement);
+      playCompletionChime();
+    }
     await updateHistoryState(habit.id, today, { status: next });
     if (next === 'finished') toast.success(`${habit.name} completed`);
   };
@@ -243,7 +254,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
                   const isEditingThis = habitEditor?.id === habit.id;
 
-                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-teal-600 bg-teal-600 text-white hover:bg-teal-700 dark:border-teal-400 dark:bg-teal-400 dark:text-teal-950 dark:hover:bg-teal-300' : 'border-teal-300 bg-teal-50 text-teal-700 hover:border-teal-400 hover:bg-teal-100 dark:border-teal-400/25 dark:bg-teal-950 dark:text-teal-400 dark:hover:border-teal-400/60'}`;
+                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary-foreground/90'}`;
 
                   if (numeric) {
                     return (
@@ -267,11 +278,12 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                             <PopoverTrigger asChild>
                               <button
                                 type="button"
+                                data-habit-shortcut-id={habit.id}
                                 aria-label={`${habit.name}${active ? ', progress logged' : ', log progress'}`}
                                 aria-pressed={active}
                                 className={habitButtonClass}
                               >
-                                <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" />
+                                <HabitIcon name={habit.icon} className={cn("h-4 w-4 shrink-0", active && "text-primary-foreground")} />
                               </button>
                             </PopoverTrigger>
                           </TooltipTrigger>
@@ -285,7 +297,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                           <form
                             onSubmit={(event) => {
                               event.preventDefault();
-                              if (habitEditor) void saveNumericHeaderHabit(habit, habitEditor.value);
+                              if (habitEditor) {
+                                const triggerBtn = document.querySelector<HTMLButtonElement>(`button[data-habit-shortcut-id="${habit.id}"]`);
+                                void saveNumericHeaderHabit(habit, habitEditor.value, triggerBtn);
+                              }
                             }}
                             className="space-y-3"
                           >
@@ -347,12 +362,13 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          onClick={() => { void markCheckmarkHabit(habit).catch(() => toast.error(`Could not save ${habit.name}. Please try again.`)); }}
+                          data-habit-shortcut-id={habit.id}
+                          onClick={(event) => { void markCheckmarkHabit(habit, event.currentTarget).catch(() => toast.error(`Could not save ${habit.name}. Please try again.`)); }}
                           aria-label={`${habit.name}${active ? ', progress logged' : ', log progress'}`}
                           aria-pressed={active}
                           className={habitButtonClass}
                         >
-                          <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" />
+                          <HabitIcon name={habit.icon} className={cn("h-4 w-4 shrink-0", active && "text-primary-foreground")} />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="bottom" sideOffset={8} className="max-w-64 rounded-xl">

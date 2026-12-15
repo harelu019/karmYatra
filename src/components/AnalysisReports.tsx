@@ -880,7 +880,7 @@ export function AnalysisReports({
         createPortal(
           <CssPresence open={Boolean(selectedEntry)}>
             {(presenceState) => selectedEntry && (
-              <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+              <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
                 <div
                   data-state={presenceState}
                   className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
@@ -892,7 +892,7 @@ export function AnalysisReports({
                   role="dialog"
                   aria-modal="true"
                   aria-label={selectedEntry.title}
-                  className="ui-presence-surface app-popup-surface relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card sm:max-w-3xl sm:rounded-2xl"
+                  className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4 shrink-0">
                     <div className="min-w-0">

@@ -1,6 +1,6 @@
 # Maintainer: nmn-programmer <https://github.com/nmn-programmer/karmYatra>
 pkgname=karmyatra-bin
-pkgver=1.19.1
+pkgver=1.19.2
 pkgrel=1
 pkgdesc="Offline-first personal workspace for planning, focus, habits, goals, and reflection."
 arch=('x86_64')

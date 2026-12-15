@@ -124,7 +124,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   return (
     <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} dismissible={false} title="Start your day">
-      <div className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
+      <div className="app-popup-surface relative my-auto w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="space-y-2 pb-3 border-b border-border/50">
           <div className="flex items-center justify-between">

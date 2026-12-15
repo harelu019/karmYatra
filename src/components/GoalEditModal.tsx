@@ -3,6 +3,7 @@ import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Star, Trash2, Save, Loader2, Layers } from 'lucide-react';
 import type {
   Goal,
@@ -228,13 +229,13 @@ export function GoalEditModal({
 
   const todayISO = getLocalTodayId();
 
-  return (
+  const modalNode = (
     <CssPresence open={isOpen}>
       {(presenceState) => (
-        <>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
           <div
             data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
+            className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
             onClick={onClose}
           />
 
@@ -244,7 +245,7 @@ export function GoalEditModal({
             aria-modal="true"
             aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
             className="
-              ui-presence-surface app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
+              ui-presence-surface app-popup-surface relative z-10 my-auto
               w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
               rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
@@ -594,8 +595,10 @@ export function GoalEditModal({
               </div>
             </form>
           </div>
-        </>
+        </div>
       )}
     </CssPresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;
 }

@@ -46,7 +46,7 @@ export function DayReviewCommitmentCard({ item, kind, onChange }: {
           const Icon = value === 'on-track' ? CheckCircle2 : AlertTriangle;
           return <button key={value} type="button" aria-pressed={health === value} disabled={saving}
             onClick={() => { void select(value); }}
-            className="day-review-health-button inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait">
+            className="day-review-health-button neu-control inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait">
             <Icon className="size-3.5" aria-hidden="true" />{value === 'at-risk' ? 'At risk' : 'On track'}
           </button>;
         })}

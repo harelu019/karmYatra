@@ -147,9 +147,53 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+html[data-translucent-popups] :is(.end-day-panel.app-popup-surface, .today-journal-panel.app-popup-surface) {
+  background-color: hsl(var(--popover) / .76) !important;
+  background-image: linear-gradient(155deg, hsl(var(--foreground) / .045), transparent 46%) !important;
+  border-color: hsl(var(--foreground) / .16);
+  box-shadow:
+    inset 0 1px 0 hsl(var(--foreground) / .10),
+    0 24px 64px -20px rgb(0 0 0 / .42);
+}
+html[data-translucent-popups].neu-enabled :is(.end-day-panel.app-popup-surface, .today-journal-panel.app-popup-surface) {
+  box-shadow:
+    inset 0 1px 0 hsl(var(--foreground) / .10),
+    var(--neu-raised),
+    0 24px 64px -20px rgb(0 0 0 / .42);
+}
+html[data-translucent-popups]:not(.performance-mode) :is(.end-day-panel.app-popup-surface, .today-journal-panel.app-popup-surface) {
+  -webkit-backdrop-filter: blur(18px) saturate(1.16) !important;
+  backdrop-filter: blur(18px) saturate(1.16) !important;
+}
+html[data-translucent-popups] :is(.end-day-panel, .today-journal-panel) :is(.day-review-header, .day-review-footer) {
+  background-color: hsl(var(--card) / .48) !important;
+  border-color: hsl(var(--foreground) / .11);
+}
+html[data-translucent-popups] .end-day-panel .day-review-section-card {
+  background-color: hsl(var(--card) / .44);
+  border-color: hsl(var(--foreground) / .13);
+}
+html[data-translucent-popups] .end-day-panel .day-review-section-trigger:hover {
+  background-color: hsl(var(--foreground) / .04);
+}
+html[data-translucent-popups] .end-day-panel .day-review-metric {
+  background-color: hsl(var(--card) / .46);
+}
 @media (prefers-reduced-transparency: reduce) {
   html:not(.performance-mode) .sidebar-glass,
   html:not(.performance-mode) .kc-goal-pill { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  html[data-translucent-popups] :is(.end-day-panel.app-popup-surface, .today-journal-panel.app-popup-surface) {
+    background-color: hsl(var(--popover)) !important;
+    background-image: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  html[data-translucent-popups] :is(.end-day-panel, .today-journal-panel) :is(.day-review-header, .day-review-footer) {
+    background-color: hsl(var(--card)) !important;
+  }
+  html[data-translucent-popups] .end-day-panel :is(.day-review-section-card, .day-review-metric) {
+    background-color: hsl(var(--card));
+  }
 }
 
 /* Regional color layers; opacity is the only animated property. No blur or

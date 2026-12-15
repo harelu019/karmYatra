@@ -1,5 +1,6 @@
 import { useDayCycle } from '@/hooks/useDayCycle';
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { CssPresence } from "@/components/ui/css-motion";
 import { ArrowLeft, BookOpen, Check, CloudOff, LoaderCircle, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -8,23 +9,16 @@ import type { UseDraftJournalReturn } from "@/hooks/useDraftJournal";
 
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
-import { localCache } from '@/lib/localCache';
-import type { ReviewDraft } from '@/lib/dayClosureDraft';
 import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { JournalMethodEditor, type JournalLossSummary } from './JournalMethodEditor';
+import { JournalRecoveryToolbar } from '@/components/journal/JournalRecoveryToolbar';
 import {
-  analyzeJournalMigration,
-  areJournalMethodsEqual,
-  journalForEntry,
-  journalPatch,
-  readJournalDraft,
-  type JournalContent,
-  type JournalMethodApplyPayload,
-} from '@/utils/journalMethods';
+  UNIFIED_JOURNAL_AUTO_SAVE_DELAY_MS,
+  useUnifiedJournal,
+} from '@/hooks/useUnifiedJournal';
+import type { JournalMethodApplyPayload } from '@/utils/journalMethods';
 
-const AUTO_SAVE_DELAY_MS = 650;
-
-type AutoSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+const AUTO_SAVE_DELAY_MS = UNIFIED_JOURNAL_AUTO_SAVE_DELAY_MS;
 
 interface TodayJournalModalProps {
   isOpen: boolean;
@@ -37,14 +31,6 @@ interface TodayJournalModalProps {
   readOnly?: boolean;
   preStart?: boolean;
   onReopenDay?: () => Promise<void> | void;
-}
-
-interface PendingSnapshot {
-  dateId: string;
-  content: JournalContent;
-  rating: number;
-  existing?: ReflectionEntry;
-  revision: number;
 }
 
 export function TodayJournalModal({
@@ -62,18 +48,14 @@ export function TodayJournalModal({
   const { settings, updateSetting } = useSettings();
   const { user } = useAuth();
   const { pendingReviews } = useDayCycle();
-  const [content, setContent] = React.useState(() => journalForEntry(existingReflection, settings.journalMethod));
   const [viewMode, setViewMode] = React.useState<'write' | 'method'>('write');
   const [pendingMigration, setPendingMigration] = React.useState<{
     payload: JournalMethodApplyPayload;
     summary: Omit<JournalLossSummary, 'onDismiss' | 'onConfirm'>;
   } | null>(null);
-  const [rating, setRating] = React.useState(0);
   const [isApplyingMethod, setIsApplyingMethod] = React.useState(false);
   const [reopening, setReopening] = React.useState(false);
-  const [autoSaveState, setAutoSaveState] = React.useState<AutoSaveState>('idle');
 
-  const initializedForDate = React.useRef<string | null>(null);
   const mountedRef = React.useRef(true);
   React.useEffect(() => {
     mountedRef.current = true;
@@ -82,170 +64,70 @@ export function TodayJournalModal({
     };
   }, []);
 
-  const revisionRef = React.useRef(0);
-  const committedRevisionRef = React.useRef(0);
-  const dirtyRef = React.useRef(false);
-  const latestSnapshotRef = React.useRef<PendingSnapshot>({
-    dateId,
+  const queuedReview = pendingReviews.find((review) => review.uid === user?.uid && review.dateId === dateId);
+  const queuedReflection = queuedReview?.writes.find((write) => write.collection === 'reflections')?.patch as
+    | Partial<ReflectionEntry>
+    | undefined;
+
+  const {
     content,
     rating,
-    existing: existingReflection,
-    revision: 0,
+    autoSaveState,
+    canUndo,
+    canRedo,
+    snapshots,
+    clearGuardPending,
+    scheduleAutoSave,
+    flushAutoSave,
+    handleContentChange,
+    handleRatingChange,
+    handleKeyDown,
+    undo,
+    redo,
+    restoreSnapshot,
+    restoreLatestSnapshot,
+    confirmClearEntry,
+    applyMethodWithSafety,
+  } = useUnifiedJournal({
+    isOpen,
+    uid: user?.uid ?? '',
+    dateId,
+    existingReflection,
+    journalLoaded,
+    draft,
+    settingsMethod: settings.journalMethod,
+    onUpdateSettingMethod: async (method) => {
+      await updateSetting('journalMethod', method);
+    },
+    onSave,
+    readOnly,
+    queuedReflection,
   });
-  const debounceTimerRef = React.useRef<number | null>(null);
-  const savedBadgeTimerRef = React.useRef<number | null>(null);
-
-  const clearAutoSaveTimer = React.useCallback(() => {
-    if (debounceTimerRef.current !== null) {
-      window.clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-  }, []);
-
-  const persistSnapshot = React.useCallback(async (snapshot: PendingSnapshot) => {
-    if (readOnly) return;
-    const hasMeaningful = snapshot.content.answers.some((value) => value.trim()) || snapshot.rating > 0;
-    if (!hasMeaningful && !snapshot.existing) {
-      if (revisionRef.current === snapshot.revision) {
-        dirtyRef.current = false;
-        committedRevisionRef.current = snapshot.revision;
-        draft.clearDraft();
-        if (mountedRef.current) setAutoSaveState('idle');
-      }
-      return;
-    }
-
-    if (mountedRef.current) setAutoSaveState('saving');
-    const serialized = JSON.stringify(journalPatch(snapshot.content, snapshot.rating));
-    const entry: ReflectionEntry = {
-      ...snapshot.existing,
-      date: snapshot.dateId,
-      ...journalPatch(snapshot.content, snapshot.rating),
-      createdAt: snapshot.existing?.createdAt ?? new Date().toISOString(),
-    };
-
-    try {
-      await onSave(entry);
-      if (revisionRef.current === snapshot.revision) {
-        dirtyRef.current = false;
-        committedRevisionRef.current = snapshot.revision;
-        draft.clearDraft();
-        if (mountedRef.current) setAutoSaveState('saved');
-      }
-    } catch {
-      // Preserve local device draft as a safe fallback until connectivity recovers.
-      draft.setDraft(serialized);
-      draft.flushDraft();
-      if (mountedRef.current) setAutoSaveState('error');
-    }
-  }, [draft, onSave]);
-
-  React.useEffect(() => {
-    latestSnapshotRef.current = {
-      ...latestSnapshotRef.current,
-      dateId,
-      existing: existingReflection,
-    };
-  }, [dateId, existingReflection]);
 
   React.useEffect(() => {
     if (!isOpen) {
-      initializedForDate.current = null;
       setViewMode('write');
       setPendingMigration(null);
-      setAutoSaveState('idle');
-      return;
     }
-    if (!journalLoaded || !draft.isReady || initializedForDate.current === dateId) return;
+  }, [isOpen]);
 
-    const restored = readOnly
-      ? (existingReflection ?? (draft.hasDraft ? readJournalDraft(draft.draft) : undefined))
-      : (draft.hasDraft ? readJournalDraft(draft.draft) : existingReflection);
-    const initialContent = journalForEntry(restored, settings.journalMethod);
-    const initialRating = restored?.rating ?? 0;
-    setContent(initialContent);
-    setRating(initialRating);
-    initializedForDate.current = dateId;
-    revisionRef.current = 0;
-    committedRevisionRef.current = 0;
-    dirtyRef.current = !readOnly && Boolean(draft.hasDraft);
-    const initialSnapshot: PendingSnapshot = {
-      dateId,
-      content: initialContent,
-      rating: initialRating,
-      existing: existingReflection,
-      revision: 0,
-    };
-    latestSnapshotRef.current = initialSnapshot;
-    setAutoSaveState(existingReflection && !draft.hasDraft ? 'saved' : 'idle');
-
-    // Sync any recovered local draft cleanly into the store right after restore when editable.
-    if (!readOnly && draft.hasDraft) {
-      clearAutoSaveTimer();
-      debounceTimerRef.current = window.setTimeout(() => {
-        debounceTimerRef.current = null;
-        void persistSnapshot(latestSnapshotRef.current);
-      }, AUTO_SAVE_DELAY_MS);
-    }
-  }, [clearAutoSaveTimer, dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen, persistSnapshot, readOnly, settings.journalMethod, journalLoaded]);
-
-  const flushAutoSave = React.useCallback(() => {
-    clearAutoSaveTimer();
-    if (readOnly || !dirtyRef.current) return;
-    if (latestSnapshotRef.current.revision <= committedRevisionRef.current && !draft.hasDraft) return;
-    void persistSnapshot(latestSnapshotRef.current);
-  }, [clearAutoSaveTimer, draft.hasDraft, persistSnapshot, readOnly]);
-
-  const scheduleAutoSave = React.useCallback((nextContent: JournalContent, nextRating: number) => {
-    if (readOnly) return;
-    const nextRevision = revisionRef.current + 1;
-    revisionRef.current = nextRevision;
-    dirtyRef.current = true;
-    latestSnapshotRef.current = {
-      dateId,
-      content: nextContent,
-      rating: nextRating,
-      existing: existingReflection,
-      revision: nextRevision,
-    };
-
-    const hasMeaningful = nextContent.answers.some((value) => value.trim()) || nextRating > 0;
-    if (hasMeaningful || existingReflection) {
-      draft.setDraft(JSON.stringify(journalPatch(nextContent, nextRating)));
-    } else {
-      draft.clearDraft();
-    }
-
-    if (mountedRef.current) setAutoSaveState('pending');
-    clearAutoSaveTimer();
-    debounceTimerRef.current = window.setTimeout(() => {
-      debounceTimerRef.current = null;
-      void persistSnapshot(latestSnapshotRef.current);
-    }, AUTO_SAVE_DELAY_MS);
-  }, [clearAutoSaveTimer, dateId, draft, existingReflection, persistSnapshot, readOnly]);
-
-  // Flush any pending auto-save on tab hide or browser unload while modal is open.
+  // Ensure visibilitychange / pagehide flushes immediately even during rapid modal switches.
   React.useEffect(() => {
     if (!isOpen || readOnly) return;
-    const handlePageLeave = () => {
+    const handleLeave = () => {
       draft.flushDraft();
       flushAutoSave();
     };
     const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') handlePageLeave();
+      if (document.visibilityState === 'hidden') handleLeave();
     };
-    window.addEventListener('pagehide', handlePageLeave);
+    window.addEventListener('pagehide', handleLeave);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('pagehide', handlePageLeave);
+      window.removeEventListener('pagehide', handleLeave);
       document.removeEventListener('visibilitychange', handleVisibility);
-      clearAutoSaveTimer();
-      if (savedBadgeTimerRef.current !== null) {
-        window.clearTimeout(savedBadgeTimerRef.current);
-        savedBadgeTimerRef.current = null;
-      }
     };
-  }, [clearAutoSaveTimer, draft, flushAutoSave, isOpen, readOnly]);
+  }, [draft, flushAutoSave, isOpen, readOnly]);
 
   const closeJournal = React.useCallback(() => {
     if (!readOnly) {
@@ -273,125 +155,48 @@ export function TodayJournalModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, isApplyingMethod, closeJournal, viewMode, pendingMigration]);
 
-  const closureKey = `endDayDraft:${dateId}` as const;
-
   const applyMethod = async (payload: JournalMethodApplyPayload, confirmed = false) => {
-    if (pendingReviews.some(review => review.dateId === dateId && review.uid === user?.uid)) {
+    if (pendingReviews.some((review) => review.dateId === dateId && review.uid === user?.uid)) {
       toast.error('Wait for today’s pending day review to finish saving before changing its journal method.');
       return;
     }
-    if (
-      areJournalMethodsEqual(payload.method, content.method) &&
-      areJournalMethodsEqual(payload.method, settings.journalMethod)
-    ) {
-      setPendingMigration(null);
-      setViewMode('write');
-      return;
-    }
 
-    const activeAnalysis = analyzeJournalMigration(content, rating, payload.method, payload.originIndices);
-    const oldReview = user?.uid ? localCache.get<ReviewDraft>(user.uid, closureKey) : null;
-    const oldReviewHasContent = Boolean(
-      oldReview &&
-      (journalForEntry(oldReview, content.method).answers.some(text => text.trim()) || (oldReview.rating ?? 0) > 0),
-    );
-    const reviewAnalysis = oldReview && oldReviewHasContent
-      ? analyzeJournalMigration(
-          journalForEntry(oldReview, content.method),
-          oldReview.rating ?? 0,
-          payload.method,
-          payload.originIndices,
-        )
-      : null;
-
-    const mergedDropped = [...activeAnalysis.droppedPrompts];
-    if (reviewAnalysis) {
-      for (const item of reviewAnalysis.droppedPrompts) {
-        const duplicate = mergedDropped.some(
-          existing => existing.index === item.index && existing.answer === item.answer,
-        );
-        if (!duplicate) mergedDropped.push(item);
-      }
-    }
-
-    const effectiveRatingMigration =
-      activeAnalysis.ratingMigration.kind === 'cleared' || activeAnalysis.ratingMigration.kind === 'clamped'
-        ? activeAnalysis.ratingMigration
-        : reviewAnalysis?.ratingMigration ?? activeAnalysis.ratingMigration;
-
-    const hasContentLoss = activeAnalysis.hasContentLoss || Boolean(reviewAnalysis?.hasContentLoss);
-
-    if (!confirmed && hasContentLoss) {
-      setPendingMigration({
-        payload,
-        summary: {
-          droppedPrompts: mergedDropped,
-          ratingMigration: effectiveRatingMigration,
-          keptCount: activeAnalysis.keptCount,
-          targetName: payload.method.name,
-        },
-      });
-      return;
-    }
-
-    clearAutoSaveTimer();
     setIsApplyingMethod(true);
     try {
-      const migratedPatch = journalPatch(activeAnalysis.nextContent, activeAnalysis.nextRating);
-      const migratedHasWriting =
-        activeAnalysis.nextContent.answers.some(answer => Boolean(answer.trim())) ||
-        activeAnalysis.nextRating > 0;
-
-      if (existingReflection || migratedHasWriting) {
-        const { favoriteGood, favoriteWrong, favoriteImprove, ...base } = existingReflection ?? {
-          date: dateId,
-          wrong: '',
-          good: '',
-          improve: '',
-          createdAt: new Date().toISOString(),
-        };
-        await onSave({ ...base, ...migratedPatch });
+      const outcome = await applyMethodWithSafety(payload, {
+        confirmed,
+        onPendingLoss: (summary) => {
+          setPendingMigration({ payload, summary });
+        },
+      });
+      if (outcome === 'no-change') {
+        setPendingMigration(null);
+        setViewMode('write');
+        return;
       }
-      if (user?.uid && oldReview) {
-        const reviewPatch = reviewAnalysis
-          ? journalPatch(reviewAnalysis.nextContent, reviewAnalysis.nextRating)
-          : migratedPatch;
-        const { triage } = oldReview;
-        localCache.set(user.uid, closureKey, { ...reviewPatch, triage, dirty: {} });
-      }
-      await updateSetting('journalMethod', payload.method);
+      if (outcome === 'confirm-required') return;
 
-      draft.clearDraft();
-      dirtyRef.current = false;
-      committedRevisionRef.current = revisionRef.current;
-      latestSnapshotRef.current = {
-        dateId,
-        content: activeAnalysis.nextContent,
-        rating: activeAnalysis.nextRating,
-        existing: existingReflection,
-        revision: revisionRef.current,
-      };
-      setContent(activeAnalysis.nextContent);
-      setRating(activeAnalysis.nextRating);
       setPendingMigration(null);
       setViewMode('write');
-      setAutoSaveState(existingReflection || migratedHasWriting ? 'saved' : 'idle');
-
+      const hasWriting = content.answers.some((a) => a.trim()) || rating > 0;
       toast.success(
-        migratedHasWriting
+        hasWriting
           ? 'Journal method updated · your writing was kept'
           : `Switched to ${payload.method.name}`,
       );
     } catch {
       toast.error('Could not change your journal method. Try again.');
     } finally {
-      setIsApplyingMethod(false);
+      if (mountedRef.current) setIsApplyingMethod(false);
     }
   };
 
   const renderStatus = () => {
     if (!journalLoaded || !draft.isReady) {
       return { icon: 'spin' as const, label: 'Loading journal…' };
+    }
+    if (clearGuardPending) {
+      return { icon: 'offline' as const, label: 'Saved writing protected · undo or confirm clear' };
     }
     if (autoSaveState === 'pending' || autoSaveState === 'saving') {
       return { icon: 'spin' as const, label: 'Saving…' };
@@ -402,19 +207,19 @@ export function TodayJournalModal({
     if (autoSaveState === 'saved' || existingReflection) {
       return { icon: 'saved' as const, label: 'Saved automatically' };
     }
-    return { icon: 'idle' as const, label: 'Saves automatically as you write' };
+    return { icon: 'idle' as const, label: `Saves automatically as you write (${Math.round(AUTO_SAVE_DELAY_MS / 100) / 10}s)` };
   };
 
   const statusInfo = renderStatus();
   const promptCountLabel =
     content.method.prompts.length === 1 ? '1 prompt' : `${content.method.prompts.length} prompts`;
 
-  return (
+  const modalNode = (
     <CssPresence open={isOpen}>
       {(presenceState) => (
         <div
           data-state={presenceState}
-          className="ui-presence-fade fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/60 px-4 pb-8 pt-[min(10vh,5rem)] surface-tint"
+          className="ui-presence-fade fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/60 p-3 surface-tint sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isApplyingMethod) closeJournal();
           }}
@@ -424,7 +229,8 @@ export function TodayJournalModal({
             aria-modal="true"
             aria-labelledby="today-journal-title"
             data-state={presenceState}
-            className="ui-presence-surface app-popup-surface w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
+            onKeyDown={handleKeyDown}
+            className="ui-presence-surface app-popup-surface today-journal-panel neu-panel my-auto w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
             onMouseDown={(event) => event.stopPropagation()}
           >
             {/* Header */}
@@ -438,9 +244,9 @@ export function TodayJournalModal({
                     onClick={() => {
                       setPendingMigration(null);
                       setViewMode('write');
-                      if (dirtyRef.current) flushAutoSave();
+                      flushAutoSave();
                     }}
-                    className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-border/70 bg-muted/40 text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                    className="neu-control mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-border/70 bg-muted/40 text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                   >
                     <ArrowLeft className="h-4 w-4" />
                   </button>
@@ -469,7 +275,7 @@ export function TodayJournalModal({
                         ? 'Safe changes preserve your writing automatically.'
                         : preStart
                           ? 'Capture intentions or thoughts before starting today.'
-                          : 'Capture a few thoughts while they’re still fresh.'}
+                          : 'Shared directly with Day Closure — every edit saves automatically.'}
                   </p>
                 </div>
               </div>
@@ -478,7 +284,7 @@ export function TodayJournalModal({
                 onClick={closeJournal}
                 disabled={isApplyingMethod}
                 aria-label="Close journal"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                className="neu-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50 sm:h-9 sm:w-9"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -512,7 +318,7 @@ export function TodayJournalModal({
               </div>
             ) : (
               <div key="write-view" className="ui-enter-surface space-y-5 p-5 sm:p-7">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-muted/25 px-4 py-2.5">
+                <div className="neu-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-muted/25 px-4 py-2.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-foreground">{content.method.name}</p>
                     <p className="text-xs tabular-nums text-muted-foreground">
@@ -524,17 +330,44 @@ export function TodayJournalModal({
                       type="button"
                       disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
                       onClick={() => {
-                        clearAutoSaveTimer();
+                        flushAutoSave();
                         setPendingMigration(null);
                         setViewMode('method');
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
+                      className="neu-control inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5" />
                       <span>Change method</span>
                     </button>
                   )}
                 </div>
+
+                {!readOnly && (
+                  <JournalRecoveryToolbar
+                    canUndo={canUndo}
+                    canRedo={canRedo}
+                    snapshots={snapshots}
+                    clearGuardPending={clearGuardPending}
+                    disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
+                    onUndo={() => {
+                      if (undo()) toast.info('Reverted last journal change.');
+                    }}
+                    onRedo={() => {
+                      if (redo()) toast.info('Restored undone change.');
+                    }}
+                    onRestoreSnapshot={(snapshot) => {
+                      restoreSnapshot(snapshot);
+                      toast.success('Snapshot restored to journal.');
+                    }}
+                    onRestoreLatest={() => {
+                      if (restoreLatestSnapshot()) toast.success('Previous journal writing restored.');
+                    }}
+                    onConfirmClear={() => {
+                      confirmClearEntry();
+                      toast.info('Journal cleared. Earlier text stays available in History.');
+                    }}
+                  />
+                )}
 
                 {readOnly ? (
                   <div className="space-y-4">
@@ -555,19 +388,13 @@ export function TodayJournalModal({
                   <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isApplyingMethod}>
                     <JournalPrompts
                       content={content}
-                      onChange={next => {
-                        setContent(next);
-                        scheduleAutoSave(next, rating);
-                      }}
+                      onChange={handleContentChange}
                     />
                     {content.method.stars !== 0 && (
                       <JournalRatingRow
                         value={rating}
                         max={content.method.stars}
-                        onChange={value => {
-                          setRating(value);
-                          scheduleAutoSave(content, value);
-                        }}
+                        onChange={handleRatingChange}
                       />
                     )}
                   </fieldset>
@@ -600,7 +427,7 @@ export function TodayJournalModal({
                             if (mountedRef.current) setReopening(false);
                           }
                         }}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                        className="neu-control inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
@@ -610,7 +437,7 @@ export function TodayJournalModal({
                       type="button"
                       onClick={closeJournal}
                       disabled={isApplyingMethod || reopening}
-                      className="min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
+                      className="neu-control min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
                     >
                       {readOnly ? 'Close' : 'Done'}
                     </button>
@@ -623,4 +450,6 @@ export function TodayJournalModal({
       )}
     </CssPresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;
 }

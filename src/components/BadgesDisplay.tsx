@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { CssPresence } from "@/components/ui/css-motion";
 import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { format, parseISO } from "date-fns";
@@ -358,22 +359,23 @@ export function BadgesDisplay() {
       )}
 
       {/* ── Trophy Details Overlay Modal ── */}
-      <CssPresence open={Boolean(selectedTrophy)}>
-        {(state) =>
-          renderedTrophy && (
-            <>
-              {/* Backdrop */}
-              <div
-                data-state={state}
-                onClick={() => setSelectedTrophy(null)}
-                className="ui-presence-fade fixed inset-0 z-50 bg-black/60 surface-tint"
-              />
-              {/* Modal Sheet */}
-              <div
-                data-state={state}
-                role="dialog" aria-modal="true" aria-label="Trophy details"
-                className="ui-presence-surface app-popup-surface fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
-              >
+      {typeof document !== 'undefined' ? createPortal(
+        <CssPresence open={Boolean(selectedTrophy)}>
+          {(state) =>
+            renderedTrophy && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+                {/* Backdrop */}
+                <div
+                  data-state={state}
+                  onClick={() => setSelectedTrophy(null)}
+                  className="ui-presence-fade fixed inset-0 bg-black/60 surface-tint"
+                />
+                {/* Modal Sheet */}
+                <div
+                  data-state={state}
+                  role="dialog" aria-modal="true" aria-label="Trophy details"
+                  className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[85vh] w-full max-w-md flex-col gap-5 overflow-y-auto rounded-2xl border border-border bg-popover p-6 shadow-2xl"
+                >
                 {/* Header: Close button, Icon */}
                 <div className="flex items-start justify-between w-full">
                   <div
@@ -480,11 +482,13 @@ export function BadgesDisplay() {
                   </div>
                 )}
 
+                </div>
               </div>
-            </>
-          )
-        }
-      </CssPresence>
+            )
+          }
+        </CssPresence>,
+        document.body
+      ) : null}
       
     </div>
   );

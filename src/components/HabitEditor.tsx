@@ -1,6 +1,7 @@
 import { DateField } from '@/components/ui/date-field';
 import { CssPresence } from '@/components/ui/css-motion';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
@@ -170,19 +171,20 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
 
   const isArchived = Boolean(habit.archivedAt);
 
-  return (
+  const editorOverlay = (
     <>
-      <div
-        className="ui-enter-fade fixed inset-0 z-50 bg-black/70 surface-tint"
-        onClick={onCancel}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Edit ${habit.name}`}
-        className="ui-enter-surface app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+        <div
+          className="ui-enter-fade fixed inset-0 bg-black/70 surface-tint"
+          onClick={onCancel}
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Edit ${habit.name}`}
+          className="ui-enter-surface app-popup-surface relative z-10 my-auto max-h-[88dvh] w-full max-w-md flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
           {/* Sticky Header */}
           <div className="shrink-0 flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 bg-popover">
@@ -453,21 +455,22 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             )}
           </div>
         </form>
+        </div>
       </div>
 
       <CssPresence open={Boolean(pendingTargetChange)}>
         {(state) => (
-          <>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
             <div
               data-state={state}
-              className="ui-presence-fade fixed inset-0 z-[60] bg-black/70 surface-tint"
+              className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
             />
             <div
               data-state={state}
               role="alertdialog"
               aria-modal="true"
               aria-label="Choose how to apply the new target to existing backlog"
-              className="ui-presence-surface app-popup-surface fixed left-1/2 top-1/2 z-[60] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+              className="ui-presence-surface app-popup-surface relative z-10 my-auto w-full max-w-sm rounded-2xl border border-border bg-popover p-4 shadow-2xl"
             >
               <div className="mb-3 flex items-center gap-2">
                 <History className="h-4 w-4 text-primary" />
@@ -510,9 +513,11 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 </button>
               </div>
             </div>
-          </>
+          </div>
         )}
       </CssPresence>
     </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(editorOverlay, document.body) : null;
 }

@@ -11,6 +11,7 @@ import { HabitIcon } from '@/components/habits/HabitIcon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DayReviewItem } from './DayReviewItem';
+import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 
 const selectedStatusClasses: Record<HabitStatus, string> = {
   finished: 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-emerald-950',
@@ -53,8 +54,14 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
     <div role="group" aria-label={'Status for ' + habit.name} className="flex flex-wrap gap-1">
       {statuses.map((status) => <Button key={status} type="button" size="sm"
         disabled={busy} variant="outline"
-        className={cn('rounded-full', state.status === status && selectedStatusClasses[status])}
-        aria-pressed={state.status === status} onClick={() => { void saveStatus(status); }}>
+        className={cn('neu-control rounded-full', state.status === status && selectedStatusClasses[status])}
+        aria-pressed={state.status === status} onClick={(event) => {
+          if (status === 'finished') {
+            fireConfettiAtElement(event.currentTarget);
+            playCompletionChime();
+          }
+          void saveStatus(status);
+        }}>
         {state.status === status && <Check aria-hidden="true" />}
         {status === 'finished' ? 'Complete' : status === 'skipped' ? 'Skip' : 'Unmark'}
       </Button>)}
@@ -64,7 +71,12 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
       if (busy || !value.trim()) return;
       const amount = Number(value);
       if (!Number.isFinite(amount) || amount < 0) return;
-      const saved = await onSave(habit.id, { value: amount, status: isHabitTargetMet(habit, amount) ? 'finished' : 'pending' });
+      const met = isHabitTargetMet(habit, amount);
+      if (met) {
+        fireConfettiAtElement(event.currentTarget);
+        playCompletionChime();
+      }
+      const saved = await onSave(habit.id, { value: amount, status: met ? 'finished' : 'pending' });
       if (saved) edited.current = false;
     }}>
       <p className="text-xs text-muted-foreground">{getHabitTargetLabel(habit)}</p>
@@ -72,7 +84,7 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
         <Input aria-label={habit.name + ' value in ' + unit} type="number" min="0" step="any" required
           value={value} disabled={busy} placeholder={unit} className="min-w-0"
           onChange={(event) => { edited.current = true; setValue(event.target.value); }} />
-        <Button type="submit" size="sm" variant="outline" className={cn('rounded-full', valueSelected && selectedStatusClasses.finished)} disabled={busy || !value.trim()}>
+        <Button type="submit" size="sm" variant="outline" className={cn('neu-control rounded-full', valueSelected && selectedStatusClasses.finished)} disabled={busy || !value.trim()}>
           {valueSelected && <Check aria-hidden="true" />}Save value
         </Button>
       </div>

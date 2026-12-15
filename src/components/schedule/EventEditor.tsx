@@ -53,11 +53,11 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
   const field = 'kc-field';
   return <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy.current) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="kc-dialog-shade fixed inset-0 z-[220] bg-black/60" />
-    <Dialog.Content popupLayout="stage" aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
+    <Dialog.Content popupLayout="stage" aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center overflow-y-auto overscroll-contain p-3 outline-none sm:p-5" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={e => { e.preventDefault(); if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}
       onEscapeKeyDown={e => { if (busy.current) e.preventDefault(); }} onPointerDownOutside={e => { if (busy.current) e.preventDefault(); }}>
-      <div className="app-popup-surface kc-small-dialog flex max-h-[90dvh] w-[min(94vw,560px)] flex-col overflow-hidden rounded-3xl border border-border shadow-2xl">
+      <div className="app-popup-surface kc-small-dialog my-auto flex max-h-[90dvh] w-[min(94vw,560px)] flex-col overflow-hidden rounded-3xl border border-border shadow-2xl">
       <form className="flex min-h-0 flex-1 flex-col" onSubmit={e => { e.preventDefault(); void save(); }}>
         <Dialog.Header className="flex shrink-0 items-center gap-3 border-b border-border/60 p-5 sm:p-6">
           <div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'Event details' : 'New event'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? event?.source === 'google' ? 'From Google Calendar. Edit this event in Google Calendar.' : 'From an imported calendar. Reimport the source to update event details.' : 'Set the date, time and optional reminder.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close>

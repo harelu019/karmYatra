@@ -2,6 +2,7 @@ import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Check, ChevronDown, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
@@ -327,6 +328,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     completing: boolean,
     action: () => Promise<unknown>,
     message: string,
+    triggerElement?: Element | null,
   ) => {
     const key = subtaskCompletionKey(target);
     if (!completing) {
@@ -344,6 +346,9 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     const succeeded = await run(action(), message);
     completionAttempts.current.delete(key);
     if (!succeeded) return;
+
+    if (triggerElement) fireConfettiAtElement(triggerElement);
+    playCompletionChime();
 
     const current = subtaskSnapshotRef.current;
     const targetStillExists = target.kind === 'linked'
@@ -556,11 +561,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   <li key={child.id} className="flex items-center gap-2 py-2">
                     <button
                       type="button"
-                      onClick={() => void toggleInspectorSubtask(
+                      onClick={(event) => void toggleInspectorSubtask(
                         { kind: 'linked', id: child.id },
                         child.status === 'pending',
                         () => toggleTaskStatus(child.id),
                         'Could not update subtask',
+                        event.currentTarget,
                       )}
                       aria-pressed={done}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
@@ -584,11 +590,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
           )}
           {subtasks.length > 0 && <ul className="divide-y divide-border/50">
             {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
-              <button type="button" onClick={() => void toggleInspectorSubtask(
+              <button type="button" onClick={(event) => void toggleInspectorSubtask(
                 { kind: 'checklist', id: item.id },
                 !item.completed,
                 () => toggleSubtask(task.id, item.id),
                 'Could not update subtask',
+                event.currentTarget,
               )}
                 aria-pressed={item.completed} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
                 <span aria-hidden="true" data-checked={item.completed} className="task-completion-checkbox size-4">

@@ -1,6 +1,6 @@
 import { deviceStateStorage, flushDeviceState } from '@/lib/storage/deviceState';
 import { toast } from '@/lib/toast';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 export interface UseDraftJournalReturn {
   draft: string;
@@ -143,7 +143,7 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
     };
   }, [storageKey, flushDraft]);
 
-  return {
+  return useMemo(() => ({
     draft,
     setDraft,
     savingState,
@@ -151,5 +151,5 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
     flushDraft,
     hasDraft,
     isReady,
-  };
+  }), [draft, setDraft, savingState, clearDraft, flushDraft, hasDraft, isReady]);
 }

@@ -1,5 +1,6 @@
 import { CssPresence } from '@/components/ui/css-motion';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, Clock3, Layers3, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
@@ -328,22 +329,23 @@ export function SegmentModal({
 
   return (
     <>
-      <CssPresence open={isOpen}>
-        {(state) => (
-        <>
-          <div
-            data-state={state}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
-            onClick={saving || deleting ? undefined : onClose}
-          />
+      {typeof document !== 'undefined' && createPortal(
+        <CssPresence open={isOpen}>
+          {(state) => (
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
+            <div
+              data-state={state}
+              className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
+              onClick={saving || deleting ? undefined : onClose}
+            />
 
-          <div
-            data-state={state}
-            role="dialog"
-            aria-modal="true"
-            aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
-            className="ui-presence-surface app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-3xl"
-          >
+            <div
+              data-state={state}
+              role="dialog"
+              aria-modal="true"
+              aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
+              className="ui-presence-surface app-popup-surface relative z-10 my-auto max-h-[90dvh] w-full max-w-xl flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl lg:max-w-3xl"
+            >
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               {/* Sticky Header */}
               <div className="shrink-0 flex items-start gap-3 border-b border-border bg-popover px-5 py-4 sm:px-6">
@@ -744,9 +746,11 @@ export function SegmentModal({
             </div>
           </form>
           </div>
-        </>
+          </div>
+        )}
+        </CssPresence>,
+        document.body
       )}
-      </CssPresence>
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
