@@ -92,9 +92,9 @@ export function AlarmPanel() {
           <Dialog.Content
             popupLayout="stage"
             data-snooze-portal-host="true"
-            className="ui-dialog app-popup-surface ky-alarm-surface fixed left-1/2 top-1/2 z-[11401] max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-visible rounded-[var(--app-radius-panel)] border border-border bg-popover shadow-xl"
+            className="ui-dialog fixed inset-0 z-[11401] flex items-center justify-center overflow-y-auto overscroll-contain p-3 outline-none sm:p-5"
           >
-            <div className="grid max-h-[calc(100dvh-1.5rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[var(--app-radius-panel)]">
+            <div className="app-popup-surface ky-alarm-surface grid max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100vw-1.5rem))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[var(--app-radius-panel)] border border-border bg-popover shadow-xl">
               <Dialog.Header className="relative flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
                 <BrandIcon className="pointer-events-none absolute -right-3 -top-6 size-40 text-primary opacity-[.055]" />
                 <div className="relative flex min-w-0 items-center gap-2">

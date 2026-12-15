@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "karmyatra"
-version = "1.19.1"
+version = "1.19.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",

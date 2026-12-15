@@ -4,6 +4,7 @@
 }
 
 .responsive-popup-content[data-responsive-popup-layout='stage'] {
+  /* A stage is a full-viewport dialog wrapper; center its visual panel as a child. */
   position: fixed;
   inset: 0;
   display: flex;

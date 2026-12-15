@@ -419,8 +419,9 @@ export function HabitTrackingModal({
               )}
             </div>
           </div>
-        </>
+        </div>
       )}
-    </CssPresence>
+    </CssPresence>,
+    document.body,
   );
 }

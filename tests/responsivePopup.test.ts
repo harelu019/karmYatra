@@ -58,6 +58,15 @@ test('all requested dialogs use the shared Radix shell and retain dialog titles'
   }
 });
 
+test('centered alarms keep their panel inside the full-viewport stage wrapper', () => {
+  const alarm = read('src/components/alerts/AlarmPanel.tsx');
+  const centeredAlarm = alarm.slice(alarm.indexOf('if (centered)'), alarm.indexOf('return (\n    <>'));
+  assert.match(centeredAlarm, /popupLayout="stage"/);
+  assert.match(centeredAlarm, /className="[^"]*fixed inset-0[^"]*items-center justify-center/);
+  assert.match(centeredAlarm, /<div className="app-popup-surface ky-alarm-surface [^"]*w-\[min\(34rem,calc\(100vw-1\.5rem\)\)\]/);
+  assert.doesNotMatch(centeredAlarm, /ky-alarm-surface[^\n]*fixed left-1\/2 top-1\/2/);
+});
+
 test('keyboard close, focus return, and nested-popup guards remain explicit', () => {
   const picker = read('src/components/focus/FocusTaskPicker.tsx');
   const pin = read('src/components/PINModal.tsx');
