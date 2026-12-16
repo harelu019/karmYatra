@@ -476,8 +476,12 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
           // Preserve the keyboard workflow that opened the picker; the queue trigger is not a focus destination by itself.
           if (element?.isConnected && !element.closest('[inert], [data-route-inactive]')) element.focus({ preventScroll: true });
         }}
-        className="pointer-events-none fixed left-1/2 top-1/2 z-[10021] flex max-h-[min(92dvh,800px)] w-[min(95vw,1080px)] -translate-x-1/2 -translate-y-1/2 flex-col items-stretch gap-3 bg-transparent p-0 text-foreground shadow-none border-0 outline-none lg:flex-row lg:items-start lg:justify-center lg:gap-4"
+        // A stage is already the full-viewport centering wrapper (responsive-popup.css). Do not add left/top/translate
+        // here: Tailwind v4 `translate` is not reset by the stage rule and pushed the picker off-screen.
+        className="pointer-events-none fixed inset-0 z-[10021] flex items-center justify-center overflow-y-auto overscroll-contain bg-transparent p-3 text-foreground shadow-none border-0 outline-none sm:p-5"
       >
+        {/* Bounded visual panel: owns the size and the picker + queue side-car layout. */}
+        <div className="pointer-events-none my-auto flex max-h-[min(92dvh,800px)] w-[min(95vw,1080px)] flex-col items-stretch gap-3 lg:flex-row lg:items-start lg:justify-center lg:gap-4">
         {/* Main Picker Modal Card */}
         <div className="pointer-events-auto flex min-h-[240px] w-full flex-1 flex-col overflow-hidden app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 shadow-2xl lg:flex-none lg:w-[min(680px,58vw)] lg:max-h-[min(86dvh,760px)]">
           <Dialog.Header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4">
@@ -820,6 +824,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             </aside>
           )}
         </CssPresence>
+        </div>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>
 
