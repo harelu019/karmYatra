@@ -35,6 +35,10 @@ temp/
 !.env.example
 client_secret*.json
 google-oauth-client.json
+*.key
+*.pem
+dist-arch/
+release-notes.md
 
 # Editor / System files
 .vscode/
