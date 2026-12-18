@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to **karmyatra.** are recorded in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/).
+
+Desktop releases automatically pull the matching version section from this file into GitHub Releases and the in-app update dialog.
+
+## [Unreleased]
+
+## [1.19.21] - 2026-12-18
+
+### Added
+- Configurable **Save focus tasks queue** keyboard shortcut (`focus:saveQueue`, defaulting to `Alt+S`) inside the Focus queue modal, with a live `<Kbd>` hint on the Save button and an entry in the shortcut hints chart and practice catalog.
+- Native OS system theme detection for desktop (`get_system_theme` + `desktop:system-theme-changed`), probing XDG Desktop Portal, `gsettings`, `GTK_THEME`, and GTK `settings.ini` on Linux with bounded timeouts before falling back to the window theme.
+- Wayland global Quick Capture launch support (`karmyatra --quick-capture` via single-instance IPC and `consume_pending_quick_capture`) with a one-click copy command in Settings.
+- Proprietary All Rights Reserved `LICENSE`, root `CHANGELOG.md`, automated GitHub Release notes extraction (`scripts/release-notes.mjs`), and an in-app **What's New** viewer in Settings.
+- **Erase All Data & Start Fresh** action in **Settings → Account, Data & About → Danger Zone** (requires typing `ERASE`), wiping local storage, caches, IndexedDB databases, desktop snapshots, and pending native alarms without deleting cloud accounts.
+
+### Changed
+- Replaced `next-themes` with a single theme owner in `SettingsProvider` (`src/lib/systemTheme.ts`) using modern `prefers-color-scheme` listeners with legacy fallback, keeping the `localStorage` preference untouched when set to `system`.
+- Updated `DesktopBridge` and `focus-overlay.js` so live OS theme changes propagate immediately to the desktop focus pill.
+- Refined Linux WebKitGTK rendering via `html[data-engine="webkitgtk"]` (reducing expensive backdrop blur readbacks and disabling jittery `content-visibility` culling on task rows), restricted `__NV_DISABLE_EXPLICIT_SYNC=1` to NVIDIA + Wayland, and added opt-in `KARMYATRA_SOFTWARE_RENDER=1`.
+- Improved desktop updater error classification so private/unreleased repositories and missing or malformed `latest.json` manifests show clear, actionable guidance, and added a post-upload manifest check in CI.
+
+### Fixed
+- Linux close-to-tray now verifies a live `org.kde.StatusNotifierWatcher` host before hiding the window so the app never disappears into an unreachable background process.
+- Linux Wayland focus overlay skips unsupported client-side repositioning and accurately reflects always-on-top support instead of showing misleading controls.
+- Wayland startup no longer raises noisy X11 global-shortcut registration error toasts.
+
+## [1.19.2] - 2026-12-17
+
+### Added
+- Arch Linux `PKGBUILD` / `.SRCINFO` generator (`scripts/arch-pkgbuild.mjs`) and release signing verification script (`scripts/verify-release-signing.mjs`).
+- Desktop-only settings gating so desktop app & system tray controls only appear in Tauri builds, alongside live desktop update controls in Settings.
+
+### Changed
+- Improved compact single-row capsule UX and vertical anchoring for both the in-app floating focus timer and the desktop focus overlay.
+
+## [1.15.0]
+
+See full historical release notes in [`docs/RELEASE_1.15.0.md`](docs/RELEASE_1.15.0.md). Earlier milestone notes (`1.3.0`–`1.8.0`) are preserved under `docs/`.

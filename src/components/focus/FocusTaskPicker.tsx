@@ -369,6 +369,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const plain = 'rounded-md px-1.5 py-1 text-[10px] font-medium opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100 disabled:opacity-20';
   const showHints = !immersive && hasKeyboard && settings.enableShortcuts;
   const queueHint = shortcutBinding(settings.keyboardBindings, 'focus:queue');
+  const saveQueueHint = shortcutBinding(settings.keyboardBindings, 'focus:saveQueue');
   const prevHint = shortcutBinding(settings.keyboardBindings, 'focus:prevTask');
   const nextHint = shortcutBinding(settings.keyboardBindings, 'focus:nextTask');
   const doneHint = shortcutBinding(settings.keyboardBindings, 'focus:markDone');
@@ -405,6 +406,25 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         data-keyboard-primary-overlay
         onKeyDown={event => {
           if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+          if (
+            settings.enableShortcuts &&
+            !event.repeat &&
+            !event.nativeEvent.isComposing &&
+            !event.getModifierState('AltGraph') &&
+            shortcutPermitted(saveQueueHint, settings.enableCharacterShortcuts) &&
+            shortcutMatches(event.nativeEvent, saveQueueHint)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (keyboardDrag || gesture.activeId) {
+              setAnnouncement('Drop the item you are reordering before saving the queue.');
+              return;
+            }
+            if (savingQueue) return;
+            if (kind === 'Habits') closePicker();
+            else void saveDraft();
+            return;
+          }
           const target = event.target;
           const isInput = target.matches('input, textarea, select, [contenteditable="true"]');
           const isSearch = target.matches('[data-keyboard-search]');
@@ -679,8 +699,19 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 </button>
               )}
               <Dialog.Close className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</Dialog.Close>
-              <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl bg-primary px-4 sm:px-5 py-2 text-xs font-semibold text-primary-foreground tabular-nums shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}
+              <button
+                type="button"
+                disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)}
+                onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }}
+                title={showHints && saveQueueHint && kind !== 'Habits' ? `Save queue (${saveQueueHint})` : undefined}
+                className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-4 sm:px-5 py-2 text-xs font-semibold text-primary-foreground tabular-nums shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}</span>
+                {showHints && kind !== 'Habits' && shortcutPermitted(saveQueueHint, settings.enableCharacterShortcuts) && (
+                  <Kbd className="ml-0.5 hidden h-4 min-w-4 border-primary-foreground/30 bg-primary-foreground/15 px-1 text-[9px] leading-none text-primary-foreground sm:inline-flex">
+                    {saveQueueHint}
+                  </Kbd>
+                )}
               </button>
             </div>
           </Dialog.Footer>

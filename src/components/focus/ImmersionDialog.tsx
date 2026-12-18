@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { Minimize2 } from 'lucide-react';
-import { useTheme } from 'next-themes';
 import { useSettings } from '@/context/SettingsContext';
 import { beginImmersiveActivity } from '@/utils/immersiveActivity';
 import { installZenBlackoutActivityListeners, ZEN_BLACKOUT_INACTIVITY_MS } from '@/utils/zenBlackout';
@@ -44,8 +43,7 @@ export function ImmersionDialog({
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
   const content = React.useRef<HTMLDivElement>(null);
-  const { resolvedTheme } = useTheme();
-  const { settings } = useSettings();
+  const { settings, resolvedTheme } = useSettings();
   const motionEnabled = !settings.reduceMotion && !settings.performanceMode;
   const immersionTheme = settings.immersionAppearance !== 'dark' && resolvedTheme === 'light' ? 'light' : 'dark';
   const [zenBlackout, setZenBlackout] = React.useState(false);

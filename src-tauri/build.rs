@@ -14,6 +14,7 @@ fn main() {
             "revoke_native_alerts", "stop_native_alerts", "snooze_native_alert",
             "read_active_attention", "acknowledge_attention", "snooze_attention", "stop_all_attention",
             "attention_panel_ready", "preview_alert_sound", "stop_alert_preview", "quit_desktop_app",
+            "consume_pending_quick_capture", "get_system_theme",
             "save_workspace_snapshot", "load_workspace_snapshot", "get_workspace_snapshot_meta", "delete_workspace_snapshot",
         ])),
     ).expect("karmyatra. capability manifest could not be built");

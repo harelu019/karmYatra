@@ -2,7 +2,7 @@
 
 **karmyatra.** is an offline-first personal workspace for planning a day, managing tasks and habits, focusing, tracking goals, and reflecting on completed work. It runs as a web app/PWA and as a desktop app built with Tauri 2.
 
-The project is at [github.com/nmn-programmer/karmYatra](https://github.com/nmn-programmer/karmYatra). Current application version: **1.19.2**.
+The project is at [github.com/harelu019/karmYatra](https://github.com/harelu019/karmYatra). Current application version: **1.19.21**.
 
 ## Screenshots
 
@@ -36,7 +36,7 @@ Screenshots are not included yet. Add maintainer-approved screenshots of Today, 
 ## Setup
 
 ```sh
-git clone https://github.com/nmn-programmer/karmYatra.git
+git clone https://github.com/harelu019/karmYatra.git
 cd karmYatra
 npm ci
 npm run dev
@@ -91,6 +91,10 @@ Start with [AGENTS.md](AGENTS.md); it is the canonical guide for maintainers, co
 
 The separate **Unload inactive tabs** setting is on by default and saved per device. It keeps the active screen mounted, then unmounts an inactive screen after a fixed ten-second grace period. The selected screen is restored when revisited, while transient state held only inside the unloaded screen is reset. Shared task, timer, and workspace providers live above the route switch and remain mounted. Turning this setting off keeps visited screens mounted for faster return navigation. The separate **Low resource mode** setting controls visual effects and optional idle preloading.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for current and recent release notes (also visible in **Settings → Account, Data & About → What's New**). Historical milestone notes are kept in `docs/`.
+
 ## License
 
-There is currently no `LICENSE` file and no project license has been selected. The maintainer must choose and add a license before describing this repository as open source or granting reuse rights.
+Copyright (c) 2026 harelu019 (karmyatra.). **All rights reserved.** See [LICENSE](LICENSE) for full terms. This repository is proprietary and not open source; copying, redistributing, reselling, or rebranding it without written permission is prohibited.

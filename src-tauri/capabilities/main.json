@@ -39,6 +39,8 @@
     "allow-preview-alert-sound",
     "allow-stop-alert-preview",
     "allow-quit-desktop-app",
+    "allow-consume-pending-quick-capture",
+    "allow-get-system-theme",
     "allow-save-workspace-snapshot",
     "allow-load-workspace-snapshot",
     "allow-get-workspace-snapshot-meta",
@@ -53,7 +55,7 @@
         { "url": "https://chatgpt.com/*" },
         { "url": "https://gemini.google.com/*" },
         { "url": "https://www.perplexity.ai/*" },
-        { "url": "https://github.com/nmn-programmer/karmYatra/releases*" }
+        { "url": "https://github.com/harelu019/karmYatra/releases*" }
       ]
     }
   ]

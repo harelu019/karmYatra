@@ -3,17 +3,17 @@ import { themeFamily } from '@/lib/themes';
 
 import "sonner/dist/styles.css"
 
-import { useTheme } from "next-themes"
+import { useSettings } from "@/context/SettingsContext"
 import { Toaster as Sonner } from "sonner"
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system", resolvedTheme } = useTheme()
+  const { resolvedTheme } = useSettings()
 
   return (
     <Sonner
-      theme={themeFamily(resolvedTheme || theme)}
+      theme={themeFamily(resolvedTheme)}
       className="toaster group"
       closeButton
       visibleToasts={3}

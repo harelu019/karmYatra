@@ -1,0 +1,172 @@
+import { clearBufferedCloudWrites } from '@/lib/dataStore';
+import { localCache } from '@/lib/localCache';
+import { isDesktopApp } from '@/lib/platform/runtime';
+import {
+  clearScheduledDesktopSnapshot,
+  deleteDesktopWorkspaceSnapshot,
+} from '@/lib/platform/desktopSnapshots';
+import { closeLocalDatabase, LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
+
+export const ERASE_CONFIRMATION_WORD = 'ERASE';
+export const KNOWN_LOCAL_DATABASES = ['karmyatra-workspace', 'karmyatra-alerts'] as const;
+
+export function isEraseConfirmationValid(input: string): boolean {
+  return input.trim().toUpperCase() === ERASE_CONFIRMATION_WORD;
+}
+
+export interface EraseAllLocalDataDeps {
+  activeUid: string | null;
+  signOut?: () => Promise<void>;
+  cancelPendingSnapshots: () => void;
+  clearBufferedWrites: () => void;
+  deleteDesktopSnapshots: (uids: string[]) => Promise<void>;
+  stopNativeAlerts: () => Promise<void>;
+  clearLocalCache: () => void;
+  clearWebStorage: () => void;
+  closeDatabase: () => Promise<void>;
+  deleteIndexedDatabases: (names: string[]) => Promise<void>;
+  listIndexedDatabases: () => Promise<string[]>;
+  clearBrowserCaches: () => Promise<void>;
+  reloadApp: () => void;
+}
+
+export function buildDatabaseDeleteList(discovered: string[]): string[] {
+  const unique = new Set<string>(KNOWN_LOCAL_DATABASES);
+  for (const name of discovered) {
+    if (name && name.trim()) unique.add(name);
+  }
+  return Array.from(unique);
+}
+
+function deleteOneDatabase(name: string, timeoutMs = 1500): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    try {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = finish;
+      request.onerror = finish;
+      request.onblocked = finish;
+    } catch {
+      finish();
+    }
+  });
+}
+
+async function defaultListIndexedDatabases(): Promise<string[]> {
+  if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
+    return [];
+  }
+  try {
+    const dbs = await indexedDB.databases();
+    return dbs
+      .map((entry) => entry.name)
+      .filter((name): name is string => typeof name === 'string' && name.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function defaultClearBrowserCaches(): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const keys = await window.caches.keys();
+    await Promise.all(keys.map((key) => window.caches.delete(key).catch(() => false)));
+  } catch {
+    // Cache Storage is optional and may be blocked in restricted contexts.
+  }
+}
+
+function defaultReloadApp(): void {
+  if (typeof window === 'undefined') return;
+  if (isDesktopApp()) {
+    window.location.hash = '';
+    window.location.reload();
+    return;
+  }
+  const base = import.meta.env.BASE_URL || '/';
+  window.location.replace(base);
+}
+
+/**
+ * Erases every piece of local app data on this device so the next load behaves
+ * like a brand-new first visit. Cloud accounts remain intact on the server.
+ */
+export async function eraseAllLocalAppDataWithDeps(deps: EraseAllLocalDataDeps): Promise<void> {
+  // Cancel pending writers before deleting anything so no delayed timer restores wiped state.
+  deps.cancelPendingSnapshots();
+  deps.clearBufferedWrites();
+
+  const snapshotUids = Array.from(
+    new Set([deps.activeUid, LOCAL_WORKSPACE_UID].filter((id): id is string => Boolean(id))),
+  );
+  await deps.stopNativeAlerts().catch(() => {});
+  await deps.deleteDesktopSnapshots(snapshotUids).catch(() => {});
+
+  if (deps.signOut) {
+    await deps.signOut().catch(() => {});
+  }
+
+  deps.clearLocalCache();
+  deps.clearWebStorage();
+
+  await deps.closeDatabase().catch(() => {});
+  const discovered = await deps.listIndexedDatabases().catch(() => []);
+  await deps.deleteIndexedDatabases(buildDatabaseDeleteList(discovered)).catch(() => {});
+  await deps.clearBrowserCaches().catch(() => {});
+
+  deps.reloadApp();
+}
+
+export async function eraseAllLocalAppData(options: {
+  activeUid: string | null;
+  signOut?: () => Promise<void>;
+}): Promise<void> {
+  await eraseAllLocalAppDataWithDeps({
+    activeUid: options.activeUid,
+    signOut: options.signOut,
+    cancelPendingSnapshots: clearScheduledDesktopSnapshot,
+    clearBufferedWrites: clearBufferedCloudWrites,
+    deleteDesktopSnapshots: async (uids) => {
+      if (!isDesktopApp()) return;
+      await Promise.all(uids.map((uid) => deleteDesktopWorkspaceSnapshot(uid)));
+    },
+    stopNativeAlerts: async () => {
+      if (!isDesktopApp()) return;
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('stop_native_alerts');
+    },
+    clearLocalCache: () => {
+      localCache.clearAllCache();
+    },
+    clearWebStorage: () => {
+      try {
+        localStorage.clear();
+      } catch {
+        // Ignore restricted storage errors.
+      }
+      try {
+        sessionStorage.clear();
+      } catch {
+        // Ignore restricted storage errors.
+      }
+    },
+    closeDatabase: closeLocalDatabase,
+    listIndexedDatabases: defaultListIndexedDatabases,
+    deleteIndexedDatabases: async (names) => {
+      await Promise.all(names.map((name) => deleteOneDatabase(name)));
+    },
+    clearBrowserCaches: defaultClearBrowserCaches,
+    reloadApp: defaultReloadApp,
+  });
+}

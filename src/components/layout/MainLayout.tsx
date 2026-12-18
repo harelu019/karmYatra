@@ -7,7 +7,6 @@ import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
 import { Link, useLocation } from 'wouter';
 import { Sun, ListChecks, Timer, CalendarDays, MoreHorizontal } from 'lucide-react';
-import { useTheme } from 'next-themes';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -16,8 +15,7 @@ interface MainLayoutProps {
 }
 
 export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayoutProps) {
-  const { settings } = useSettings();
-  const { resolvedTheme } = useTheme();
+  const { settings, resolvedTheme } = useSettings();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [location] = useLocation();
   const mainScrollRef = React.useRef<HTMLElement | null>(null);

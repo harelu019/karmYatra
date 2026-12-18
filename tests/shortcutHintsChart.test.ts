@@ -105,6 +105,7 @@ test('Focus sub-tabs tailor Alt-hold HUD hints to Focus, Break, Stats, and Notes
   assert.equal(focusChart[0].title, 'Focus · Focus');
   assert.ok(focusChart[0].items.some(i => i.id === 'focus:toggle'));
   assert.ok(focusChart[0].items.some(i => i.id === 'focus:queue'));
+  assert.ok(focusChart[0].items.some(i => i.id === 'focus:saveQueue' && i.binding === 'Alt+S'));
   assert.ok(focusChart[0].items.some(i => i.id === 'tabs:arrows'));
 
   const breakChart = build('Break');

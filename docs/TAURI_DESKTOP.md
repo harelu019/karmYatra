@@ -208,7 +208,7 @@ flows on each target before publishing.
 
 The desktop shell includes `tauri-plugin-updater` and `tauri-plugin-process`
 configured to check
-`https://github.com/nmn-programmer/karmYatra/releases/latest/download/latest.json`.
+`https://github.com/harelu019/karmYatra/releases/latest/download/latest.json`.
 Unsigned dev and verification builds (`verify-platforms.yml`) omit updater
 artifact generation and skip plugin registration when no public key is
 configured, so ordinary local and CI builds never fail on missing signing keys.
@@ -240,4 +240,27 @@ configured, so ordinary local and CI builds never fail on missing signing keys.
 5. Existing installations pause any running focus clock, flush local workspace
    snapshots (`saveDesktopWorkspaceSnapshot`), verify the package signature,
    run the installer, and restart cleanly.
+6. After the Linux publish pass finishes uploading installers and `latest.json`,
+   the release workflow downloads `latest.json` and verifies valid HTTPS URLs and
+   Minisign signatures for both `windows-x86_64` and `linux-x86_64`.
 
+## Linux runtime smoothness & Wayland parity
+
+- **Hardware rendering & fallback**: Intel and AMD GPUs keep WebKitGTK DMA-BUF
+  acceleration enabled by default. On NVIDIA + Wayland, startup automatically
+  sets `__NV_DISABLE_EXPLICIT_SYNC=1` (unless overridden) to prevent Wayland
+  protocol errors without sacrificing GPU acceleration. Users hitting broken
+  GPU drivers can launch with `KARMYATRA_SOFTWARE_RENDER=1`.
+- **WebKitGTK CSS tuning**: Linux Tauri builds tag
+  `html[data-engine="webkitgtk"]` to skip costly large-surface backdrop blur
+  readbacks and scroll-time `content-visibility` height jitter while keeping
+  Chromium/WebView2 rendering unchanged.
+- **Safe close-to-tray**: Before hiding the main window on close, Linux checks
+  whether `org.kde.StatusNotifierWatcher` is active on the session bus (bounded
+  timeout). If no tray host is present, closing minimizes safely to the
+  taskbar/window list.
+- **Wayland global Quick Capture**: Because Wayland blocks X11 global key grabs,
+  bind `karmyatra --quick-capture` in your compositor settings (copyable from
+  **Settings → Controls & Integrations → Desktop App & System Tray**). It uses
+  the authenticated single-instance IPC endpoint to open Quick Capture inside
+  the running instance immediately.

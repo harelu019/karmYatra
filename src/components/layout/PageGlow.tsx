@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useTheme } from 'next-themes';
+import { useSettings } from '@/context/SettingsContext';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import staticColorfulBackground from '@/assets/static-colorful-background.webp';
 import adaptivePageGlowBackground from '@/assets/adaptive-page-glow.webp';
@@ -73,7 +73,7 @@ function GlowLayer({
  *   header-icon-tinted glow above it using opacity only.
  */
 export function PageGlow({ tint, staticPalette, reduceMotion }: { tint: string | null; staticPalette: boolean; reduceMotion: boolean }) {
-  const { resolvedTheme } = useTheme();
+  const { resolvedTheme } = useSettings();
   const systemReduced = usePrefersReducedMotion();
   const immediate = reduceMotion || systemReduced;
   const backgrounds = PAGE_GLOW_BACKGROUNDS[resolvedTheme === 'dark' ? 'dark' : 'light'];

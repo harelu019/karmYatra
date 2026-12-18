@@ -145,6 +145,7 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'focus:mode', label: 'Cycle focus mode', key: 'M' },
   { id: 'focus:zen', label: 'Toggle Zen display', key: 'Z' },
   { id: 'focus:queue', label: 'Open focus tasks queue', key: 'Q' },
+  { id: 'focus:saveQueue', label: 'Save focus tasks queue', key: 'Alt+S' },
   { id: 'focus:prevTask', label: 'Previous queue task', key: '[' },
   { id: 'focus:nextTask', label: 'Next queue task', key: ']' },
   { id: 'focus:markDone', label: 'Mark focus task done', key: 'D' },

@@ -522,3 +522,27 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
   .connected-navigation .app-header.surface-tint,
   .dark .connected-navigation .app-header.surface-tint { background: transparent; }
 }
+
+/* Linux WebKitGTK (especially entry-level Intel iGPUs) stalls on large
+   backdrop-filter readbacks and scroll-time content-visibility height guesses.
+   Keep the exact visual hierarchy using crisp solid/frosted fills instead. */
+html[data-engine="webkitgtk"] :is(.end-day-panel.app-popup-surface, .today-journal-panel.app-popup-surface) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: hsl(var(--popover) / .96) !important;
+  background-image: none !important;
+}
+html[data-engine="webkitgtk"] .task-reorder-list > [data-task-reorder-row]:not([data-task-reorder-active]),
+html[data-engine="webkitgtk"] #today-completed-tasks > li {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
+}
+html[data-engine="webkitgtk"] .page-glow {
+  width: 100vw;
+  height: 100vh;
+  background-size: 160% 120%;
+}
+html[data-engine="webkitgtk"] .app-panel,
+html[data-engine="webkitgtk"] .app-popup-surface {
+  --app-surface-shadow: inset 0 1px 0 hsl(var(--foreground) / .03), 0 4px 14px -10px rgb(0 0 0 / .22);
+}

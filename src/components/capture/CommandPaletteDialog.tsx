@@ -8,7 +8,6 @@ import { SETTINGS_REGISTRY, CATEGORY_METADATA } from '@/lib/settingsRegistry';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer, Trophy } from 'lucide-react';
 import { useLocation } from 'wouter';
-import { useTheme } from 'next-themes';
 import { CommandDialog, CommandInput, CommandList, CommandGroup, CommandItem } from '@/components/ui/command';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
@@ -51,8 +50,7 @@ export function CommandPaletteDialog({
   const inFlight = useRef(new Set<string>());
   const input = useRef<HTMLInputElement>(null);
   const keepFocus = useRef(true);
-  const { settings, updateSetting } = useSettings();
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { settings, resolvedTheme, systemTheme, updateSetting } = useSettings();
   const [location, navigate] = useLocation();
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
@@ -183,7 +181,7 @@ export function CommandPaletteDialog({
         else timer.startTimer();
       } },
     { label: 'Toggle light or dark theme', keywords: 'appearance color theme', icon: Moon, action: () => {
-      transitionTheme(() => { const next = oppositeTheme(resolvedTheme || theme); setTheme(next); void updateSetting('theme', next); });
+      transitionTheme(() => { const next = oppositeTheme(resolvedTheme, systemTheme); void updateSetting('theme', next); });
     } },
     { label: 'Start Day', icon: Calendar, action: onStartDay ?? (() => openWorkspaceAction(navigate, 'start-day')) },
     { label: 'Day Closure', icon: Calendar, action: onEndDay ?? (() => openWorkspaceAction(navigate, 'close-day')) },

@@ -67,17 +67,20 @@ jobs:
         run: node scripts/verify-release-signing.mjs
       - run: npm run typecheck
       - run: npm test
-      - name: Ensure GitHub Release exists
+      - name: Ensure GitHub Release exists with CHANGELOG notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ steps.meta.outputs.tag_name }}
           RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
         run: |
+          node scripts/release-notes.mjs --version "$TAG_NAME" --out release-notes.md
           if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release create "$TAG_NAME" \
               --title "$RELEASE_TITLE" \
-              --notes "Desktop release $TAG_NAME. Existing installations update automatically via Check for Updates." \
+              --notes-file release-notes.md \
               --target "${{ github.sha }}"
+          else
+            gh release edit "$TAG_NAME" --notes-file release-notes.md
           fi
 
   publish:
@@ -139,3 +142,34 @@ jobs:
           SHA256="$(sha256sum "$APPIMAGE_PATH" | awk '{print $1}')"
           node scripts/arch-pkgbuild.mjs --out-dir dist-arch --sha256 "$SHA256" --appimage-name "$APPIMAGE_NAME"
           gh release upload "$TAG_NAME" dist-arch/PKGBUILD dist-arch/.SRCINFO --clobber
+      - if: runner.os == 'Linux'
+        name: Verify published latest.json updater manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.preflight.outputs.tag_name }}
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          gh release download "$TAG_NAME" --pattern 'latest.json' --dir "$TMP_DIR"
+          node -e '
+            const fs = require("node:fs");
+            const path = process.argv[1];
+            const manifest = JSON.parse(fs.readFileSync(path, "utf8"));
+            if (!manifest || typeof manifest.version !== "string" || !manifest.version.trim()) {
+              throw new Error("latest.json is missing a valid version field.");
+            }
+            const platforms = manifest.platforms;
+            if (!platforms || typeof platforms !== "object") {
+              throw new Error("latest.json is missing the platforms object.");
+            }
+            for (const target of ["windows-x86_64", "linux-x86_64"]) {
+              const entry = platforms[target];
+              if (!entry || typeof entry.url !== "string" || !entry.url.startsWith("https://")) {
+                throw new Error(`latest.json is missing a valid HTTPS URL for ${target}.`);
+              }
+              if (typeof entry.signature !== "string" || !entry.signature.trim()) {
+                throw new Error(`latest.json is missing a Minisign signature for ${target}.`);
+              }
+            }
+            console.log(`Verified latest.json v${manifest.version} for windows-x86_64 and linux-x86_64.`);
+          ' "$TMP_DIR/latest.json"

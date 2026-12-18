@@ -1,22 +1,18 @@
 import { themeFamily, oppositeTheme } from '@/lib/themes';
 import * as React from "react";
 import { Moon, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useSettings } from "@/context/SettingsContext";
 import { Button } from "@/components/ui/button";
 import { transitionTheme } from "@/utils/themeTransition";
 
 export function ThemeToggle() {
-  const { theme, resolvedTheme, setTheme } = useTheme();
-  const { settings, updateSetting } = useSettings();
+  const { resolvedTheme, systemTheme, updateSetting } = useSettings();
 
-  const activeTheme = resolvedTheme || theme || settings.theme || "light";
-  const isDark = themeFamily(activeTheme) === "dark";
+  const isDark = themeFamily(resolvedTheme, systemTheme) === "dark";
 
   const handleToggle = () => {
-    const nextTheme = oppositeTheme(activeTheme);
+    const nextTheme = oppositeTheme(resolvedTheme, systemTheme);
     transitionTheme(() => {
-      setTheme(nextTheme);
       updateSetting("theme", nextTheme).catch(() => {});
     });
   };

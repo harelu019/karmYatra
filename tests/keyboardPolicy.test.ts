@@ -131,3 +131,17 @@ test('sub-tab navigation wraps and prefers the focused group’s item over its s
   assert.equal(nextWorkspaceTab(4, -1, -1, 1), 0);
   assert.equal(nextWorkspaceTab(0, -1, -1, 1), undefined);
 });
+
+test('focus:saveQueue defaults to Alt+S, matches Alt+S, and respects custom overrides', () => {
+  assert.equal(shortcutBinding(defaults, 'focus:saveQueue'), 'Alt+S');
+  assert.equal(
+    shortcutMatches({ key: 's', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, code: 'KeyS' } as KeyboardEvent, 'Alt+S'),
+    true,
+  );
+  assert.equal(
+    shortcutMatches({ key: 's', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, code: 'KeyS' } as KeyboardEvent, 'Alt+S'),
+    false,
+  );
+  const migrated = migrateKeyboardBindings(defaults, { __version: '5', 'focus:saveQueue': 'Alt+Enter' });
+  assert.equal(migrated['focus:saveQueue'], 'Alt+Enter');
+});

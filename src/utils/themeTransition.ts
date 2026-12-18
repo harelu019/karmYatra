@@ -15,7 +15,7 @@ export function transitionTheme(changeTheme: () => void) {
   }
 
   root.classList.add('theme-transitioning');
-  // Establish the transition rules before next-themes updates the root class.
+  // Establish the transition rules before SettingsContext updates the root class.
   void root.offsetWidth;
   changeTheme();
 

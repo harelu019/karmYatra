@@ -118,7 +118,6 @@ body {
   color: var(--fg);
   user-select: none;
   cursor: grab;
-  -webkit-app-region: drag;
   transition: border-color 140ms ease;
 }
 
@@ -220,8 +219,7 @@ body {
   color: var(--muted);
   cursor: pointer;
   border-radius: 999px;
-  -webkit-app-region: no-drag;
-  transition: background-color 140ms ease, color 140ms ease, filter 140ms ease, transform 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease, transform 120ms ease;
 }
 
 .btn:focus-visible {
@@ -242,7 +240,7 @@ body {
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  opacity: 0.92;
 }
 
 .btn-primary:active:not(:disabled) {
@@ -370,7 +368,6 @@ body {
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  -webkit-app-region: no-drag;
   transition: background-color 130ms ease, color 130ms ease;
 }
 

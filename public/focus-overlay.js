@@ -33,6 +33,7 @@
   const api = window.__TAURI__;
   let snapshot = readInitialSnapshot();
   let pinned = false;
+  let alwaysOnTopSupported = true;
   let menuOpen = false;
   let menuPending = false;
   let tickTimer = null;
@@ -50,6 +51,8 @@
         document.documentElement.dataset.theme = "light";
       } else if (saved && saved !== "system") {
         document.documentElement.dataset.theme = /dark|midnight|eclipse|void|obsidian|carbon|noir/i.test(saved) ? "dark" : "";
+      } else {
+        document.documentElement.dataset.theme = "";
       }
     } catch {
       /* Default system color-scheme applies. */
@@ -213,8 +216,16 @@
     skipBtn.disabled = !showSkip || Boolean(focusBlocked) || isFlow;
     skipLabel.textContent = isFlow ? "Skip unavailable in Flow" : "Skip current phase";
 
+    pinBtn.disabled = !alwaysOnTopSupported;
     pinBtn.dataset.active = String(pinned);
-    pinLabel.textContent = pinned ? "Pinned above other apps" : "Keep above other apps";
+    pinLabel.textContent = !alwaysOnTopSupported
+      ? "Pinning set by compositor"
+      : pinned
+        ? "Pinned above other apps"
+        : "Keep above other apps";
+    pinBtn.title = !alwaysOnTopSupported
+      ? "Wayland compositors manage floating window pinning"
+      : "";
     pinIconOn.hidden = !pinned;
     pinIconOff.hidden = pinned;
 
@@ -251,7 +262,7 @@
   }
 
   async function togglePinned() {
-    if (!api?.core?.invoke) return;
+    if (!alwaysOnTopSupported || !api?.core?.invoke) return;
     try {
       const status = await api.core.invoke("set_focus_overlay_pinned", { pinned: !pinned });
       pinned = Boolean(status?.pinned);
@@ -382,6 +393,7 @@
       const status = await api.core.invoke("get_focus_overlay_status");
       if (!disposed && status) {
         pinned = Boolean(status.pinned);
+        alwaysOnTopSupported = status.alwaysOnTopSupported !== false;
         render();
       }
     } catch {

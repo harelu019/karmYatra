@@ -123,6 +123,8 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'focus:notes', track: 'focus', guided: false, order: 11, prompt: 'Open session notes and focus the writing field.', outcome: 'Session notes opened.' },
   { id: 'focus:distraction', track: 'focus', guided: false, order: 12, prompt: 'Open the distraction parking field in the visible Focus session.', outcome: 'Distraction parking field focused.' },
 
+  { id: 'focus:saveQueue', track: 'focus', guided: false, order: 14, prompt: 'Save the current Focus task queue changes inside the queue modal.', outcome: 'Focus task queue saved.' },
+
   { id: 'inspiration', track: 'focus', guided: false, order: 13, prompt: 'Open Break inspiration, or toggle the panel during Zen mode.', outcome: 'Break inspiration toggled.' },
 
   // Schedule (Guided drills first)

@@ -16,10 +16,10 @@ import { toast } from '@/lib/toast';
 /** Connects the native tray and global shortcut to app actions. */
 export function DesktopBridge() {
   const { user } = useAuth();
-  const { settings, loading } = useSettings();
+  const { settings, resolvedTheme, loading } = useSettings();
   const timer = useFocusTimer();
   const [, setLocation] = useLocation();
-  const actionRef = React.useRef({ timer, setLocation, uid: user?.uid });
+  const actionRef = React.useRef({ timer, setLocation, uid: user?.uid, resolvedTheme });
   const lastDesktopError = React.useRef<string | null>(null);
   const workspaceUid = user?.uid ?? '';
   React.useEffect(() => {
@@ -27,7 +27,7 @@ export function DesktopBridge() {
       void invoke('hide_focus_overlay').catch(() => {});
     }
   }, [settings.showFloatingFocusStarter]);
-  actionRef.current = { timer, setLocation, uid: workspaceUid };
+  actionRef.current = { timer, setLocation, uid: workspaceUid, resolvedTheme };
 
   React.useEffect(() => {
     if (!isDesktopApp() || loading) return;
@@ -134,11 +134,10 @@ export function DesktopBridge() {
           if (payload.uid === uid) timer.stopChill(Date.now(), payload.id);
         }),
         listen('desktop:focus-overlay-request-snapshot', () => {
-          const { timer: current, uid } = actionRef.current;
-          const theme = document.documentElement.style.colorScheme === 'dark' ? 'dark' : 'light';
+          const { timer: current, uid, resolvedTheme: currentTheme } = actionRef.current;
           void emitTo('focus-overlay', 'desktop:focus-snapshot', {
             uid,
-            theme,
+            theme: currentTheme,
             focusBlocked: Boolean(current.remoteChill),
             activeSession: current.activeSession,
             chill: current.chill,
@@ -146,7 +145,16 @@ export function DesktopBridge() {
         }),
       ]);
       if (cancelled) subscriptions.forEach((stop) => stop());
-      else unlisten.push(...subscriptions);
+      else {
+        unlisten.push(...subscriptions);
+        invoke<boolean>('consume_pending_quick_capture')
+          .then((pending) => {
+            if (pending && !cancelled) {
+              window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { initialText: '' } }));
+            }
+          })
+          .catch(() => {});
+      }
     };
     void register().catch((error) => console.error('[Desktop] Could not listen for tray actions', error));
     return () => { cancelled = true; unlisten.forEach((stop) => stop()); };
@@ -154,15 +162,14 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
-    const theme = document.documentElement.style.colorScheme === 'dark' ? 'dark' : 'light';
     void emitTo('focus-overlay', 'desktop:focus-snapshot', {
       uid: workspaceUid,
-      theme,
+      theme: resolvedTheme,
       focusBlocked: Boolean(timer.remoteChill),
       activeSession: timer.activeSession,
       chill: timer.chill,
     }).catch(() => { /* The compact window is optional and may be closed. */ });
-  }, [workspaceUid, timer.activeSession, timer.chill, timer.remoteChill, settings.theme]);
+  }, [workspaceUid, timer.activeSession, timer.chill, timer.remoteChill, resolvedTheme]);
 
   React.useEffect(() => {
     if (!isDesktopApp() || !workspaceUid) return;

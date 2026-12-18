@@ -177,6 +177,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
         resolve('focus:mode', 'Cycle mode'),
         resolve('focus:skip', 'Skip phase'),
         resolve('focus:queue', 'Focus queue'),
+        resolve('focus:saveQueue', 'Save focus queue'),
         resolve('focus:prevTask', 'Prev queue task'),
         resolve('focus:nextTask', 'Next queue task'),
         resolve('focus:markDone', 'Mark task done'),

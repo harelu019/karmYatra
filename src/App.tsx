@@ -1,8 +1,6 @@
-import { THEME_IDS, THEME_CLASS_NAMES } from '@/lib/themes';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import Login from "@/pages/login";
@@ -82,23 +80,14 @@ function AppShell() {
 
 function App() {
   return (
-    <ThemeProvider
-      attribute="class"
-      themes={THEME_IDS}
-      value={THEME_CLASS_NAMES}
-      defaultTheme="system"
-      enableColorScheme={false}
-      enableSystem
-    >
-      <TooltipProvider>
-        <AuthProvider>
-          <SettingsProvider>
-            <AppShell />
-            <Toaster position="top-center" />
-          </SettingsProvider>
-        </AuthProvider>
-      </TooltipProvider>
-    </ThemeProvider>
+    <TooltipProvider>
+      <AuthProvider>
+        <SettingsProvider>
+          <AppShell />
+          <Toaster position="top-center" />
+        </SettingsProvider>
+      </AuthProvider>
+    </TooltipProvider>
   );
 }
 

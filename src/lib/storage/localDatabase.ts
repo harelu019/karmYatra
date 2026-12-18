@@ -724,3 +724,17 @@ export async function clearAllCacheEntries(): Promise<void> {
     transaction.onabort = () => reject(transaction.error ?? new Error('Could not clear all cache entries'));
   });
 }
+
+/** Releases the cached IndexedDB connection so database deletion is not self-blocked. */
+export async function closeLocalDatabase(): Promise<void> {
+  const pending = database;
+  database = undefined;
+  if (!pending) return;
+  try {
+    const db = await pending;
+    db.close();
+  } catch {
+    // Ignore failed open handles during teardown/reset.
+  }
+}
+

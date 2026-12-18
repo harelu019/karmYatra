@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SETTINGS_REGISTRY } from '../src/lib/settingsRegistry';
+import { isLinuxWebKitRuntime } from '../src/lib/platform/runtime';
 
 test('CI workflows drop macOS, verify Arch packaging, and guard Windows/Linux native dependencies', () => {
   const verify = readFileSync('.github/workflows/verify-platforms.yml', 'utf8');
@@ -51,4 +52,44 @@ test('Desktop App & System Tray settings are marked desktopOnly and Settings ren
   assert.match(settingsSource, /desktop \|\| !d\.desktopOnly/);
   const updateRowUsages = settingsSource.match(/<DesktopUpdatesRow\b/g) ?? [];
   assert.equal(updateRowUsages.length, 2, 'DesktopUpdatesRow should render in both Desktop App and About sections');
+});
+
+test('Linux WebKitGTK runtime detection and native Wayland/tray parity guards stay aligned', () => {
+  assert.equal(
+    isLinuxWebKitRuntime({
+      tauri: true,
+      platform: 'Linux x86_64',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    }),
+    true,
+  );
+  assert.equal(
+    isLinuxWebKitRuntime({
+      tauri: true,
+      platform: 'Win32',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Edg/120.0.0.0',
+    }),
+    false,
+  );
+  assert.equal(
+    isLinuxWebKitRuntime({
+      tauri: false,
+      platform: 'Linux x86_64',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15',
+    }),
+    false,
+  );
+
+  const mainRs = readFileSync('src-tauri/src/main.rs', 'utf8');
+  assert.match(mainRs, /__NV_DISABLE_EXPLICIT_SYNC/);
+  assert.match(mainRs, /KARMYATRA_SOFTWARE_RENDER/);
+  assert.doesNotMatch(mainRs, /set_var\("WEBKIT_DISABLE_DMABUF_RENDERER", "1"\);\s*karmyatra_lib/);
+
+  const lifecycleRs = readFileSync('src-tauri/src/desktop_lifecycle.rs', 'utf8');
+  assert.match(lifecycleRs, /tray_host_available/);
+  assert.match(lifecycleRs, /KARMYATRA-QUICK-CAPTURE-V1/);
+  assert.match(lifecycleRs, /consume_pending_quick_capture/);
+
+  const surfacesCss = readFileSync('src/styles/surfaces.css', 'utf8');
+  assert.match(surfacesCss, /html\[data-engine="webkitgtk"\]/);
 });

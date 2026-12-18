@@ -7,6 +7,11 @@ import { registerAppShell } from "@/lib/pwa/registerAppShell";
 import { reportStartupStep } from "@/lib/loadingCoordinator";
 import { installDeploymentRecovery } from "@/lib/deploymentRecovery";
 import { installOfflineShellRegistration } from "@/lib/offlineShellRegistration";
+import { isLinuxWebKitRuntime } from "@/lib/platform/runtime";
+
+if (isLinuxWebKitRuntime()) {
+  document.documentElement.dataset.engine = 'webkitgtk';
+}
 
 window.dispatchEvent(new Event('karmyatra:runtime-ready'));
 reportStartupStep('runtime', 'complete', 'Application code is running');

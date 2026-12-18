@@ -18,20 +18,20 @@ const outDir = parseFlag("--out-dir") || "packaging/arch";
 const sha256 = (parseFlag("--sha256") || "SKIP").trim();
 const appimageName = (parseFlag("--appimage-name") || `karmyatra._\${pkgver}_amd64.AppImage`).trim();
 
-const pkgbuild = `# Maintainer: nmn-programmer <https://github.com/nmn-programmer/karmYatra>
+const pkgbuild = `# Maintainer: harelu019 <https://github.com/harelu019/karmYatra>
 pkgname=karmyatra-bin
 pkgver=${version}
 pkgrel=1
 pkgdesc="${description.replace(/"/g, '\\"')}"
 arch=('x86_64')
-url="https://github.com/nmn-programmer/karmYatra"
+url="https://github.com/harelu019/karmYatra"
 license=('LicenseRef-AllRightsReserved')
 depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'alsa-lib' 'hicolor-icon-theme')
 provides=('karmyatra')
 conflicts=('karmyatra')
 options=('!strip')
 _appimage="${appimageName}"
-source_x86_64=("\${_appimage}::https://github.com/nmn-programmer/karmYatra/releases/download/v\${pkgver}/\${_appimage}")
+source_x86_64=("\${_appimage}::https://github.com/harelu019/karmYatra/releases/download/v\${pkgver}/\${_appimage}")
 noextract=("\${_appimage}")
 sha256sums_x86_64=('${sha256}')
 
@@ -80,7 +80,7 @@ const srcinfo = `pkgbase = karmyatra-bin
 \tpkgdesc = ${description}
 \tpkgver = ${version}
 \tpkgrel = 1
-\turl = https://github.com/nmn-programmer/karmYatra
+\turl = https://github.com/harelu019/karmYatra
 \tarch = x86_64
 \tlicense = LicenseRef-AllRightsReserved
 \tdepends = gtk3
@@ -92,7 +92,7 @@ const srcinfo = `pkgbase = karmyatra-bin
 \tconflicts = karmyatra
 \tnoextract = ${resolvedAppimage}
 \toptions = !strip
-\tsource_x86_64 = ${resolvedAppimage}::https://github.com/nmn-programmer/karmYatra/releases/download/v${version}/${resolvedAppimage}
+\tsource_x86_64 = ${resolvedAppimage}::https://github.com/harelu019/karmYatra/releases/download/v${version}/${resolvedAppimage}
 \tsha256sums_x86_64 = ${sha256}
 
 pkgname = karmyatra-bin

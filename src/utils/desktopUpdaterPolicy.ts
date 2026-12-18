@@ -1,6 +1,6 @@
 // Pure policy, formatting, and safety helpers for the signed Tauri desktop updater.
 
-export const GITHUB_RELEASES_URL = 'https://github.com/nmn-programmer/karmYatra/releases';
+export const GITHUB_RELEASES_URL = 'https://github.com/harelu019/karmYatra/releases';
 export const SKIPPED_UPDATE_VERSION_KEY = 'karmyatra:desktopSkippedUpdateVersion';
 export const LAST_UPDATE_CHECK_KEY = 'karmyatra:desktopLastUpdateCheckAt';
 
@@ -16,7 +16,7 @@ export interface ReleaseNoteBlock {
 }
 
 export interface ClassifiedUpdaterError {
-  code: 'unconfigured' | 'offline' | 'not_published' | 'signature' | 'network' | 'install' | 'unknown';
+  code: 'unconfigured' | 'offline' | 'not_published' | 'invalid_manifest' | 'signature' | 'network' | 'install' | 'unknown';
   title: string;
   detail: string;
 }
@@ -210,11 +210,32 @@ export function classifyUpdaterError(
       detail: 'Check your internet connection and retry, or download the release from GitHub when online.',
     };
   }
-  if (lower.includes('404') || lower.includes('not found') || lower.includes('latest.json')) {
+  if (
+    lower.includes('404') ||
+    lower.includes('not found') ||
+    lower.includes('latest.json') ||
+    lower.includes('could not fetch a valid release json') ||
+    lower.includes('valid release json')
+  ) {
     return {
       code: 'not_published',
-      title: 'No desktop release manifest found yet',
-      detail: 'No published release with an updater manifest (latest.json) exists on GitHub Releases yet.',
+      title: 'No valid desktop update manifest found',
+      detail:
+        'GitHub Releases did not return a readable latest.json manifest. This usually happens when the repository is private, the latest release is still a draft or pre-release, or latest.json has not been uploaded yet.',
+    };
+  }
+  if (
+    lower.includes('error decoding response body') ||
+    lower.includes('invalid json') ||
+    lower.includes('unexpected token') ||
+    lower.includes('missing field') ||
+    lower.includes('serde')
+  ) {
+    return {
+      code: 'invalid_manifest',
+      title: 'Update manifest could not be read',
+      detail:
+        'The remote release manifest was malformed or incomplete. Check GitHub Releases directly or retry after the next signed release is published.',
     };
   }
   if (lower.includes('signature') || lower.includes('minisign') || lower.includes('pubkey') || lower.includes('verify')) {

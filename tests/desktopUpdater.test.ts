@@ -84,6 +84,18 @@ test('updater error classifier produces clear diagnostics for real failure modes
   assert.equal(classifyUpdaterError(new Error('plugin updater not found')).code, 'unconfigured');
   assert.equal(classifyUpdaterError(new Error('offline'), { online: false }).code, 'offline');
   assert.equal(classifyUpdaterError(new Error('HTTP 404 latest.json')).code, 'not_published');
+  assert.equal(
+    classifyUpdaterError(new Error('Could not fetch a valid release JSON from the remote')).code,
+    'not_published',
+  );
+  assert.match(
+    classifyUpdaterError(new Error('Could not fetch a valid release JSON from the remote')).detail,
+    /private|latest\.json/i,
+  );
+  assert.equal(
+    classifyUpdaterError(new Error('error decoding response body: missing field `platforms`')).code,
+    'invalid_manifest',
+  );
   assert.equal(classifyUpdaterError(new Error('Minisign signature mismatch')).code, 'signature');
   assert.equal(classifyUpdaterError(new Error('Access is denied while running installer')).code, 'install');
 });
@@ -93,7 +105,7 @@ test('tauri updater config, capabilities, and release workflow align with GitHub
     plugins?: { updater?: { endpoints?: string[]; windows?: { installMode?: string } } };
   };
   assert.deepEqual(conf.plugins?.updater?.endpoints, [
-    'https://github.com/nmn-programmer/karmYatra/releases/latest/download/latest.json',
+    'https://github.com/harelu019/karmYatra/releases/latest/download/latest.json',
   ]);
   assert.equal(conf.plugins?.updater?.windows?.installMode, 'passive');
 
@@ -111,13 +123,14 @@ test('tauri updater config, capabilities, and release workflow align with GitHub
     (perm): perm is { identifier: string; allow?: Array<{ url: string }> } =>
       typeof perm === 'object' && perm.identifier === 'opener:allow-open-url',
   );
-  assert.ok(opener?.allow?.some((entry) => entry.url.includes('nmn-programmer/karmYatra/releases')));
+  assert.ok(opener?.allow?.some((entry) => entry.url.includes('harelu019/karmYatra/releases')));
 
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
   assert.match(workflow, /includeUpdaterJson:\s*true/);
   assert.match(workflow, /updaterJsonPreferNsis:\s*true/);
   assert.match(workflow, /tauri\.release\.conf\.json/);
   assert.match(workflow, /verify-release-signing\.mjs/);
+  assert.match(workflow, /Verify published latest\.json updater manifest/);
   assert.match(workflow, /workflow_dispatch:/);
 });
 

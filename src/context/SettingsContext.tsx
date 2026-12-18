@@ -1,4 +1,5 @@
-import { themeFamily } from '@/lib/themes';
+import { THEME_CLASS_NAMES, themeFamily, type ThemeFamily, type ThemeId } from '@/lib/themes';
+import { resolveThemePreference, useSystemTheme } from '@/lib/systemTheme';
 import { isNeumorphismEnabled } from '@/lib/appearancePolicy';
 import { restoreMotionPreference } from '@/utils/motionPreference';
 import { applyMotionPreference } from "@/lib/motionPolicy";
@@ -17,10 +18,11 @@ import {
 } from "@/lib/settingsRegistry";
 import { LuminaSettings, SettingsCategory } from "@/types/settings";
 import { toast } from "@/lib/toast";
-import { useTheme } from "next-themes";
 
 interface SettingsContextValue {
   settings: LuminaSettings;
+  resolvedTheme: ThemeId;
+  systemTheme: ThemeFamily;
   /** True only while no usable settings value exists. Defaults/cache are usable immediately. */
   loading: boolean;
   /** True while account settings still need server reconciliation. */
@@ -110,7 +112,7 @@ function withDeviceSettings(uid: string, settings: Partial<LuminaSettings>): Lum
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
-  const { setTheme, resolvedTheme } = useTheme();
+  const systemTheme = useSystemTheme();
 
   // Load from cache first
   const [settings, setSettings] = React.useState<LuminaSettings>(() => {
@@ -147,25 +149,38 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => root.removeAttribute('data-translucent-popups');
   }, [settings.transparentSurfaces]);
 
-  // Palette identity is separate from the light/dark utility family class.
-  React.useLayoutEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme || "light";
-    document.documentElement.style.colorScheme = themeFamily(resolvedTheme);
-  }, [resolvedTheme]);
+  const resolvedTheme = React.useMemo(
+    () => resolveThemePreference(settings.theme, systemTheme),
+    [settings.theme, systemTheme],
+  );
 
-  // Reflect settings onto DOM / next-themes
-  React.useEffect(() => {
-    // Theme sync
-    if (settings.theme) {
-      setTheme(settings.theme);
+  // Single owner for theme classes, palette identity, colorScheme, and the pre-paint mirror.
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    const family = themeFamily(resolvedTheme, systemTheme);
+    const familyClasses = new Set(Object.values(THEME_CLASS_NAMES));
+    familyClasses.add('light');
+    familyClasses.add('dark');
+    for (const cls of familyClasses) {
+      root.classList.toggle(cls, cls === family);
     }
-    // Compact layout density
+    root.dataset.theme = resolvedTheme;
+    root.style.colorScheme = family;
+    try {
+      // Keep the stored preference (`system` / `light` / `dark`) instead of the resolved family
+      // so future OS theme flips are picked up on the next pre-paint.
+      localStorage.setItem('theme', settings.theme || 'system');
+    } catch { /* Storage may be blocked in restricted contexts. */ }
+  }, [resolvedTheme, settings.theme, systemTheme]);
+
+  // Reflect layout density onto DOM
+  React.useEffect(() => {
     if (settings.compactDensity) {
       document.documentElement.classList.add("compact-density");
     } else {
       document.documentElement.classList.remove("compact-density");
     }
-  }, [settings.theme, settings.reduceMotion, settings.compactDensity, setTheme]);
+  }, [settings.compactDensity]);
 
   React.useLayoutEffect(() => {
     const removeMotionPreference = applyMotionPreference(settings.reduceMotion, settings.performanceMode);
@@ -394,6 +409,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     <SettingsContext.Provider
       value={{
         settings,
+        resolvedTheme,
+        systemTheme,
         loading,
         refreshing,
         updateSetting,

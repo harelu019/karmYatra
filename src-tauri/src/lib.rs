@@ -82,11 +82,25 @@ mod desktop {
     const FOCUS_OVERLAY_COLLAPSED_HEIGHT: f64 = 56.0;
     const FOCUS_OVERLAY_EXPANDED_HEIGHT: f64 = 264.0;
 
+    fn is_linux_wayland() -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            std::env::var_os("WAYLAND_DISPLAY").is_some()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct FocusOverlayStatus {
         pinned: bool,
         visible_on_all_workspaces: bool,
+        is_wayland: bool,
+        always_on_top_supported: bool,
+        position_supported: bool,
     }
 
     #[derive(serde::Serialize)]
@@ -97,9 +111,14 @@ mod desktop {
     }
 
     fn focus_overlay_status(window: &tauri::WebviewWindow) -> FocusOverlayStatus {
-        let pinned = window.is_always_on_top().unwrap_or(false);
+        let is_wayland = is_linux_wayland();
+        let pinned = if is_wayland {
+            false
+        } else {
+            window.is_always_on_top().unwrap_or(false)
+        };
         #[cfg(target_os = "linux")]
-        let visible_on_all_workspaces = std::env::var_os("WAYLAND_DISPLAY").is_none();
+        let visible_on_all_workspaces = !is_wayland;
         #[cfg(target_os = "macos")]
         let visible_on_all_workspaces = true;
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -107,6 +126,9 @@ mod desktop {
         FocusOverlayStatus {
             pinned,
             visible_on_all_workspaces,
+            is_wayland,
+            always_on_top_supported: !is_wayland,
+            position_supported: !is_wayland,
         }
     }
 
@@ -142,22 +164,25 @@ mod desktop {
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .focused(false);
-            if let Some((x, y)) = crate::desktop_lifecycle::get_saved_focus_overlay_position(&app) {
-                builder = builder.position(x, y);
-            } else {
-                let monitor = app
-                    .get_webview_window("main")
-                    .and_then(|main| main.current_monitor().ok().flatten())
-                    .or_else(|| app.primary_monitor().ok().flatten());
-                if let Some(monitor) = monitor {
-                    let scale = monitor.scale_factor();
-                    let position = monitor.position();
-                    let size = monitor.size();
-                    let x = position.x as f64 / scale + size.width as f64 / scale - FOCUS_OVERLAY_WIDTH - 24.0;
-                    let y = position.y as f64 / scale + size.height as f64 / scale - FOCUS_OVERLAY_COLLAPSED_HEIGHT - 48.0;
+            let is_wayland = is_linux_wayland();
+            if !is_wayland {
+                if let Some((x, y)) = crate::desktop_lifecycle::get_saved_focus_overlay_position(&app) {
                     builder = builder.position(x, y);
                 } else {
-                    builder = builder.center();
+                    let monitor = app
+                        .get_webview_window("main")
+                        .and_then(|main| main.current_monitor().ok().flatten())
+                        .or_else(|| app.primary_monitor().ok().flatten());
+                    if let Some(monitor) = monitor {
+                        let scale = monitor.scale_factor();
+                        let position = monitor.position();
+                        let size = monitor.size();
+                        let x = position.x as f64 / scale + size.width as f64 / scale - FOCUS_OVERLAY_WIDTH - 24.0;
+                        let y = position.y as f64 / scale + size.height as f64 / scale - FOCUS_OVERLAY_COLLAPSED_HEIGHT - 48.0;
+                        builder = builder.position(x, y);
+                    } else {
+                        builder = builder.center();
+                    }
                 }
             }
             builder
@@ -168,9 +193,11 @@ mod desktop {
         window
             .show()
             .map_err(|error| format!("The desktop focus pill could not be shown: {error}"))?;
-        let _ = window.set_always_on_top(true);
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let _ = window.set_visible_on_all_workspaces(true);
+        if !is_linux_wayland() {
+            let _ = window.set_always_on_top(true);
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let _ = window.set_visible_on_all_workspaces(true);
+        }
         Ok(focus_overlay_status(&window))
     }
 
@@ -188,12 +215,25 @@ mod desktop {
             .lock()
             .map_err(|_| "Focus overlay state is unavailable.".to_owned())?;
 
+        let is_wayland = is_linux_wayland();
         let delta = FOCUS_OVERLAY_EXPANDED_HEIGHT - FOCUS_OVERLAY_COLLAPSED_HEIGHT;
         if expanded {
             if let Some(was_up) = *dir_lock {
                 return Ok(FocusOverlayExpandStatus {
                     expanded: true,
                     direction: if was_up { "up" } else { "down" },
+                });
+            }
+            if is_wayland {
+                // Wayland compositors govern window placement; avoid client-side position jumps.
+                let _ = window.set_size(tauri::LogicalSize::new(
+                    FOCUS_OVERLAY_WIDTH,
+                    FOCUS_OVERLAY_EXPANDED_HEIGHT,
+                ));
+                *dir_lock = Some(false);
+                return Ok(FocusOverlayExpandStatus {
+                    expanded: true,
+                    direction: "down",
                 });
             }
             let scale = window.scale_factor().unwrap_or(1.0);
@@ -225,7 +265,7 @@ mod desktop {
                 FOCUS_OVERLAY_WIDTH,
                 FOCUS_OVERLAY_COLLAPSED_HEIGHT,
             ));
-            if was_up {
+            if was_up && !is_wayland {
                 if let Ok(pos) = window.outer_position() {
                     let scale = window.scale_factor().unwrap_or(1.0);
                     let x = pos.x as f64 / scale;
@@ -1925,6 +1965,9 @@ mod desktop {
         pub autostart_enabled: bool,
         pub start_minimized: bool,
         pub shortcut_supported: bool,
+        pub shortcut_mode: String,
+        pub quick_capture_command: String,
+        pub focus_overlay_pin_supported: bool,
         pub updater_configured: bool,
         pub notes: Vec<String>,
     }
@@ -1954,24 +1997,34 @@ mod desktop {
     #[tauri::command]
     pub fn get_desktop_diagnostics(app: AppHandle) -> Result<DesktopDiagnostics, String> {
         let platform = std::env::consts::OS.to_string();
-        let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let is_wayland = is_linux_wayland();
         let desktop_environment = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let tray_host = crate::desktop_lifecycle::tray_host_available();
         let lifecycle = app.state::<crate::desktop_lifecycle::LifecycleState>();
-        let tray_available = lifecycle.tray_available.load(Ordering::Acquire);
+        let tray_available = lifecycle.tray_available.load(Ordering::Acquire) && tray_host;
         let options = crate::desktop_lifecycle::read_saved_options(&app);
         let mut notes = Vec::new();
 
         if is_wayland {
-            notes.push("Linux Wayland session: global hotkeys may require custom keybinding in system desktop settings.".to_string());
+            notes.push("Wayland session: bind `karmyatra --quick-capture` in your compositor or desktop settings for instant global Quick Capture.".to_string());
+            notes.push("Wayland compositors manage floating window pinning; configure a window rule for `karmyatra. Focus` if you want it kept above other apps.".to_string());
         }
-        if platform == "linux" && !tray_available {
+        if platform == "linux" && !tray_host {
             if desktop_environment.to_ascii_lowercase().contains("gnome") {
-                notes.push("GNOME desktop without tray: install 'AppIndicator and KStatusNotifierItem Support' extension for system tray support.".to_string());
+                notes.push("No StatusNotifier tray host detected: install the AppIndicator extension, or closing will safely minimize to the taskbar.".to_string());
             } else {
-                notes.push("No active StatusNotifier tray found on this session. Window will minimize to taskbar on close.".to_string());
+                notes.push("No StatusNotifier tray host detected on this session. Closing the window will safely minimize to the taskbar/window list.".to_string());
             }
         }
+        if platform == "linux" {
+            notes.push("Hardware rendering stays enabled by default; set KARMYATRA_SOFTWARE_RENDER=1 only if you hit GPU driver glitches.".to_string());
+        }
         let shortcut_supported = !is_wayland || platform != "linux";
+        let shortcut_mode = if shortcut_supported {
+            "native".to_string()
+        } else {
+            "compositor-cli".to_string()
+        };
         let updater_configured = resolve_updater_pubkey(&app).is_some();
 
         Ok(DesktopDiagnostics {
@@ -1982,6 +2035,9 @@ mod desktop {
             autostart_enabled: options.launch_at_startup,
             start_minimized: options.start_minimized,
             shortcut_supported,
+            shortcut_mode,
+            quick_capture_command: "karmyatra --quick-capture".to_string(),
+            focus_overlay_pin_supported: !is_wayland,
             updater_configured,
             notes,
         })
@@ -2008,9 +2064,11 @@ mod desktop {
             opts.start_minimized = start_min;
         })?;
         let show_tray = show_tray || close_to_tray;
-        if show_tray {
-            let _ = create_tray(&app);
-        }
+        let tray_created = if show_tray {
+            create_tray(&app).is_ok()
+        } else {
+            false
+        };
         if let Some(tray) = state
             .tray
             .lock()
@@ -2019,20 +2077,27 @@ mod desktop {
         {
             let _ = tray.set_visible(show_tray);
         }
-        crate::desktop_lifecycle::set_tray_available(&app, show_tray);
+        let tray_ready = show_tray
+            && (tray_created || state.tray.lock().map(|t| t.is_some()).unwrap_or(false))
+            && crate::desktop_lifecycle::tray_host_available();
+        crate::desktop_lifecycle::set_tray_available(&app, tray_ready);
 
+        // On Linux Wayland, global X11 grabs cannot bind across native windows.
+        // Skip noisy errors and rely on the single-instance `karmyatra --quick-capture` CLI path.
         let currently_enabled = state.quick_capture_enabled.load(Ordering::Acquire);
         if global_quick_capture && !currently_enabled {
-            use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-            app.global_shortcut()
-                .on_shortcut(QUICK_CAPTURE_SHORTCUT, |app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        show_main_window(app);
-                        emit_action(app, "desktop:quick-capture", "");
-                    }
-                })
-                .map_err(|error| format!("Global shortcut is unavailable: {error}"))?;
-            state.quick_capture_enabled.store(true, Ordering::Release);
+            if !is_linux_wayland() {
+                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                app.global_shortcut()
+                    .on_shortcut(QUICK_CAPTURE_SHORTCUT, |app, _shortcut, event| {
+                        if event.state() == ShortcutState::Pressed {
+                            show_main_window(app);
+                            emit_action(app, "desktop:quick-capture", "");
+                        }
+                    })
+                    .map_err(|error| format!("Global shortcut is unavailable: {error}"))?;
+                state.quick_capture_enabled.store(true, Ordering::Release);
+            }
         } else if !global_quick_capture && currently_enabled {
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
             app.global_shortcut()
@@ -2326,6 +2391,8 @@ pub fn run() {
             desktop::preview_alert_sound,
             desktop::stop_alert_preview,
             desktop::quit_desktop_app,
+            desktop_lifecycle::consume_pending_quick_capture,
+            desktop_lifecycle::get_system_theme,
             desktop::start_ambient_sound,
             desktop::stop_ambient_sound,
             desktop::set_ambient_sound_volume,
@@ -2351,7 +2418,10 @@ pub fn run() {
             let saved = desktop_lifecycle::read_saved_options(app.handle());
             if saved.close_to_background || saved.start_minimized {
                 match desktop::create_tray(app.handle()) {
-                    Ok(()) => desktop_lifecycle::set_tray_available(app.handle(), true),
+                    Ok(()) => {
+                        let host_active = desktop_lifecycle::tray_host_available();
+                        desktop_lifecycle::set_tray_available(app.handle(), host_active);
+                    }
                     Err(e) => eprintln!("[desktop] Tray unavailable: {e}"),
                 }
             }

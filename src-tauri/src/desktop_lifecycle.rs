@@ -36,14 +36,61 @@ fn confirm_panel_request(pending: &AtomicU64, request_id: u64) -> bool {
 
 struct DesktopInstanceLock { _file: std::fs::File }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReopenAction {
+    Open,
+    QuickCapture,
+}
+
+fn build_reopen_request(fingerprint: &str, action: &ReopenAction) -> Vec<u8> {
+    match action {
+        ReopenAction::Open => format!("KARMYATRA-OPEN-V1:{fingerprint}\n").into_bytes(),
+        ReopenAction::QuickCapture => format!("KARMYATRA-QUICK-CAPTURE-V1:{fingerprint}\n").into_bytes(),
+    }
+}
+
+fn parse_reopen_request(line: &[u8], expected_fingerprint: &str) -> Option<ReopenAction> {
+    let text = std::str::from_utf8(line).ok()?.trim_end_matches(&['\r', '\n'][..]);
+    if let Some(fp) = text.strip_prefix("KARMYATRA-OPEN-V1:") {
+        return (fp == expected_fingerprint).then_some(ReopenAction::Open);
+    }
+    if let Some(fp) = text.strip_prefix("KARMYATRA-QUICK-CAPTURE-V1:") {
+        return (fp == expected_fingerprint).then_some(ReopenAction::QuickCapture);
+    }
+    None
+}
+
+fn requested_reopen_action_from_args() -> ReopenAction {
+    if std::env::args().any(|arg| arg == "--quick-capture") {
+        ReopenAction::QuickCapture
+    } else {
+        ReopenAction::Open
+    }
+}
+
+fn read_bounded_line(stream: &mut impl std::io::Read, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut buffer = Vec::with_capacity(limit.min(128));
+    let mut byte = [0u8; 1];
+    while buffer.len() < limit {
+        let count = stream.read(&mut byte)?;
+        if count == 0 {
+            break;
+        }
+        buffer.push(byte[0]);
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    Ok(buffer)
+}
+
 /// One native scheduler per OS user/app-data namespace. A loopback listener is
-/// also the relaunch-to-open path on shells without a usable tray. The protocol
-/// can only request Open; it cannot read data, execute commands, or stop alerts.
-/// Binding errors/ambiguous peers fail startup rather than create two owners.
-/// This deliberately avoids a network-fetched plugin dependency.
+/// also the relaunch-to-open and Wayland compositor hotkey (`--quick-capture`)
+/// path. The protocol accepts only fixed Open / QuickCapture actions; it cannot
+/// read data, execute arbitrary commands, or stop alerts.
 pub fn ensure_single_instance(app: &AppHandle) -> Result<bool, String> {
     use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::fs::{self, OpenOptions, TryLockError};
     use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
     use std::time::Duration;
@@ -53,11 +100,18 @@ pub fn ensure_single_instance(app: &AppHandle) -> Result<bool, String> {
         .open(folder.join("desktop-instance.lock")).map_err(|error| error.to_string())?;
     let digest = Sha256::digest(folder.to_string_lossy().as_bytes());
     let fingerprint: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    let request = format!("KARMYATRA-OPEN-V1:{fingerprint}\n").into_bytes();
+    let launch_action = requested_reopen_action_from_args();
+    let request = build_reopen_request(&fingerprint, &launch_action);
     let endpoint = folder.join("desktop-instance.port");
 
     match lock.try_lock() {
-        Ok(()) => {}
+        Ok(()) => {
+            if launch_action == ReopenAction::QuickCapture {
+                app.state::<LifecycleState>()
+                    .pending_quick_capture
+                    .store(true, Ordering::Release);
+            }
+        }
         Err(TryLockError::WouldBlock) => {
             // The owner may still be publishing its endpoint during simultaneous launches.
             for _ in 0..12 {
@@ -81,16 +135,23 @@ pub fn ensure_single_instance(app: &AppHandle) -> Result<bool, String> {
     fs::write(endpoint, port.to_string()).map_err(|e| e.to_string())?;
     app.manage(DesktopInstanceLock { _file: lock });
     let handle = app.clone();
-    let expected = request.clone();
     std::thread::Builder::new().name("karmyatra-reopen".into()).spawn(move || {
         for connection in listener.incoming() {
             let Ok(mut stream) = connection else { break; };
             let _ = stream.set_read_timeout(Some(Duration::from_millis(750)));
             let _ = stream.set_write_timeout(Some(Duration::from_millis(750)));
-            let mut input = vec![0; expected.len()];
-            if stream.read_exact(&mut input).is_ok() && input == expected {
+            let Ok(input) = read_bounded_line(&mut stream, 160) else {
+                let _ = stream.write_all(b"OTHER\n");
+                continue;
+            };
+            if let Some(action) = parse_reopen_request(&input, &fingerprint) {
                 let opener = handle.clone();
-                if handle.run_on_main_thread(move || open_main(&opener)).is_ok() {
+                if handle.run_on_main_thread(move || {
+                    open_main(&opener);
+                    if action == ReopenAction::QuickCapture {
+                        let _ = opener.emit_to("main", "desktop:quick-capture", "");
+                    }
+                }).is_ok() {
                     let _ = stream.write_all(b"OPEN\n");
                 }
             } else {
@@ -148,6 +209,7 @@ pub struct LifecycleState {
     pub(crate) launch_at_startup: AtomicBool,
     pub(crate) start_minimized: AtomicBool,
     pub(crate) tray_available: AtomicBool,
+    pub(crate) pending_quick_capture: AtomicBool,
     backend: Mutex<Option<AttentionBackend>>,
     presented: Mutex<Vec<String>>,
     next_request: AtomicU64,
@@ -163,6 +225,7 @@ impl Default for LifecycleState {
             launch_at_startup: AtomicBool::new(false),
             start_minimized: AtomicBool::new(false),
             tray_available: AtomicBool::new(false),
+            pending_quick_capture: AtomicBool::new(false),
             backend: Mutex::new(None),
             presented: Mutex::new(Vec::new()),
             next_request: AtomicU64::new(0),
@@ -272,9 +335,288 @@ pub fn set_tray_available(app: &AppHandle, available: bool) {
     app.state::<LifecycleState>().tray_available.store(available, Ordering::Release);
 }
 
+/// Runs a short-lived desktop probe command with a hard timeout so D-Bus or
+/// portal issues never block startup or UI responsiveness.
+#[cfg(target_os = "linux")]
+fn run_probe_bounded(program: &str, args: &[&str], timeout_ms: u64) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let mut output = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    let _ = stdout.read_to_string(&mut output);
+                }
+                return Some(output);
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// Checks whether a Linux session actually hosts a StatusNotifier tray watcher
+/// so closing the window never hides into an unreachable background process.
+pub fn tray_host_available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            return false;
+        }
+        let probes: [(&str, &[&str]); 2] = [
+            (
+                "dbus-send",
+                &[
+                    "--session",
+                    "--print-reply",
+                    "--dest=org.freedesktop.DBus",
+                    "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus.NameHasOwner",
+                    "string:org.kde.StatusNotifierWatcher",
+                ],
+            ),
+            (
+                "busctl",
+                &[
+                    "--user",
+                    "call",
+                    "org.freedesktop.DBus",
+                    "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus",
+                    "NameHasOwner",
+                    "s",
+                    "org.kde.StatusNotifierWatcher",
+                ],
+            ),
+        ];
+        for (program, args) in probes {
+            if let Some(output) = run_probe_bounded(program, args, 350) {
+                return output.contains("true");
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Parses `org.freedesktop.portal.Settings` `ReadOne` output from `busctl` or `gdbus`.
+/// Per the XDG Desktop Portal spec: 1 = prefer dark, 2 = prefer light, 0 = no preference.
+#[cfg(any(target_os = "linux", test))]
+fn parse_portal_color_scheme(output: &str) -> Option<&'static str> {
+    let cleaned = output
+        .trim()
+        .replace(['(', ')', ',', '<', '>', '\'', '"'], " ");
+    let mut tokens = cleaned.split_whitespace().rev();
+    match tokens.next()? {
+        "1" => Some("dark"),
+        "2" => Some("light"),
+        _ => None,
+    }
+}
+
+/// Parses `gsettings get org.gnome.desktop.interface color-scheme`.
+#[cfg(any(target_os = "linux", test))]
+fn parse_gsettings_color_scheme(output: &str) -> Option<&'static str> {
+    let normalized = output.trim().trim_matches('\'').trim_matches('"').to_ascii_lowercase();
+    match normalized.as_str() {
+        "prefer-dark" => Some("dark"),
+        "prefer-light" => Some("light"),
+        _ => None,
+    }
+}
+
+/// Detects explicit dark GTK theme names (e.g. `Adwaita:dark`, `Adwaita-dark`).
+#[cfg(any(target_os = "linux", test))]
+fn parse_gtk_theme_name(name: &str) -> Option<&'static str> {
+    let normalized = name.trim().trim_matches('\'').trim_matches('"').to_ascii_lowercase();
+    if normalized.is_empty() {
+        return None;
+    }
+    if normalized.contains(":dark") || normalized.ends_with("-dark") || normalized.ends_with("_dark") {
+        Some("dark")
+    } else {
+        None
+    }
+}
+
+/// Parses GTK `settings.ini` for `gtk-application-prefer-dark-theme` and `gtk-theme-name`.
+#[cfg(any(target_os = "linux", test))]
+fn parse_gtk_settings_ini(content: &str) -> Option<&'static str> {
+    let mut prefer_dark: Option<bool> = None;
+    let mut dark_theme_name = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') || trimmed.starts_with('[') {
+            continue;
+        }
+        let Some((raw_key, raw_value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim().to_ascii_lowercase();
+        let value = raw_value.trim().to_ascii_lowercase();
+        if key == "gtk-application-prefer-dark-theme" {
+            prefer_dark = match value.as_str() {
+                "1" | "true" | "yes" => Some(true),
+                "0" | "false" | "no" => Some(false),
+                _ => prefer_dark,
+            };
+        } else if key == "gtk-theme-name" && parse_gtk_theme_name(&value) == Some("dark") {
+            dark_theme_name = true;
+        }
+    }
+    if prefer_dark == Some(true) || dark_theme_name {
+        Some("dark")
+    } else if prefer_dark == Some(false) {
+        Some("light")
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_system_theme() -> Option<&'static str> {
+    // 1. XDG Desktop Portal works uniformly on GNOME, KDE, Hyprland, Sway, Cosmic, and Ryoku.
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+        let portal_probes: [(&str, &[&str]); 2] = [
+            (
+                "busctl",
+                &[
+                    "--user",
+                    "call",
+                    "org.freedesktop.portal.Desktop",
+                    "/org/freedesktop/portal/desktop",
+                    "org.freedesktop.portal.Settings",
+                    "ReadOne",
+                    "ss",
+                    "org.freedesktop.appearance",
+                    "color-scheme",
+                ],
+            ),
+            (
+                "gdbus",
+                &[
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.freedesktop.portal.Desktop",
+                    "--object-path",
+                    "/org/freedesktop/portal/desktop",
+                    "--method",
+                    "org.freedesktop.portal.Settings.ReadOne",
+                    "org.freedesktop.appearance",
+                    "color-scheme",
+                ],
+            ),
+        ];
+        for (program, args) in portal_probes {
+            if let Some(output) = run_probe_bounded(program, args, 350) {
+                if let Some(theme) = parse_portal_color_scheme(&output) {
+                    return Some(theme);
+                }
+            }
+        }
+    }
+
+    // 2. GNOME / gsettings color-scheme (also honored by many wlroots/Arch setups).
+    if let Some(output) = run_probe_bounded("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"], 250) {
+        if let Some(theme) = parse_gsettings_color_scheme(&output) {
+            return Some(theme);
+        }
+    }
+
+    // 3. Explicit GTK_THEME env override (e.g. GTK_THEME=Adwaita:dark).
+    if let Ok(gtk_theme) = std::env::var("GTK_THEME") {
+        if let Some(theme) = parse_gtk_theme_name(&gtk_theme) {
+            return Some(theme);
+        }
+    }
+
+    // 4. Configured GTK theme name via gsettings.
+    if let Some(output) = run_probe_bounded("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"], 250) {
+        if let Some(theme) = parse_gtk_theme_name(&output) {
+            return Some(theme);
+        }
+    }
+
+    // 5. GTK user config files (~/.config/gtk-4.0/settings.ini, gtk-3.0/settings.ini).
+    let config_root = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")));
+    if let Some(root) = config_root {
+        for sub in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
+            if let Ok(content) = std::fs::read_to_string(root.join(sub)) {
+                if let Some(theme) = parse_gtk_settings_ini(&content) {
+                    return Some(theme);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn theme_to_str(theme: tauri::Theme) -> &'static str {
+    match theme {
+        tauri::Theme::Dark => "dark",
+        _ => "light",
+    }
+}
+
+/// Returns the native OS color scheme (`"dark"` or `"light"`), or `None` if unavailable.
+/// On Linux this probes XDG Desktop Portal / gsettings / GTK config first because
+/// WebKitGTK's `prefers-color-scheme` often stays light on tiling WMs and custom setups.
+#[tauri::command]
+pub async fn get_system_theme(app: AppHandle) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let probed = tauri::async_runtime::spawn_blocking(detect_linux_system_theme)
+            .await
+            .ok()
+            .flatten();
+        if let Some(theme) = probed {
+            return Some(theme.to_owned());
+        }
+    }
+    app.get_webview_window("main")
+        .and_then(|window| window.theme().ok())
+        .map(|theme| theme_to_str(theme).to_owned())
+}
+
 pub fn can_hide_to_tray(app: &AppHandle) -> bool {
-    // If tray icon is available on the system, hide cleanly to tray.
+    // Only hide to tray when the tray was created and a host is actually present.
     app.state::<LifecycleState>().tray_available.load(Ordering::Acquire)
+}
+
+#[tauri::command]
+pub fn consume_pending_quick_capture(app: AppHandle, window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Only the main window may consume quick capture requests".to_owned());
+    }
+    Ok(app
+        .state::<LifecycleState>()
+        .pending_quick_capture
+        .swap(false, Ordering::AcqRel))
 }
 
 pub fn sync_launch_at_startup(enabled: bool, start_minimized: bool) -> Result<(), String> {
@@ -453,6 +795,11 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
                         });
                     };
                 }
+            }
+        }
+        WindowEvent::ThemeChanged(theme) => {
+            if window.label() == "main" {
+                let _ = app.emit_to("main", "desktop:system-theme-changed", theme_to_str(*theme));
             }
         }
         _ => {}
@@ -747,5 +1094,54 @@ mod tests {
             match expected { Ok(value) => assert_eq!(result.unwrap(), value), Err(()) => assert!(result.is_err()) }
             peer.join().unwrap();
         }
+    }
+
+    #[test]
+    fn reopen_request_parser_accepts_open_and_quick_capture_only_for_matching_fingerprint() {
+        let fp = "abc123def456";
+        assert_eq!(
+            parse_reopen_request(&build_reopen_request(fp, &ReopenAction::Open), fp),
+            Some(ReopenAction::Open)
+        );
+        assert_eq!(
+            parse_reopen_request(&build_reopen_request(fp, &ReopenAction::QuickCapture), fp),
+            Some(ReopenAction::QuickCapture)
+        );
+        assert_eq!(
+            parse_reopen_request(&build_reopen_request("wrong", &ReopenAction::QuickCapture), fp),
+            None
+        );
+        assert_eq!(parse_reopen_request(b"KARMYATRA-QUIT-V1:abc123def456\n", fp), None);
+    }
+
+    #[test]
+    fn linux_system_theme_parsers_handle_portal_gsettings_and_gtk_formats() {
+        assert_eq!(parse_portal_color_scheme("v u 1\n"), Some("dark"));
+        assert_eq!(parse_portal_color_scheme("(<uint32 1>,)\n"), Some("dark"));
+        assert_eq!(parse_portal_color_scheme("v u 2\n"), Some("light"));
+        assert_eq!(parse_portal_color_scheme("(<uint32 2>,)\n"), Some("light"));
+        assert_eq!(parse_portal_color_scheme("v u 0\n"), None);
+
+        assert_eq!(parse_gsettings_color_scheme("'prefer-dark'\n"), Some("dark"));
+        assert_eq!(parse_gsettings_color_scheme("'prefer-light'\n"), Some("light"));
+        assert_eq!(parse_gsettings_color_scheme("'default'\n"), None);
+
+        assert_eq!(parse_gtk_theme_name("Adwaita:dark"), Some("dark"));
+        assert_eq!(parse_gtk_theme_name("'catppuccin-mocha-dark'"), Some("dark"));
+        assert_eq!(parse_gtk_theme_name("Adwaita"), None);
+
+        assert_eq!(
+            parse_gtk_settings_ini("[Settings]\ngtk-application-prefer-dark-theme=1\n"),
+            Some("dark")
+        );
+        assert_eq!(
+            parse_gtk_settings_ini("[Settings]\ngtk-theme-name=Arc-Dark\ngtk-application-prefer-dark-theme=0\n"),
+            Some("dark")
+        );
+        assert_eq!(
+            parse_gtk_settings_ini("[Settings]\ngtk-application-prefer-dark-theme=false\n"),
+            Some("light")
+        );
+        assert_eq!(parse_gtk_settings_ini("[Settings]\n# gtk-application-prefer-dark-theme=1\n"), None);
     }
 }
