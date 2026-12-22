@@ -4,7 +4,12 @@ import { AlertTriangle, CheckCircle2, Plus, Star, Target } from 'lucide-react';
 import type { SegmentTask } from '@/types/tasks';
 import type { Category } from '@/types/categories';
 import { formatTaskDate, formatTaskTime } from '@/utils/taskLists';
-import { classifyStartDayPriority, START_DAY_RECOMMENDED_PRIORITIES } from '@/utils/startDayPriorities';
+import {
+  classifyStartDayPriority,
+  filterPriorityTasksByTitleAndCategory,
+  START_DAY_RECOMMENDED_PRIORITIES,
+} from '@/utils/startDayPriorities';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { toast } from '@/lib/toast';
 
 export interface TomorrowPrioritiesPickerProps {
@@ -37,12 +42,28 @@ export function TomorrowPrioritiesPicker({
   subtitle,
 }: TomorrowPrioritiesPickerProps) {
   const [draftTitle, setDraftTitle] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [addingTask, setAddingTask] = useState(false);
+
+  React.useEffect(() => {
+    setSearchQuery('');
+  }, [tomorrowDateId]);
 
   const categoryById = React.useMemo(
     () => new Map((categories ?? []).map((cat) => [cat.id, cat])),
     [categories],
   );
+
+  const filteredTasks = React.useMemo(
+    () =>
+      filterPriorityTasksByTitleAndCategory(
+        tasks,
+        searchQuery,
+        (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
+      ),
+    [tasks, searchQuery, categoryById],
+  );
+  const isFiltered = searchQuery.trim().length > 0;
 
   const limit = Math.max(1, recommendedLimit);
   const validTaskIds = React.useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
@@ -111,13 +132,41 @@ export function TomorrowPrioritiesPicker({
           No pending tasks scheduled for {formattedTomorrow} yet. Add one below to set tomorrow&apos;s priority.
         </div>
       ) : (
-        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-          {tasks.map((task) => {
-            const { isSelected, isOverLimit: rowOverLimit, index } = classifyStartDayPriority(
-              selectedPriorities,
-              task.id,
-              limit,
-            );
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <WorkspaceSearchInput
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              onClear={() => setSearchQuery('')}
+              placeholder="Search title or category…"
+              aria-label="Search tomorrow’s priority tasks"
+              containerClassName="flex-1"
+            />
+            {isFiltered && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                {filteredTasks.length}/{tasks.length}
+              </span>
+            )}
+          </div>
+          {filteredTasks.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/60 bg-muted/15 px-3.5 py-3 text-xs text-muted-foreground">
+              <span>No tasks match “{searchQuery.trim()}”.</span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+              {filteredTasks.map((task) => {
+                const { isSelected, isOverLimit: rowOverLimit, index } = classifyStartDayPriority(
+                  selectedPriorities,
+                  task.id,
+                  limit,
+                );
             const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
             const isCarried = Boolean(carriedTaskIds?.has(task.id));
             return (
@@ -193,7 +242,9 @@ export function TomorrowPrioritiesPicker({
                 </div>
               </button>
             );
-          })}
+              })}
+            </div>
+          )}
         </div>
       )}
 

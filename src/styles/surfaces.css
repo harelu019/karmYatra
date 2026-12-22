@@ -40,8 +40,14 @@
   transition: background-color 160ms ease, color 160ms ease;
 }
 .app-row:last-child { border-bottom-color: transparent; }
-.app-row:hover,
-.app-row:where(:has([data-task-open][data-keyboard-item]:focus-visible)) { background: hsl(var(--foreground) / .025); }
+.app-row:hover { background: hsl(var(--foreground) / .025); }
+.app-row:where(:has([data-task-open][data-keyboard-item]:is(:focus-visible, [data-keyboard-focused="true"]))) {
+  background: hsl(var(--primary) / .085);
+  box-shadow: inset 3px 0 hsl(var(--primary));
+}
+.dark .app-row:where(:has([data-task-open][data-keyboard-item]:is(:focus-visible, [data-keyboard-focused="true"]))) {
+  background: hsl(var(--primary) / .14);
+}
 .task-reorder-list.app-panel { overflow: clip; }
 .task-reorder-list.app-panel:has(> [data-task-reorder-active]) { overflow: visible; }
 .task-reorder-list > [data-task-reorder-row]:not([data-task-reorder-active]),
@@ -270,8 +276,11 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
   border-bottom-color: hsl(var(--foreground) / .1);
 }
 .lumina-app-frame[data-transparent-surfaces="true"] .app-row:last-child { border-bottom-color: transparent; }
-.lumina-app-frame[data-transparent-surfaces="true"] .app-row:hover,
-.lumina-app-frame[data-transparent-surfaces="true"] .app-row:where(:has([data-task-open][data-keyboard-item]:focus-visible)) { background: var(--app-task-hover-fill); }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:hover { background: var(--app-task-hover-fill); }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:where(:has([data-task-open][data-keyboard-item]:is(:focus-visible, [data-keyboard-focused="true"]))) {
+  background: hsl(var(--primary) / .14);
+  box-shadow: inset 3px 0 hsl(var(--primary));
+}
 .lumina-app-frame[data-transparent-surfaces="true"] .app-panel-fill:focus-within {
   outline-color: hsl(var(--ring));
 }

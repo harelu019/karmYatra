@@ -86,3 +86,25 @@ test('isTrappedKeyboardFocus identifies interactive controls and input fields', 
   } as unknown as HTMLElement;
   assert.equal(isTrappedKeyboardFocus(plainDiv, workspaceRoot), false);
 });
+
+test('resolveFocusTasksTarget keeps Today and Tasks views/dates in place and navigates only from other routes', async () => {
+  const {
+    consumePendingFocusTodayTasks,
+    peekPendingFocusTasksScope,
+    requestFocusTodayTasks,
+    resolveFocusTasksTarget,
+  } = await import('../src/utils/workspaceKeyboardFocus');
+
+  assert.deepEqual(resolveFocusTasksTarget('/'), { scope: 'current', navigateTo: null });
+  assert.deepEqual(resolveFocusTasksTarget('/tasks'), { scope: 'current', navigateTo: null });
+  assert.deepEqual(resolveFocusTasksTarget('/tasks?view=day&date=2026-12-25'), { scope: 'current', navigateTo: null });
+  assert.deepEqual(resolveFocusTasksTarget('/tasks?view=upcoming'), { scope: 'current', navigateTo: null });
+  assert.deepEqual(resolveFocusTasksTarget('/schedule'), { scope: 'today-tasks', navigateTo: '/tasks?view=today' });
+  assert.deepEqual(resolveFocusTasksTarget('/focus'), { scope: 'today-tasks', navigateTo: '/tasks?view=today' });
+
+  requestFocusTodayTasks('current');
+  assert.equal(peekPendingFocusTasksScope(), 'current');
+  assert.equal(consumePendingFocusTodayTasks(), true);
+  assert.equal(peekPendingFocusTasksScope(), null);
+  assert.equal(consumePendingFocusTodayTasks(), false);
+});

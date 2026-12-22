@@ -39,7 +39,7 @@ export function DayReviewCommitmentCard({ item, kind, onChange }: {
 
   return <DayReviewItem title={item.title} notes={item.description}
     className={`day-review-commitment day-review-commitment--${health}`}
-    detail={<span role="status">{saving ? 'Saving…' : health === 'at-risk' ? 'At risk' : 'On track'}</span>}
+    detail={saving ? <span role="status">Saving…</span> : undefined}
     actions={<div className="w-full space-y-2">
       <div role="group" aria-label={`Progress status for ${kind}: ${item.title}`} aria-busy={saving} className="flex flex-wrap gap-1.5">
         {(['on-track', 'at-risk'] as const).map(value => {

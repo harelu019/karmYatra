@@ -161,7 +161,7 @@ test('Goal Calendar route keeps the old bookmark path as a redirect alias', () =
   assert.match(workspace, /<Route path="\/kaalchakra"><Redirect to="\/goal-calendar" \/><\/Route>/);
 });
 
-test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on Today and Tasks, ArrowRight inspects, and ArrowLeft reassigns subtasks', () => {
+test('Global W is context-aware across Today, active Tasks views, and other routes; Shift toggles/inverts bulk selection, ArrowRight inspects, and ArrowLeft reassigns subtasks', () => {
   const gs = read('src/components/GlobalShortcuts.tsx');
   const home = read('src/pages/home.tsx');
   const tasks = read('src/pages/tasks.tsx');
@@ -169,8 +169,9 @@ test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on
   const listRows = read('src/components/tasks/TaskListRows.tsx');
   const rowBody = read('src/components/tasks/TaskRowBody.tsx');
 
-  assert.match(gs, /requestFocusTodayTasks\(\)/);
-  assert.match(gs, /navigate\('\/tasks\?view=today'\)/);
+  assert.match(gs, /resolveFocusTasksTarget\(location\)/);
+  assert.match(gs, /requestFocusTodayTasks\(target\.scope\)/);
+  assert.match(gs, /if \(target\.navigateTo\)/);
   assert.match(gs, /karmyatra:toggle-selection/);
   assert.match(gs, /\[data-subtask-open\]/);
 
@@ -188,8 +189,12 @@ test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on
     assert.match(page, /<PowerballActionIsland[\s\S]*open=\{!selecting &&/);
   }
   assert.match(tasks, /FOCUS_TODAY_TASKS_EVENT/);
+  assert.match(tasks, /scope === 'today-tasks' && route\.view !== 'today'/);
+  assert.match(tasks, /scheduleBoundedTaskFocus/);
   assert.match(tasks, /useSubtaskPick/);
   assert.match(tasks, /handleUnnestChildTask/);
+  assert.match(home, /FOCUS_TODAY_TASKS_EVENT/);
+  assert.match(home, /scheduleBoundedTaskFocus/);
   assert.match(home, /useSubtaskPick/);
   assert.match(home, /handleUnnestChildTask/);
   assert.match(todayItem, /onArrowLeftTask/);
@@ -236,4 +241,44 @@ test('Powerball drop line, Action Island layout/Drop/Pause state, keyboard reord
 
   const rowBody = read('src/components/tasks/TaskRowBody.tsx');
   assert.match(rowBody, /\[subtasksOpen,\s*setSubtasksOpen\]\s*=\s*useState\(true\)/);
+});
+
+test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon tone, shared slash search, and visible focus rings stay wired', () => {
+  const journal = read('src/components/today/TodayJournalModal.tsx');
+  assert.match(journal, /today-journal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain/);
+  assert.match(journal, /shrink-0 flex items-start justify-between/);
+  assert.doesNotMatch(journal, /fixed inset-0 z-\[100\] flex items-center justify-center overflow-y-auto/);
+
+  const endDay = read('src/components/day/EndDayModal.tsx');
+  assert.match(endDay, /Keep All on Today/);
+  assert.match(endDay, /Carry All to Tomorrow/);
+  assert.match(endDay, /buildBulkTaskTriage/);
+  assert.doesNotMatch(endDay, /day-review-bento-break/);
+  assert.match(endDay, /<DayReviewGrid>\{pendingTasks\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
+  assert.match(endDay, /<DayReviewGrid>\{completedTasks\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
+
+  const habitIcon = read('src/components/habits/HabitIcon.tsx');
+  assert.match(habitIcon, /const DEFAULT_HABIT_ICON_TONE = 'text-primary'/);
+  assert.doesNotMatch(habitIcon, /dark:text-(violet|purple|fuchsia|pink)/);
+
+  const searchInput = read('src/components/ui/workspace-search-input.tsx');
+  assert.match(searchInput, /outcome === 'escaped'[\s\S]*event\.stopPropagation\(\)/);
+  assert.match(searchInput, /pr-9 sm:pr-14/);
+
+  for (const file of [
+    'src/components/day/TomorrowPrioritiesPicker.tsx',
+    'src/components/day/StartDayCard.tsx',
+    'src/components/day/StartDayModal.tsx',
+    'src/components/today/AssignUntrackedModal.tsx',
+  ]) {
+    assert.match(read(file), /<WorkspaceSearchInput/);
+  }
+
+  const indexCss = read('src/index.css');
+  const taskListsCss = read('src/components/tasks/task-lists.css');
+  const surfacesCss = read('src/styles/surfaces.css');
+  assert.match(indexCss, /\.day-review-bento[\s\S]*columns:\s*1/);
+  assert.match(indexCss, /\[data-keyboard-item\]:is\(\[data-task-open\], \.task-detail-trigger\):is\(:focus-visible, \[data-keyboard-focused="true"\]\)[\s\S]*outline:\s*2px solid hsl\(var\(--ring\)\)/);
+  assert.doesNotMatch(taskListsCss, /button:not\(\[data-task-open\]\)/);
+  assert.match(surfacesCss, /\[data-keyboard-focused="true"\]/);
 });

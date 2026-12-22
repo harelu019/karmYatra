@@ -1664,25 +1664,50 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 .day-review-section-card[data-state="open"] {
   border-color: hsl(var(--primary) / .32);
 }
+.today-journal-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border) / .9) transparent;
+}
+.today-journal-scroll::-webkit-scrollbar { width: 8px; }
+.today-journal-scroll::-webkit-scrollbar-track { background: transparent; }
+.today-journal-scroll::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--border) / .85);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.today-journal-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / .55);
+}
+
 .day-review-bento {
   --day-review-gap: .65rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--day-review-gap);
+  display: block;
+  columns: 1;
+  column-gap: var(--day-review-gap);
   list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .day-review-bento-item {
-  display: flex;
-  flex: 1 1 100%;
+  display: inline-flex;
+  width: 100%;
   flex-direction: column;
+  margin-bottom: var(--day-review-gap);
+  break-inside: avoid;
+  page-break-inside: avoid;
+  vertical-align: top;
   background-color: hsl(var(--muted) / .28);
   background-image: linear-gradient(145deg, hsl(var(--foreground) / .025), transparent 72%);
   transition:
-    background-color 220ms cubic-bezier(.2, .8, .2, 1),
-    border-color 220ms cubic-bezier(.2, .8, .2, 1),
-    box-shadow 220ms cubic-bezier(.2, .8, .2, 1),
-    transform 240ms cubic-bezier(.22, 1, .36, 1),
-    opacity 200ms ease;
+    background-color 200ms cubic-bezier(.22, 1, .36, 1),
+    border-color 200ms cubic-bezier(.22, 1, .36, 1),
+    box-shadow 200ms cubic-bezier(.22, 1, .36, 1),
+    transform 180ms cubic-bezier(.22, 1, .36, 1),
+    opacity 180ms ease;
+}
+.day-review-bento-item:hover {
+  transform: translate3d(0, -1px, 0);
 }
 .day-review-bento-item[data-triage="carry"] {
   background-color: hsl(199 89% 48% / .095);
@@ -1722,7 +1747,7 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 }
 .day-review-bento-item.day-review-result {
   background-image: none;
-  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms cubic-bezier(.22, 1, .36, 1);
 }
 .day-review-result--success { background-color: hsl(152 65% 45% / .12); border-color: hsl(152 60% 40% / .38); }
 .day-review-result--pending { background-color: hsl(350 75% 52% / .09); border-color: hsl(350 75% 48% / .34); }
@@ -1730,32 +1755,40 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 html:is(.reduce-motion, .performance-mode) .day-review-result,
 html:is(.reduce-motion, .performance-mode) .day-review-section-card { transition: none; }
 .day-review-bento-item:focus-within { border-color: hsl(var(--primary) / .6); }
-.day-review-bento-break { flex: 0 0 100%; height: 0; margin-bottom: calc(-1 * var(--day-review-gap)); }
 @container (min-width: 520px) {
-  .day-review-bento-item[data-size="compact"] { flex-basis: calc((100% - var(--day-review-gap)) / 2); }
-  .day-review-bento--stacked:has(> :nth-child(3)) {
-    display: block;
-    columns: 2;
-    column-gap: var(--day-review-gap);
-  }
-  .day-review-bento--stacked:has(> :nth-child(3)) > .day-review-bento-item {
-    display: inline-flex;
-    width: 100%;
-    margin-bottom: var(--day-review-gap);
-    break-inside: avoid;
-    vertical-align: top;
-  }
+  .day-review-bento { columns: 2; }
+  /* Avoid orphan narrow columns when only one card exists. */
+  .day-review-bento:has(> :only-child) { columns: 1; }
 }
 @container (min-width: 790px) {
   .end-day-metrics-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .day-review-bento-item[data-size="compact"] { flex-basis: calc((100% - 2 * var(--day-review-gap)) / 3); }
-  .day-review-bento-item[data-size="medium"] { flex-basis: calc((100% - var(--day-review-gap)) / 2); }
-  .day-review-bento--stacked:has(> :nth-child(4)) { columns: 3; }
+  .day-review-bento { columns: 3; }
+  .day-review-bento:has(> :only-child) { columns: 1; }
+  .day-review-bento:has(> :nth-child(2):last-child) { columns: 2; }
 }
-html:is(.reduce-motion, .performance-mode) .day-review-bento-item { transition: none; transform: none; }
+.day-review-collapse[data-state="open"] > * {
+  animation: day-review-content-in 200ms cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes day-review-content-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+html:is(.reduce-motion, .performance-mode) .day-review-bento-item,
+html:is(.reduce-motion, .performance-mode) .day-review-collapse[data-state="open"] > * {
+  transition: none;
+  transform: none;
+  animation: none;
+}
+html:is(.reduce-motion, .performance-mode) .day-review-bento-item:hover { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .day-review-section-card,
-  .day-review-bento-item { transition: none; transform: none; }
+  .day-review-bento-item,
+  .day-review-collapse[data-state="open"] > * {
+    transition: none;
+    transform: none;
+    animation: none;
+  }
+  .day-review-bento-item:hover { transform: none; }
 }
 
 /* Day closure health is a persistent goal/promise assessment, independent of completion. */
@@ -2068,7 +2101,7 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
   border-color: hsl(var(--primary));
 }
 
-[data-keyboard-item]:not([data-task-open], .task-detail-trigger):focus-visible {
+[data-keyboard-item]:not([data-task-open], .task-detail-trigger):is(:focus-visible, [data-keyboard-focused="true"]) {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
@@ -2076,8 +2109,10 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
   outline: none;
   box-shadow: inset 0 0 0 1px hsl(var(--ring) / .38);
 }
-[data-keyboard-item]:is([data-task-open], .task-detail-trigger):focus-visible {
-  outline: none;
+[data-keyboard-item]:is([data-task-open], .task-detail-trigger):is(:focus-visible, [data-keyboard-focused="true"]) {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 .journal-answer {

@@ -10,6 +10,10 @@ lerna-debug.log*
 # Dependency directories
 node_modules/
 
+# Disallowed competing lockfiles (npm is the sole canonical package manager)
+bun.lock
+bun.lockb
+
 # Build output & generated artifacts
 dist/
 dist-web/

@@ -5,15 +5,27 @@ type Position = { key: string; index: number };
 const positions = new Map<string, Position>();
 
 export const FOCUS_TODAY_TASKS_EVENT = 'karmyatra:focus-tasks-today';
+export type FocusTasksRequestScope = 'current' | 'today-tasks';
 
 let keyboardModalityActive = false;
 let modalityListenersInstalled = false;
-let pendingFocusTodayTasks = false;
+let pendingFocusScope: FocusTasksRequestScope | null = null;
+const KEYBOARD_FOCUSED_ATTR = 'data-keyboard-focused';
+
+function clearKeyboardFocusedMarks() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll<HTMLElement>(`[${KEYBOARD_FOCUSED_ATTR}]`).forEach((el) => {
+    el.removeAttribute(KEYBOARD_FOCUSED_ATTR);
+  });
+}
 
 export function installKeyboardModalityTracker() {
   if (modalityListenersInstalled || typeof window === 'undefined') return;
   modalityListenersInstalled = true;
-  window.addEventListener('pointerdown', () => { keyboardModalityActive = false; }, true);
+  window.addEventListener('pointerdown', () => {
+    keyboardModalityActive = false;
+    clearKeyboardFocusedMarks();
+  }, true);
   window.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Tab' || event.key.startsWith('Arrow') || event.key === 'W' || event.key === 'w') {
@@ -30,17 +42,36 @@ export function isKeyboardNavigation() {
   return keyboardModalityActive;
 }
 
-export function requestFocusTodayTasks() {
-  pendingFocusTodayTasks = true;
+/**
+ * Pure route planner for global W: stay in place on Today or any Tasks view/day,
+ * and navigate to Today's Tasks view only when invoked from another workspace route.
+ */
+export function resolveFocusTasksTarget(currentPath: string): {
+  scope: FocusTasksRequestScope;
+  navigateTo: string | null;
+} {
+  const pathname = currentPath.split('?')[0] || '/';
+  if (pathname === '/' || pathname === '/tasks' || pathname.startsWith('/tasks/')) {
+    return { scope: 'current', navigateTo: null };
+  }
+  return { scope: 'today-tasks', navigateTo: '/tasks?view=today' };
+}
+
+export function requestFocusTodayTasks(scope: FocusTasksRequestScope = 'today-tasks') {
+  pendingFocusScope = scope;
 }
 
 export function hasPendingFocusTodayTasks() {
-  return pendingFocusTodayTasks;
+  return pendingFocusScope !== null;
+}
+
+export function peekPendingFocusTasksScope(): FocusTasksRequestScope | null {
+  return pendingFocusScope;
 }
 
 export function consumePendingFocusTodayTasks() {
-  const active = pendingFocusTodayTasks;
-  pendingFocusTodayTasks = false;
+  const active = pendingFocusScope !== null;
+  pendingFocusScope = null;
   return active;
 }
 
@@ -56,9 +87,93 @@ export function visibleKeyboardElements(root: ParentNode, selector: string): HTM
 export function focusKeyboardElement(element: HTMLElement | undefined | null) {
   if (!element) return false;
   markKeyboardNavigation();
+  clearKeyboardFocusedMarks();
   if (!element.matches('button, a[href], input, select, textarea, [tabindex]')) element.tabIndex = -1;
+  // Transient attribute guarantees the focus ring shows reliably on Chromium and Tauri WebKitGTK after programmatic focus.
+  element.setAttribute(KEYBOARD_FOCUSED_ATTR, 'true');
+  element.addEventListener('blur', () => {
+    element.removeAttribute(KEYBOARD_FOCUSED_ATTR);
+  }, { once: true });
   element.focus();
-  return document.activeElement === element;
+  element.scrollIntoView?.({ block: 'nearest' });
+  const focused = document.activeElement === element;
+  if (!focused) {
+    element.removeAttribute(KEYBOARD_FOCUSED_ATTR);
+  }
+  return focused;
+}
+
+export function focusFirstTaskInContainer(
+  root: ParentNode | null,
+  options?: { preferPriority?: boolean },
+): boolean {
+  if (!root) return false;
+  if (options?.preferPriority) {
+    const priorityList = visibleKeyboardElements(root, '[data-keyboard-priority-list]')[0];
+    const priorityTask = priorityList
+      ? visibleKeyboardElements(priorityList, '[data-keyboard-item][data-task-open]')[0]
+      : undefined;
+    if (priorityTask) return focusKeyboardElement(priorityTask);
+  }
+  const firstTask = visibleKeyboardElements(root, '[data-keyboard-item][data-task-open]')[0];
+  if (firstTask) return focusKeyboardElement(firstTask);
+  return focusTopmostWorkspaceItem(root);
+}
+
+/**
+ * Retry focusing the first visible task across a bounded number of animation frames
+ * so lazy route mounts and exiting `inert` flags settle without hijacking later clicks.
+ */
+export function scheduleBoundedTaskFocus(
+  getRoot: () => HTMLElement | null,
+  options?: { preferPriority?: boolean; maxFrames?: number; shouldStop?: () => boolean },
+): () => void {
+  const maxFrames = options?.maxFrames ?? 14;
+  let cancelled = false;
+  let rafId = 0;
+  let attempts = 0;
+
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    window.removeEventListener('pointerdown', cancel, true);
+  };
+
+  window.addEventListener('pointerdown', cancel, true);
+
+  const tick = () => {
+    if (cancelled || options?.shouldStop?.()) {
+      cancel();
+      return;
+    }
+    const root = getRoot();
+    if (root && !root.closest('[inert], [data-route-inactive]')) {
+      const taskItem = options?.preferPriority
+        ? (visibleKeyboardElements(root, '[data-keyboard-priority-list] [data-keyboard-item][data-task-open]')[0]
+            ?? visibleKeyboardElements(root, '[data-keyboard-item][data-task-open]')[0])
+        : visibleKeyboardElements(root, '[data-keyboard-item][data-task-open]')[0];
+      if (taskItem) {
+        focusKeyboardElement(taskItem);
+        cancel();
+        return;
+      }
+      if (attempts >= maxFrames) {
+        focusTopmostWorkspaceItem(root);
+        cancel();
+        return;
+      }
+    }
+    attempts += 1;
+    if (attempts <= maxFrames) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      cancel();
+    }
+  };
+
+  rafId = requestAnimationFrame(tick);
+  return cancel;
 }
 
 export function focusTopmostWorkspaceItem(root: ParentNode | null): boolean {

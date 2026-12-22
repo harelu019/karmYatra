@@ -45,3 +45,23 @@ export function toggleStartDayPriority(
     };
   }
 }
+
+/**
+ * Simple case-insensitive multi-word filter matching only task title and category name.
+ * Shared across Day Closure, Closed Day Summary, Start Day card, and Start Day modal pickers.
+ */
+export function filterPriorityTasksByTitleAndCategory<
+  T extends { title: string; categoryId?: string | null },
+>(
+  tasks: readonly T[],
+  query: string,
+  getCategoryName?: (categoryId?: string) => string | undefined,
+): T[] {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [...tasks];
+  return tasks.filter((task) => {
+    const categoryName = task.categoryId ? getCategoryName?.(task.categoryId) : undefined;
+    const haystack = [task.title, categoryName].filter(Boolean).join(' ').toLocaleLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}

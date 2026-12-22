@@ -59,26 +59,26 @@ export function DayReviewItem({
         className,
       )}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {marker}
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-2.5 gap-y-1">
+        <div className="flex min-w-0 flex-[1_1_11rem] items-start gap-2">
+          {marker && <span className="mt-0.5 flex shrink-0 items-center gap-1.5">{marker}</span>}
           <span
             className={cn(
-              'completion-title min-w-0 break-words text-sm font-semibold text-foreground',
+              'completion-title min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground',
               completed && 'line-through opacity-75',
             )}
           >
             {title}
           </span>
         </div>
-        {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
+        {detail && <span className="ml-auto shrink-0 text-xs leading-snug text-muted-foreground">{detail}</span>}
       </div>
       {noteText && (
         <p className="mt-1.5 select-text whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
           {notes}
         </p>
       )}
-      {actions && <div className="mt-auto flex min-w-0 flex-wrap gap-1.5 pt-3">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap gap-1.5 pt-3">{actions}</div>}
     </li>
   );
 }

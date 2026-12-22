@@ -180,7 +180,7 @@ export function useSearchSlashHandler(
   }, []);
 
   const handleKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    controllerRef.current?.handleKeyDown({
+    const outcome = controllerRef.current?.handleKeyDown({
       key: event.key,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
@@ -189,6 +189,12 @@ export function useSearchSlashHandler(
       isComposing: event.nativeEvent.isComposing,
       preventDefault: () => event.preventDefault(),
     });
+    // Exiting search via Escape must never accidentally dismiss an enclosing modal dialog.
+    if (outcome === 'escaped') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+    }
   }, []);
 
   const clearBlurTimer = React.useCallback(() => {
@@ -301,7 +307,7 @@ export const WorkspaceSearchInput = React.forwardRef<HTMLInputElement, Workspace
           onChange={handleChange}
           onKeyDown={combinedKeyDown}
           maxLength={200}
-          className={`w-full border border-border/70 bg-background/80 pl-9 pr-14 text-foreground placeholder:text-muted-foreground/60 transition-[border-color,box-shadow,background-color] duration-150 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50 ${heightClass} ${roundedClass} ${className}`}
+          className={`w-full border border-border/70 bg-background/80 pl-9 ${showSlashHint ? 'pr-9 sm:pr-14' : 'pr-9'} text-foreground placeholder:text-muted-foreground/60 transition-[border-color,box-shadow,background-color] duration-150 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50 ${heightClass} ${roundedClass} ${className}`}
           {...rest}
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">

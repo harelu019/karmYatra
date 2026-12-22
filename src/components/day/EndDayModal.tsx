@@ -79,7 +79,7 @@ import { useAuth } from "../../context/AuthContext";
 import { localCache } from "../../lib/localCache";
 import { fireDayCelebration } from "../../lib/confetti";
 import { isDaySaving } from "../../lib/dayClosure";
-import { carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from "@/lib/dayClosureIntent";
+import { buildBulkTaskTriage, carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from "@/lib/dayClosureIntent";
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
 import { computeTodayWakingTimelineSummary } from "@/utils/todayDurationTotals";
 import { remainingWakingMinutesUntilDayEnd } from "@/utils/dayWindow";
@@ -124,7 +124,7 @@ function TriageButton({
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        "neu-control inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-8 sm:px-2 sm:py-1",
+        "neu-control inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-8 sm:px-2 sm:py-1",
         selected
           ? TRIAGE_BUTTON_SELECTED[tone]
           : "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground",
@@ -183,12 +183,7 @@ function DayReviewMetric({
   );
 }
 
-const TASK_STATE_BADGE_CLASSES: Record<TaskTriageVisualTone | "done", string> = {
-  done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-  carry: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
-  keep: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30",
-  drop: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
-};
+const DONE_BADGE_CLASS = "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
 
 export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const { user } = useAuth();
@@ -380,7 +375,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     () => orderedDayTasks.map((task) => `${task.id}:${task.status}`).join("|"),
     [orderedDayTasks],
   );
-  const tasksFlip = useFlipList<HTMLUListElement>(taskFlipKey);
+  const tasksFlip = useFlipList<HTMLDivElement>(taskFlipKey);
 
   const [triageActions, setTriageActions] = useState<Record<string, TaskTriageAction>>({});
   const savedKeptTaskIds = useMemo(() => new Set(targetDayRecord?.keptTaskIds ?? []), [targetDayRecord?.keptTaskIds]);
@@ -589,12 +584,20 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }
   }
 
+  const allPendingKept =
+    pendingTasks.length > 0 && pendingTasks.every((task) => (effectiveTriage[task.id] ?? "carry") === "keep");
+  const allPendingCarried =
+    pendingTasks.length > 0 && pendingTasks.every((task) => carriesTask(effectiveTriage[task.id] ?? "carry"));
+
+  const handleKeepAll = () => {
+    tomorrowFlip.captureSnapshot();
+    updateTriage(buildBulkTaskTriage(pendingTasks, "keep"));
+    toast.success("All unfinished tasks set to keep on today");
+  };
+
   const handleCarryAll = () => {
-    updateTriage(
-      Object.fromEntries(
-        pendingTasks.map((task) => [task.id, seriesKeepingBoth.has(getTaskSeriesId(task)) ? "carry-both" : "carry"]),
-      ),
-    );
+    tomorrowFlip.captureSnapshot();
+    updateTriage(buildBulkTaskTriage(pendingTasks, "carry", seriesKeepingBoth));
     toast.success("All unfinished tasks set to carry forward to tomorrow");
   };
 
@@ -957,14 +960,36 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             {pendingTasks.length} unfinished · {completedTasks.length} completed
           </span>
           {pendingTasks.length > 0 && (
-            <button
-              type="button"
-              onClick={handleCarryAll}
-              className="neu-control flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/12 px-2.5 py-1.5 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-300"
-            >
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Carry All to Tomorrow</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={allPendingKept}
+                onClick={handleKeepAll}
+                className={cn(
+                  "neu-control flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9",
+                  allPendingKept
+                    ? "border-amber-500/60 bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                    : "border-amber-500/35 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300",
+                )}
+              >
+                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Keep All on Today</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={allPendingCarried}
+                onClick={handleCarryAll}
+                className={cn(
+                  "neu-control flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9",
+                  allPendingCarried
+                    ? "border-sky-500/60 bg-sky-500/20 text-sky-800 dark:text-sky-200"
+                    : "border-sky-500/35 bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300",
+                )}
+              >
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Carry All to Tomorrow</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -995,163 +1020,176 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           </p>
         )}
 
-        {orderedDayTasks.length > 0 && (
-          <DayReviewGrid ref={tasksFlip.containerRef}>
-            {orderedDayTasks.map((task, index) => {
-              const completed = task.status === "finished";
-              const isCompleting = completion.isCompleting(task.id);
-              const isReopening = completion.isReopening(task.id);
-              const visualCompleted = (completed && !isReopening) || isCompleting;
-              const currentAction = effectiveTriage[task.id] ?? "carry";
-              const triageTone = resolveTaskTriageVisualTone(currentAction);
-              const category = allCategories.find((c) => c.id === task.categoryId);
-              const seriesId = getTaskSeriesId(task);
-              const collision =
-                collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
-              const keepBoth = seriesKeepingBoth.has(seriesId);
+        {orderedDayTasks.length > 0 && (() => {
+          const renderReviewTaskCard = (task: (typeof orderedDayTasks)[number]) => {
+            const completed = task.status === "finished";
+            const isCompleting = completion.isCompleting(task.id);
+            const isReopening = completion.isReopening(task.id);
+            const visualCompleted = (completed && !isReopening) || isCompleting;
+            const currentAction = effectiveTriage[task.id] ?? "carry";
+            const triageTone = resolveTaskTriageVisualTone(currentAction);
+            const category = allCategories.find((c) => c.id === task.categoryId);
+            const seriesId = getTaskSeriesId(task);
+            const collision =
+              collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
+            const keepBoth = seriesKeepingBoth.has(seriesId);
 
-              const badgeTone = visualCompleted ? "done" : triageTone;
-              const badgeLabel = visualCompleted
-                ? "Done"
-                : triageTone === "carry"
-                  ? "Tomorrow"
-                  : triageTone === "keep"
-                    ? "Today"
-                    : "Drop";
+            // Pending cards rely on their semantic wash + active triage button; only completed cards keep a Done badge.
+            const hasDetail = Boolean(task.estimatedMinutes || visualCompleted);
 
-              return (
-                <React.Fragment key={task.id}>
-                  {completed && index === pendingTasks.length && index > 0 && (
-                    <li aria-hidden="true" className="day-review-bento-break" />
-                  )}
-                  <DayReviewItem
-                    title={task.title}
-                    notes={task.notes}
-                    completed={visualCompleted}
-                    completing={isCompleting}
-                    reopening={isReopening}
-                    triage={triageTone}
-                    flipId={task.id}
-                    flipGroup={completed ? "done" : "pending"}
-                    detail={
-                      <span className="inline-flex items-center gap-1.5">
-                        {task.estimatedMinutes ? (
-                          <span className="font-mono tabular-nums">~{task.estimatedMinutes}m</span>
-                        ) : null}
+            return (
+              <DayReviewItem
+                key={task.id}
+                title={task.title}
+                notes={task.notes}
+                completed={visualCompleted}
+                completing={isCompleting}
+                reopening={isReopening}
+                triage={triageTone}
+                flipId={task.id}
+                flipGroup={completed ? "done" : "pending"}
+                detail={
+                  hasDetail ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      {task.estimatedMinutes ? (
+                        <span className="font-mono tabular-nums">~{task.estimatedMinutes}m</span>
+                      ) : null}
+                      {visualCompleted && (
                         <span
                           className={cn(
                             "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold",
-                            TASK_STATE_BADGE_CLASSES[badgeTone],
+                            DONE_BADGE_CLASS,
                           )}
                         >
-                          {badgeLabel}
+                          Done
                         </span>
-                      </span>
-                    }
-                    marker={
-                      <>
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={visualCompleted}
-                          aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
-                          aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
-                          className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
-                          onClick={(event) => {
-                            if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
-                            const nextStatus = completed ? "pending" : "finished";
-                            completion.toggleCompletion(task.id, completed, event.currentTarget, async () => {
-                              tasksFlip.captureSnapshot();
-                              tomorrowFlip.captureSnapshot();
-                              await setTaskStatus(task.id, nextStatus);
-                            });
-                          }}
+                      )}
+                    </span>
+                  ) : undefined
+                }
+                marker={
+                  <>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={visualCompleted}
+                      aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                      aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
+                      className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
+                      onClick={(event) => {
+                        if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
+                        const nextStatus = completed ? "pending" : "finished";
+                        completion.toggleCompletion(task.id, completed, event.currentTarget, async () => {
+                          tasksFlip.captureSnapshot();
+                          tomorrowFlip.captureSnapshot();
+                          await setTaskStatus(task.id, nextStatus);
+                        });
+                      }}
+                    >
+                      <Check aria-hidden="true" />
+                    </button>
+                    {category && (
+                      <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 self-center rounded-full"
+                        style={{ backgroundColor: category.color }}
+                      />
+                    )}
+                  </>
+                }
+                actions={
+                  !visualCompleted && (
+                    <div className="min-w-0 space-y-2.5">
+                      <div
+                        role="group"
+                        aria-label={`Unfinished task decision for ${task.title}`}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        <TriageButton
+                          tone="keep"
+                          selected={currentAction === "keep"}
+                          onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "keep" }))}
                         >
-                          <Check aria-hidden="true" />
-                        </button>
-                        {category && (
-                          <span
-                            aria-hidden="true"
-                            className="size-2 shrink-0 self-center rounded-full"
-                            style={{ backgroundColor: category.color }}
-                          />
-                        )}
-                      </>
-                    }
-                    actions={
-                      !visualCompleted && (
-                        <div className="min-w-0 space-y-2.5">
-                          <div
-                            role="group"
-                            aria-label={`Unfinished task decision for ${task.title}`}
-                            className="flex flex-wrap gap-1.5"
-                          >
-                            <TriageButton
-                              tone="keep"
-                              selected={currentAction === "keep"}
-                              onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "keep" }))}
-                            >
-                              <Calendar aria-hidden="true" className="size-3.5" />
-                              Keep on this date
-                            </TriageButton>
+                          <Calendar aria-hidden="true" className="size-3.5" />
+                          Keep on this date
+                        </TriageButton>
+                        <TriageButton
+                          tone="carry"
+                          selected={carriesTask(currentAction)}
+                          onClick={() =>
+                            updateTriage((previous) => ({
+                              ...previous,
+                              [task.id]: keepBoth ? "carry-both" : "carry",
+                            }))
+                          }
+                        >
+                          <Sun aria-hidden="true" className="size-3.5" />
+                          Tomorrow
+                        </TriageButton>
+                        <TriageButton
+                          tone="drop"
+                          selected={currentAction === "drop"}
+                          onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "drop" }))}
+                        >
+                          <XCircle aria-hidden="true" className="size-3.5" />
+                          Drop
+                        </TriageButton>
+                      </div>
+                      {collision && (
+                        <div
+                          role="group"
+                          aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`}
+                          className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5"
+                        >
+                          <p className="break-words text-xs text-muted-foreground">
+                            “{collision.title}” already repeats tomorrow.
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
                             <TriageButton
                               tone="carry"
-                              selected={carriesTask(currentAction)}
-                              onClick={() =>
-                                updateTriage((previous) => ({
-                                  ...previous,
-                                  [task.id]: keepBoth ? "carry-both" : "carry",
-                                }))
-                              }
+                              selected={!keepBoth}
+                              onClick={() => resolveCarryCollision(seriesId, "carry")}
                             >
-                              <Sun aria-hidden="true" className="size-3.5" />
-                              Tomorrow
+                              Use carried task
                             </TriageButton>
                             <TriageButton
-                              tone="drop"
-                              selected={currentAction === "drop"}
-                              onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "drop" }))}
+                              tone="keep"
+                              selected={keepBoth}
+                              onClick={() => resolveCarryCollision(seriesId, "carry-both")}
                             >
-                              <XCircle aria-hidden="true" className="size-3.5" />
-                              Drop
+                              Keep both
                             </TriageButton>
                           </div>
-                          {collision && (
-                            <div
-                              role="group"
-                              aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`}
-                              className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5"
-                            >
-                              <p className="break-words text-xs text-muted-foreground">
-                                “{collision.title}” already repeats tomorrow.
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                <TriageButton
-                                  tone="carry"
-                                  selected={!keepBoth}
-                                  onClick={() => resolveCarryCollision(seriesId, "carry")}
-                                >
-                                  Use carried task
-                                </TriageButton>
-                                <TriageButton
-                                  tone="keep"
-                                  selected={keepBoth}
-                                  onClick={() => resolveCarryCollision(seriesId, "carry-both")}
-                                >
-                                  Keep both
-                                </TriageButton>
-                              </div>
-                            </div>
-                          )}
                         </div>
-                      )
-                    }
-                  />
-                </React.Fragment>
-              );
-            })}
-          </DayReviewGrid>
-        )}
+                      )}
+                    </div>
+                  )
+                }
+              />
+            );
+          };
+
+          // Two sibling masonry grids share one FLIP container so CSS columns pack tightly while pending↔completed moves stay animated.
+          return (
+            <div ref={tasksFlip.containerRef} className="space-y-3">
+              {pendingTasks.length > 0 && (
+                <DayReviewGrid>{pendingTasks.map(renderReviewTaskCard)}</DayReviewGrid>
+              )}
+              {pendingTasks.length > 0 && completedTasks.length > 0 && (
+                <div className="flex items-center gap-2.5 pt-1" role="separator" aria-label="Completed tasks">
+                  <span className="h-px flex-1 bg-border/60" />
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground tabular-nums">
+                    Completed · {completedTasks.length}
+                  </span>
+                  <span className="h-px flex-1 bg-border/60" />
+                </div>
+              )}
+              {completedTasks.length > 0 && (
+                <DayReviewGrid>{completedTasks.map(renderReviewTaskCard)}</DayReviewGrid>
+              )}
+            </div>
+          );
+        })()}
       </DayReviewSection>
     ),
 

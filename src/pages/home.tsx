@@ -24,7 +24,14 @@ import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
 import { useSubtaskPick } from '@/hooks/useSubtaskPick';
 import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
-import { focusKeyboardElement, markKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
+import {
+  FOCUS_TODAY_TASKS_EVENT,
+  consumePendingFocusTodayTasks,
+  focusKeyboardElement,
+  markKeyboardNavigation,
+  peekPendingFocusTasksScope,
+  scheduleBoundedTaskFocus,
+} from '@/utils/workspaceKeyboardFocus';
 import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { mergeUnnestedOrder } from '@/utils/taskPowerballDrag';
@@ -490,6 +497,26 @@ export default function HomePage() {
       homeRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]')?.focus({ preventScroll: true });
     }
   }, []);
+
+  // Context-aware W on Today focuses the first visible task in place (current block priority first) without redirecting to /tasks.
+  useEffect(() => {
+    let cancelRetry: (() => void) | null = null;
+    const handleFocusToday = () => {
+      if (!onTodayTab || homeRef.current?.closest('[inert], [data-route-inactive]')) return;
+      if (peekPendingFocusTasksScope() !== 'current') return;
+      if (!consumePendingFocusTodayTasks()) return;
+      cancelRetry?.();
+      cancelRetry = scheduleBoundedTaskFocus(() => homeRef.current, {
+        preferPriority: true,
+        maxFrames: 14,
+      });
+    };
+    window.addEventListener(FOCUS_TODAY_TASKS_EVENT, handleFocusToday);
+    return () => {
+      window.removeEventListener(FOCUS_TODAY_TASKS_EVENT, handleFocusToday);
+      cancelRetry?.();
+    };
+  }, [onTodayTab]);
 
   useEffect(() => {
     const node = homeRef.current;

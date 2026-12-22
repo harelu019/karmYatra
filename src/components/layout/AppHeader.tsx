@@ -254,7 +254,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
                   const isEditingThis = habitEditor?.id === habit.id;
 
-                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary-foreground/90'}`;
+                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
 
                   if (numeric) {
                     return (

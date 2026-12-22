@@ -30,9 +30,11 @@ import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
 import { dayRatingLabel } from '@/utils/dayRating';
 import {
   classifyStartDayPriority,
+  filterPriorityTasksByTitleAndCategory,
   START_DAY_RECOMMENDED_PRIORITIES,
   toggleStartDayPriority,
 } from '@/utils/startDayPriorities';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -76,6 +78,7 @@ export function StartDayCard({
   );
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+  const [prioritySearchQuery, setPrioritySearchQuery] = useState('');
   const [prefilledFromNightBefore, setPrefilledFromNightBefore] = useState(false);
   const userTouchedRef = useRef(false);
   const lastSeededDateRef = useRef<string | null>(null);
@@ -100,6 +103,7 @@ export function StartDayCard({
       userTouchedRef.current = false;
       lastSeededDateRef.current = todayId;
       setSelectedPriorities([]);
+      setPrioritySearchQuery('');
       setPrefilledFromNightBefore(false);
     }
   }, [todayId]);
@@ -135,6 +139,17 @@ export function StartDayCard({
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   );
+
+  const filteredPendingTodayTasks = useMemo(
+    () =>
+      filterPriorityTasksByTitleAndCategory(
+        pendingTodayTasks,
+        prioritySearchQuery,
+        (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
+      ),
+    [pendingTodayTasks, prioritySearchQuery, categoryById],
+  );
+  const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 
   const yesterdayDateId = useMemo(() => {
     try {
@@ -400,74 +415,104 @@ export function StartDayCard({
                 No tasks scheduled for today yet. Start Today whenever you’re ready and add tasks anytime.
               </p>
             ) : (
-              <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                {pendingTodayTasks.map((task) => {
-                  const { isSelected, isOverLimit } = classifyStartDayPriority(
-                    selectedPriorities,
-                    task.id,
-                    recommendedLimit,
-                  );
-                  const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
-                  const priorityRank = isSelected ? selectedPriorities.indexOf(task.id) + 1 : null;
-
-                  return (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <WorkspaceSearchInput
+                    value={prioritySearchQuery}
+                    onValueChange={setPrioritySearchQuery}
+                    onClear={() => setPrioritySearchQuery('')}
+                    placeholder="Search title or category…"
+                    aria-label="Search today’s priority tasks"
+                    containerClassName="flex-1"
+                  />
+                  {isPrioritySearchActive && (
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {filteredPendingTodayTasks.length}/{pendingTodayTasks.length}
+                    </span>
+                  )}
+                </div>
+                {filteredPendingTodayTasks.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-border/60 px-4 py-4 text-xs text-muted-foreground">
+                    <span>No tasks match “{prioritySearchQuery.trim()}”.</span>
                     <button
-                      key={task.id}
                       type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => togglePriority(task.id)}
-                      className={cn(
-                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        isOverLimit
-                          ? 'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
-                          : isSelected
-                            ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
-                            : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
-                      )}
+                      onClick={() => setPrioritySearchQuery('')}
+                      className="rounded font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px]">{task.title}</p>
-                        {(category || task.priority) && (
-                          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                            {category && <span>{category.name}</span>}
-                            {category && task.priority && <span aria-hidden="true">·</span>}
-                            {task.priority && <span>P{task.priority}</span>}
-                          </p>
-                        )}
-                      </div>
+                      Clear search
+                    </button>
+                  </div>
+                ) : (
+                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    {filteredPendingTodayTasks.map((task) => {
+                      const { isSelected, isOverLimit } = classifyStartDayPriority(
+                        selectedPriorities,
+                        task.id,
+                        recommendedLimit,
+                      );
+                      const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                      const priorityRank = isSelected ? selectedPriorities.indexOf(task.id) + 1 : null;
 
-                      <div className="flex shrink-0 items-center gap-2.5">
-                        {priorityRank !== null && (
-                          <span
-                            className={cn(
-                              'font-mono text-[11px] font-semibold tabular-nums',
-                              isOverLimit ? 'text-rose-600 dark:text-rose-300' : 'text-primary',
-                            )}
-                          >
-                            #{priorityRank}
-                          </span>
-                        )}
-                        {task.estimatedMinutes ? (
-                          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                            ~{task.estimatedMinutes}m
-                          </span>
-                        ) : null}
-                        <span
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => togglePriority(task.id)}
                           className={cn(
-                            'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                            'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             isOverLimit
-                              ? 'border-rose-500 bg-rose-500 text-white'
+                              ? 'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
                               : isSelected
-                                ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-border bg-background/60',
+                                ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
+                                : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
                           )}
                         >
-                          {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px]">{task.title}</p>
+                            {(category || task.priority) && (
+                              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                                {category && <span>{category.name}</span>}
+                                {category && task.priority && <span aria-hidden="true">·</span>}
+                                {task.priority && <span>P{task.priority}</span>}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            {priorityRank !== null && (
+                              <span
+                                className={cn(
+                                  'font-mono text-[11px] font-semibold tabular-nums',
+                                  isOverLimit ? 'text-rose-600 dark:text-rose-300' : 'text-primary',
+                                )}
+                              >
+                                #{priorityRank}
+                              </span>
+                            )}
+                            {task.estimatedMinutes ? (
+                              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                ~{task.estimatedMinutes}m
+                              </span>
+                            ) : null}
+                            <span
+                              className={cn(
+                                'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                                isOverLimit
+                                  ? 'border-rose-500 bg-rose-500 text-white'
+                                  : isSelected
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border bg-background/60',
+                              )}
+                            >
+                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

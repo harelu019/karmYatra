@@ -83,6 +83,26 @@ export function planTaskTriage(today: SegmentTask[], tomorrow: SegmentTask[], ac
   return { planned, carried };
 }
 
+/**
+ * Build a triage update map for every pending task in Day Closure.
+ * Preserves existing 'carry-both' recurring conflict resolutions on bulk carry.
+ */
+export function buildBulkTaskTriage(
+  pendingTasks: readonly SegmentTask[],
+  mode: 'keep' | 'carry',
+  seriesKeepingBoth: ReadonlySet<string> = new Set(),
+): Record<string, TaskTriageAction> {
+  if (mode === 'keep') {
+    return Object.fromEntries(pendingTasks.map(task => [task.id, 'keep' as const]));
+  }
+  return Object.fromEntries(
+    pendingTasks.map(task => [
+      task.id,
+      seriesKeepingBoth.has(getTaskSeriesId(task)) ? ('carry-both' as const) : ('carry' as const),
+    ]),
+  );
+}
+
 export function restoreTaskTriage(intent?: PendingDayClosure): Record<string, TaskTriageAction> {
   if (intent?.triage) return intent.triage;
   // Older durable reviews recorded the move or drop in their task patch.

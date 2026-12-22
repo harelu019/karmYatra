@@ -1,6 +1,6 @@
 # Maintainer: harelu019 <https://github.com/harelu019/karmYatra>
 pkgname=karmyatra-bin
-pkgver=1.19.21
+pkgver=1.19.31
 pkgrel=1
 pkgdesc="Offline-first personal workspace for planning, focus, habits, goals, and reflection."
 arch=('x86_64')

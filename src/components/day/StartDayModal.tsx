@@ -1,5 +1,5 @@
 import { EveningReviewShell } from './EveningReviewShell';
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   SunMedium,
   CheckCircle2,
@@ -13,12 +13,19 @@ import {
 import { useDayCycle } from "../../hooks/useDayCycle";
 import { useDayChallenges } from "../../hooks/useDayChallenges";
 import { useTasks } from "../../hooks/useTasks";
+import { useCategories } from "../../hooks/useCategories";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/dayScheduleTiming";
 import { formatDurationSeconds } from "../../utils/focusTime";
 import { dayRatingLabel } from "../../utils/dayRating";
-import { classifyStartDayPriority, START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "../../utils/startDayPriorities";
+import {
+  classifyStartDayPriority,
+  filterPriorityTasksByTitleAndCategory,
+  START_DAY_RECOMMENDED_PRIORITIES,
+  toggleStartDayPriority,
+} from "../../utils/startDayPriorities";
+import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
@@ -30,15 +37,37 @@ interface StartDayModalProps {
 export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
   const { todayTasks, overdueTasks } = useTasks();
+  const { categories } = useCategories();
   const { challenges: todayChallenges } = useDayChallenges(todayId, undefined, isOpen);
   const { reflections } = useReflections();
   const { settings } = useSettings();
   const recommendedLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+  const [prioritySearchQuery, setPrioritySearchQuery] = useState('');
   const [prefilledFromNightBefore, setPrefilledFromNightBefore] = useState(false);
   const seededForOpenRef = useRef(false);
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
+
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  );
+  // Match StartDayCard by excluding finished and soft-deleted tasks from priority selection.
+  const pendingTodayTasks = useMemo(
+    () => todayTasks.filter((task) => task.status === 'pending' && !task.deletedAt),
+    [todayTasks],
+  );
+  const filteredPendingTodayTasks = useMemo(
+    () =>
+      filterPriorityTasksByTitleAndCategory(
+        pendingTodayTasks,
+        prioritySearchQuery,
+        (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
+      ),
+    [pendingTodayTasks, prioritySearchQuery, categoryById],
+  );
+  const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,20 +81,21 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
       seededForOpenRef.current = false;
       setPrefilledFromNightBefore(false);
       setSelectedPriorities([]);
+      setPrioritySearchQuery('');
       return;
     }
     if (seededForOpenRef.current) return;
     const preset = todayRecord?.topPriorities ?? [];
     if (!preset.length) return;
-    if (!todayTasks.length) return;
-    const validIds = new Set(todayTasks.filter((task) => task.status === 'pending').map((task) => task.id));
+    if (!pendingTodayTasks.length) return;
+    const validIds = new Set(pendingTodayTasks.map((task) => task.id));
     const validPreset = preset.filter((id) => validIds.has(id));
     if (validPreset.length > 0) {
       seededForOpenRef.current = true;
       setSelectedPriorities(validPreset);
       setPrefilledFromNightBefore(true);
     }
-  }, [isOpen, todayRecord?.topPriorities, todayTasks]);
+  }, [isOpen, todayRecord?.topPriorities, pendingTodayTasks]);
 
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
@@ -124,7 +154,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   return (
     <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} dismissible={false} title="Start your day">
-      <div className="app-popup-surface relative my-auto w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
+      <div className="app-popup-surface relative my-auto w-full max-w-xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card p-5 shadow-2xl space-y-5 sm:p-6">
         {/* Header */}
         <div className="space-y-2 pb-3 border-b border-border/50">
           <div className="flex items-center justify-between">
@@ -288,50 +318,90 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
             </div>
           )}
 
-          {todayTasks.length === 0 ? (
+          {pendingTodayTasks.length === 0 ? (
             <p className="text-xs text-muted-foreground italic py-2">
-              No tasks scheduled for today yet. You can add them anytime.
+              No pending tasks scheduled for today yet. You can add them anytime.
             </p>
           ) : (
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-              {todayTasks.map((task) => {
-                const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id, recommendedLimit);
-                return (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <WorkspaceSearchInput
+                  value={prioritySearchQuery}
+                  onValueChange={setPrioritySearchQuery}
+                  onClear={() => setPrioritySearchQuery('')}
+                  placeholder="Search title or category…"
+                  aria-label="Search today’s priority tasks"
+                  containerClassName="flex-1"
+                />
+                {isPrioritySearchActive && (
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {filteredPendingTodayTasks.length}/{pendingTodayTasks.length}
+                  </span>
+                )}
+              </div>
+              {filteredPendingTodayTasks.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/60 px-3.5 py-3 text-xs text-muted-foreground">
+                  <span>No tasks match “{prioritySearchQuery.trim()}”.</span>
                   <button
-                    key={task.id}
                     type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => togglePriority(task.id)}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left text-xs transition ${
-                      isOverLimit
-                        ? "border-rose-500/60 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-medium"
-                        : isSelected
-                          ? "border-primary bg-primary/10 text-primary font-medium"
-                          : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
-                    }`}
+                    onClick={() => setPrioritySearchQuery('')}
+                    className="rounded font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="truncate pr-2">{task.title}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {task.estimatedMinutes && (
-                        <span className={`text-[10px] font-mono ${isOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'}`}>
-                          ~{task.estimatedMinutes}m
-                        </span>
-                      )}
-                      <div
-                        className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
+                    Clear search
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {filteredPendingTodayTasks.map((task) => {
+                    const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id, recommendedLimit);
+                    const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => togglePriority(task.id)}
+                        className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition ${
                           isOverLimit
-                            ? "bg-rose-500 border-rose-500 text-white"
+                            ? "border-rose-500/60 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-medium"
                             : isSelected
-                              ? "bg-primary border-primary text-primary-foreground"
-                              : "border-border"
+                              ? "border-primary bg-primary/10 text-primary font-medium"
+                              : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
                         }`}
                       >
-                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                        <span className="flex min-w-0 items-center gap-2">
+                          {category && (
+                            <span
+                              aria-hidden="true"
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: category.color }}
+                            />
+                          )}
+                          <span className="truncate">{task.title}</span>
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {task.estimatedMinutes && (
+                            <span className={`text-[10px] font-mono ${isOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'}`}>
+                              ~{task.estimatedMinutes}m
+                            </span>
+                          )}
+                          <div
+                            className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
+                              isOverLimit
+                                ? "bg-rose-500 border-rose-500 text-white"
+                                : isSelected
+                                  ? "bg-primary border-primary text-primary-foreground"
+                                  : "border-border"
+                            }`}
+                          >
+                            {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

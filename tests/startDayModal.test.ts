@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
   classifyStartDayPriority,
+  filterPriorityTasksByTitleAndCategory,
   START_DAY_RECOMMENDED_PRIORITIES,
   toggleStartDayPriority,
 } from '../src/utils/startDayPriorities';
@@ -59,4 +60,25 @@ test('StartDayModal is non-dismissible except via Start Today or Skip Priorities
   assert.match(modalSource, /role="alert"/);
   assert.match(shellSource, /if \(dismissible && !next && !busy && !closing\) onClose\(\)/);
   assert.match(shellSource, /if \(!dismissible \|\| busy \|\| closing\) event\.preventDefault\(\)/);
+  assert.match(modalSource, /task\.status === 'pending' && !task\.deletedAt/);
+  assert.match(modalSource, /max-h-\[90dvh\]/);
+});
+
+test('filterPriorityTasksByTitleAndCategory performs case-insensitive multi-word matching on title and category only', () => {
+  const categories = new Map([
+    ['math', 'Mathematics'],
+    ['work', 'Deep Work'],
+  ]);
+  const tasks = [
+    { id: '1', title: 'Finish algebra sheet', categoryId: 'math', notes: 'secret-note' },
+    { id: '2', title: 'Review architecture doc', categoryId: 'work' },
+    { id: '3', title: 'Buy groceries', categoryId: null },
+  ];
+  const getCat = (id?: string) => (id ? categories.get(id) : undefined);
+
+  assert.equal(filterPriorityTasksByTitleAndCategory(tasks, '', getCat).length, 3);
+  assert.deepEqual(filterPriorityTasksByTitleAndCategory(tasks, 'math algebra', getCat).map((t) => t.id), ['1']);
+  assert.deepEqual(filterPriorityTasksByTitleAndCategory(tasks, 'DEEP doc', getCat).map((t) => t.id), ['2']);
+  assert.deepEqual(filterPriorityTasksByTitleAndCategory(tasks, 'groceries', getCat).map((t) => t.id), ['3']);
+  assert.deepEqual(filterPriorityTasksByTitleAndCategory(tasks, 'secret-note', getCat), []);
 });

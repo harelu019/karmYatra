@@ -43,9 +43,10 @@ import {
   FOCUS_TODAY_TASKS_EVENT,
   consumePendingFocusTodayTasks,
   focusKeyboardElement,
-  focusTopmostWorkspaceItem,
   hasPendingFocusTodayTasks,
   markKeyboardNavigation,
+  peekPendingFocusTasksScope,
+  scheduleBoundedTaskFocus,
 } from '@/utils/workspaceKeyboardFocus';
 import {
   collectTaskHierarchy,
@@ -281,32 +282,28 @@ export default function TasksPage() {
   useEffect(() => {
     if (!onTasksTab || tasks.loading || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
     if (!hasPendingFocusTodayTasks()) return;
-    if (route.view !== 'today') {
+    const scope = peekPendingFocusTasksScope();
+    // Only redirect to Today when W was triggered from another workspace route; preserve whichever view/day is open in Tasks.
+    if (scope === 'today-tasks' && route.view !== 'today') {
       navigate('/tasks?view=today');
       return;
     }
-    if (collapsed.has('pending')) {
+    const targetSection =
+      sections.find((section) => section.entries.length > 0 && section.id !== 'finished' && section.id !== 'dropped')
+      ?? sections.find((section) => section.entries.length > 0);
+    if (targetSection && collapsed.has(targetSection.id)) {
       setCollapsed((prev) => {
         const next = new Set(prev);
-        next.delete('pending');
+        next.delete(targetSection.id);
         return next;
       });
       return;
     }
     if (!consumePendingFocusTodayTasks()) return;
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (tasksRef.current && !tasksRef.current.closest('[inert], [data-route-inactive]')) {
-          focusTopmostWorkspaceItem(tasksRef.current);
-        }
-      });
+    return scheduleBoundedTaskFocus(() => tasksRef.current, {
+      maxFrames: 14,
     });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [collapsed, focusTodayTick, navigate, onTasksTab, route.view, tasks.loading]);
+  }, [collapsed, focusTodayTick, navigate, onTasksTab, route.view, sections, tasks.loading]);
 
   const updateRoute = useCallback((patch: Partial<TaskListRoute>, replace = false) => {
     const { route: previous, navigate: go } = current.current;

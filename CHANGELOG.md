@@ -7,6 +7,22 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.31] - 2026-12-22
+
+### Added
+- **Keep All on Today** bulk action alongside **Carry All to Tomorrow** in Day Closure (`EndDayModal`), preserving recurring `carry-both` resolutions during bulk triage.
+- Shared `/` slash-aware `WorkspaceSearchInput` across all priority pickers (`TomorrowPrioritiesPicker`, `StartDayCard`, `StartDayModal`) and both search bars in `AssignUntrackedModal`, supporting title and category filtering without dismissing enclosing modals on `Escape`.
+
+### Changed
+- Converted the Day Closure bento grid into adaptive 1/2/3-column CSS masonry with compositor-only hover and collapse-in transitions that honor reduced-motion and performance-mode settings.
+- Unified `HabitIcon` defaults onto the active theme primary color (`text-primary`) with clean semantic overrides for completed states and header controls.
+- Made the global `W` shortcut context-aware so it focuses the first visible task in place on Today or on the currently open Tasks view/date, with unmistakable focus rings and row washes (`data-keyboard-focused`).
+- Removed redundant pending triage badges and duplicate commitment status text in Day Closure cards.
+
+### Fixed
+- Fixed `TodayJournalModal` scrolling by pinning the header and footer, enabling smooth internal scroll containment on method/write views, and resetting scroll position when switching views.
+- Fixed Day Closure task titles squeezing into narrow columns and updated `StartDayModal` to list only pending, non-deleted tasks inside a `max-h-[90dvh]` container.
+
 ## [1.19.21] - 2026-12-18
 
 ### Added

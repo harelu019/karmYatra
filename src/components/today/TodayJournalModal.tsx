@@ -57,6 +57,7 @@ export function TodayJournalModal({
   const [reopening, setReopening] = React.useState(false);
 
   const mountedRef = React.useRef(true);
+  const scrollBodyRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -110,6 +111,13 @@ export function TodayJournalModal({
       setPendingMigration(null);
     }
   }, [isOpen]);
+
+  // Reset scroll position when toggling between writing and method customization so the new panel starts at its header.
+  React.useEffect(() => {
+    if (isOpen && scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [isOpen, viewMode]);
 
   // Ensure visibilitychange / pagehide flushes immediately even during rapid modal switches.
   React.useEffect(() => {
@@ -219,7 +227,7 @@ export function TodayJournalModal({
       {(presenceState) => (
         <div
           data-state={presenceState}
-          className="ui-presence-fade fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/60 p-3 surface-tint sm:p-5"
+          className="ui-presence-fade fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/60 p-3 surface-tint sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isApplyingMethod) closeJournal();
           }}
@@ -230,11 +238,11 @@ export function TodayJournalModal({
             aria-labelledby="today-journal-title"
             data-state={presenceState}
             onKeyDown={handleKeyDown}
-            className="ui-presence-surface app-popup-surface today-journal-panel neu-panel my-auto w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
+            className="ui-presence-surface app-popup-surface today-journal-panel neu-panel w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
             onMouseDown={(event) => event.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-border/60 px-5 py-5 sm:px-7">
+            <div className="shrink-0 flex items-start justify-between gap-4 border-b border-border/60 px-5 py-4 sm:px-7 sm:py-5">
               <div className="flex items-start gap-3">
                 {viewMode === 'method' ? (
                   <button
@@ -290,158 +298,166 @@ export function TodayJournalModal({
               </button>
             </div>
 
-            {/* Body */}
-            {!readOnly && viewMode === 'method' ? (
-              <div key="method-view" className="ui-enter-surface p-5 sm:p-7">
-                <JournalMethodEditor
-                  mode="modal"
-                  current={content.method}
-                  disabled={isApplyingMethod}
-                  pendingLossSummary={
-                    pendingMigration
-                      ? {
-                          ...pendingMigration.summary,
-                          onDismiss: () => setPendingMigration(null),
-                          onConfirm: () => void applyMethod(pendingMigration.payload, true),
-                        }
-                      : null
-                  }
-                  onMethodDraftChange={() => {
-                    if (pendingMigration) setPendingMigration(null);
-                  }}
-                  onCancel={() => {
-                    setPendingMigration(null);
-                    setViewMode('write');
-                  }}
-                  onApply={(payload) => void applyMethod(payload)}
-                />
-              </div>
-            ) : (
-              <div key="write-view" className="ui-enter-surface space-y-5 p-5 sm:p-7">
-                <div className="neu-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-muted/25 px-4 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">{content.method.name}</p>
-                    <p className="text-xs tabular-nums text-muted-foreground">
-                      {promptCountLabel} · {content.method.stars === 0 ? 'No rating' : `${content.method.stars}-star rating`}
-                    </p>
-                  </div>
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
-                      onClick={() => {
-                        flushAutoSave();
-                        setPendingMigration(null);
-                        setViewMode('method');
-                      }}
-                      className="neu-control inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      <span>Change method</span>
-                    </button>
-                  )}
-                </div>
-
-                {!readOnly && (
-                  <JournalRecoveryToolbar
-                    canUndo={canUndo}
-                    canRedo={canRedo}
-                    snapshots={snapshots}
-                    clearGuardPending={clearGuardPending}
-                    disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
-                    onUndo={() => {
-                      if (undo()) toast.info('Reverted last journal change.');
+            {/* Scrollable body — keeps header and footer reachable on small screens and long entries */}
+            <div
+              ref={scrollBodyRef}
+              className="today-journal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            >
+              {!readOnly && viewMode === 'method' ? (
+                <div key="method-view" className="ui-enter-surface p-4 sm:p-7">
+                  <JournalMethodEditor
+                    mode="modal"
+                    current={content.method}
+                    disabled={isApplyingMethod}
+                    pendingLossSummary={
+                      pendingMigration
+                        ? {
+                            ...pendingMigration.summary,
+                            onDismiss: () => setPendingMigration(null),
+                            onConfirm: () => void applyMethod(pendingMigration.payload, true),
+                          }
+                        : null
+                    }
+                    onMethodDraftChange={() => {
+                      if (pendingMigration) setPendingMigration(null);
                     }}
-                    onRedo={() => {
-                      if (redo()) toast.info('Restored undone change.');
+                    onCancel={() => {
+                      setPendingMigration(null);
+                      setViewMode('write');
                     }}
-                    onRestoreSnapshot={(snapshot) => {
-                      restoreSnapshot(snapshot);
-                      toast.success('Snapshot restored to journal.');
-                    }}
-                    onRestoreLatest={() => {
-                      if (restoreLatestSnapshot()) toast.success('Previous journal writing restored.');
-                    }}
-                    onConfirmClear={() => {
-                      confirmClearEntry();
-                      toast.info('Journal cleared. Earlier text stays available in History.');
-                    }}
+                    onApply={(payload) => void applyMethod(payload)}
                   />
-                )}
-
-                {readOnly ? (
-                  <div className="space-y-4">
-                    {!existingReflection && content.answers.every((answer) => !answer.trim()) && rating === 0 ? (
-                      <p className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-sm text-muted-foreground">
-                        No journal entry was recorded on {dateId}.
+                </div>
+              ) : (
+                <div key="write-view" className="ui-enter-surface space-y-5 p-4 sm:p-7">
+                  <div className="neu-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-muted/25 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{content.method.name}</p>
+                      <p className="text-xs tabular-nums text-muted-foreground">
+                        {promptCountLabel} · {content.method.stars === 0 ? 'No rating' : `${content.method.stars}-star rating`}
                       </p>
-                    ) : (
-                      <>
-                        <JournalPrompts content={content} />
-                        {content.method.stars !== 0 && rating > 0 && (
-                          <JournalRatingRow value={rating} max={content.method.stars} />
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isApplyingMethod}>
-                    <JournalPrompts
-                      content={content}
-                      onChange={handleContentChange}
-                    />
-                    {content.method.stars !== 0 && (
-                      <JournalRatingRow
-                        value={rating}
-                        max={content.method.stars}
-                        onChange={handleRatingChange}
-                      />
-                    )}
-                  </fieldset>
-                )}
-
-                <div className="flex flex-col-reverse gap-3 border-t border-border/50 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-                    {readOnly ? (
-                      <span>Read-only · Closed day</span>
-                    ) : (
-                      <>
-                        {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />}
-                        {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />}
-                        {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
-                        <span>{statusInfo.label}</span>
-                      </>
-                    )}
-                  </p>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    {readOnly && onReopenDay && (
+                    </div>
+                    {!readOnly && (
                       <button
                         type="button"
-                        disabled={reopening}
-                        onClick={async () => {
-                          setReopening(true);
-                          try {
-                            await onReopenDay();
-                            onClose();
-                          } finally {
-                            if (mountedRef.current) setReopening(false);
-                          }
+                        disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
+                        onClick={() => {
+                          flushAutoSave();
+                          setPendingMigration(null);
+                          setViewMode('method');
                         }}
-                        className="neu-control inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                        className="neu-control inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>Change method</span>
                       </button>
                     )}
+                  </div>
+
+                  {!readOnly && (
+                    <JournalRecoveryToolbar
+                      canUndo={canUndo}
+                      canRedo={canRedo}
+                      snapshots={snapshots}
+                      clearGuardPending={clearGuardPending}
+                      disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
+                      onUndo={() => {
+                        if (undo()) toast.info('Reverted last journal change.');
+                      }}
+                      onRedo={() => {
+                        if (redo()) toast.info('Restored undone change.');
+                      }}
+                      onRestoreSnapshot={(snapshot) => {
+                        restoreSnapshot(snapshot);
+                        toast.success('Snapshot restored to journal.');
+                      }}
+                      onRestoreLatest={() => {
+                        if (restoreLatestSnapshot()) toast.success('Previous journal writing restored.');
+                      }}
+                      onConfirmClear={() => {
+                        confirmClearEntry();
+                        toast.info('Journal cleared. Earlier text stays available in History.');
+                      }}
+                    />
+                  )}
+
+                  {readOnly ? (
+                    <div className="space-y-4">
+                      {!existingReflection && content.answers.every((answer) => !answer.trim()) && rating === 0 ? (
+                        <p className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-sm text-muted-foreground">
+                          No journal entry was recorded on {dateId}.
+                        </p>
+                      ) : (
+                        <>
+                          <JournalPrompts content={content} />
+                          {content.method.stars !== 0 && rating > 0 && (
+                            <JournalRatingRow value={rating} max={content.method.stars} />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isApplyingMethod}>
+                      <JournalPrompts
+                        content={content}
+                        onChange={handleContentChange}
+                      />
+                      {content.method.stars !== 0 && (
+                        <JournalRatingRow
+                          value={rating}
+                          max={content.method.stars}
+                          onChange={handleRatingChange}
+                        />
+                      )}
+                    </fieldset>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Pinned footer for write/read-only views (method editor provides its own Cancel/Apply footer) */}
+            {(readOnly || viewMode !== 'method') && (
+              <div className="shrink-0 flex flex-col-reverse gap-3 border-t border-border/60 bg-background/85 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4">
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+                  {readOnly ? (
+                    <span>Read-only · Closed day</span>
+                  ) : (
+                    <>
+                      {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />}
+                      {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />}
+                      {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
+                      <span>{statusInfo.label}</span>
+                    </>
+                  )}
+                </p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {readOnly && onReopenDay && (
                     <button
                       type="button"
-                      onClick={closeJournal}
-                      disabled={isApplyingMethod || reopening}
-                      className="neu-control min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
+                      disabled={reopening}
+                      onClick={async () => {
+                        setReopening(true);
+                        try {
+                          await onReopenDay();
+                          onClose();
+                        } finally {
+                          if (mountedRef.current) setReopening(false);
+                        }
+                      }}
+                      className="neu-control inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                     >
-                      {readOnly ? 'Close' : 'Done'}
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closeJournal}
+                    disabled={isApplyingMethod || reopening}
+                    className="neu-control min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {readOnly ? 'Close' : 'Done'}
+                  </button>
                 </div>
               </div>
             )}

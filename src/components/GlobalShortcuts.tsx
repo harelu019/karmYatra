@@ -20,7 +20,7 @@ import { nextWorkspaceTab, splitBinding } from '@/utils/keyboardPolicy';
 import {
   activeKeyboardItems, FOCUS_TODAY_TASKS_EVENT, focusKeyboardElement, focusPrimaryWorkspace, focusWorkspaceShell,
   installKeyboardModalityTracker, isOrphanedKeyboardFocus, isTrappedKeyboardFocus, openWorkspaceAction,
-  rememberKeyboardFocus, requestFocusTodayTasks, visibleKeyboardElements,
+  rememberKeyboardFocus, requestFocusTodayTasks, resolveFocusTasksTarget, visibleKeyboardElements,
 } from '@/utils/workspaceKeyboardFocus';
 
 const gridKey = (key: string) => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
@@ -291,9 +291,12 @@ export function GlobalShortcuts() {
           focusPrimaryWorkspace(location, true, true);
           return;
         }
-        requestFocusTodayTasks();
-        navigate('/tasks?view=today');
-        window.dispatchEvent(new CustomEvent(FOCUS_TODAY_TASKS_EVENT));
+        const target = resolveFocusTasksTarget(location);
+        requestFocusTodayTasks(target.scope);
+        if (target.navigateTo) {
+          navigate(target.navigateTo);
+        }
+        window.dispatchEvent(new CustomEvent(FOCUS_TODAY_TASKS_EVENT, { detail: { scope: target.scope } }));
         return;
       }
       const destination = NAV_SHORTCUTS.find(item => `nav:${item.key}` === id);

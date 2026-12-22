@@ -5,11 +5,12 @@ import { useChillSessions } from '@/hooks/useChillSessions';
 import { makeChillRecord } from '@/utils/chillTime';
 import { cn } from '@/lib/utils';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, Clock3, Coffee, Search, Star, X } from 'lucide-react';
+import { Check, Clock3, Coffee, Star } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useCategories } from '@/hooks/useCategories';
@@ -322,18 +323,7 @@ function AssignUntrackedForm({
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onSlash = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      event.preventDefault();
-      searchInputRef.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener('keydown', onSlash);
-    return () => document.removeEventListener('keydown', onSlash);
-  }, [isOpen]);
+  // GlobalShortcuts handles `/` focus onto [data-keyboard-search] inside modal dialogs while WorkspaceSearchInput handles `/` exit and `//` literal escape.
 
   const renderTaskMeta = (task: SegmentTask, tab: UntrackedTaskTab): string => {
     const parts: string[] = [];
@@ -577,10 +567,15 @@ function AssignUntrackedForm({
 
           {targetKind === 'habit' || targetKind === 'goal' ? (
             <div className="space-y-3">
-              <div className="relative">
-                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input ref={searchInputRef} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={`Search ${targetKind}s…`} aria-label={`Search ${targetKind}s`} className="h-10 rounded-xl pl-9 text-sm" />
-              </div>
+              <WorkspaceSearchInput
+                ref={searchInputRef}
+                value={searchQuery}
+                onValueChange={setSearchQuery}
+                onClear={() => setSearchQuery('')}
+                placeholder={`Search ${targetKind}s…`}
+                aria-label={`Search ${targetKind}s`}
+                className="h-10 text-sm"
+              />
               <p className="text-xs text-muted-foreground">The full interval will be logged to one selected {targetKind}. No habit checkmark or numeric value will be changed.</p>
               <div role="listbox" aria-label={`${targetKind === 'habit' ? 'Time-based habits' : 'Goals'}`} onKeyDown={handleTaskListKeyDown} className="neu-inset max-h-[min(34dvh,15rem)] space-y-1 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-muted/20 p-1.5">
                 {targetKind === 'habit' ? visibleHabits.map((habit) => (
@@ -601,35 +596,17 @@ function AssignUntrackedForm({
               key="mode-existing"
               className="ui-enter-surface space-y-3"
             >
-                {/* Live search input */}
-                <div className="relative">
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    ref={searchInputRef}
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    onKeyDown={handleTaskListKeyDown}
-                    placeholder="Search tasks by title, block, or category…"
-                    aria-label="Search tasks"
-                    className="h-10 rounded-xl pl-9 pr-9 text-sm"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        searchInputRef.current?.focus({ preventScroll: true });
-                      }}
-                      aria-label="Clear task search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  )}
-                </div>
+                {/* Live search input with `/` focus/unfocus and `//` literal escape */}
+                <WorkspaceSearchInput
+                  ref={searchInputRef}
+                  value={searchQuery}
+                  onValueChange={setSearchQuery}
+                  onClear={() => setSearchQuery('')}
+                  onKeyDown={handleTaskListKeyDown}
+                  placeholder="Search tasks by title, block, or category…"
+                  aria-label="Search tasks"
+                  className="h-10 text-sm"
+                />
 
                 {/* Today / Overdue / Done today bucket tabs */}
                 <div
