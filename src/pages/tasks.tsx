@@ -905,7 +905,7 @@ export default function TasksPage() {
   const windowEnd = dateWindow.at(-1) ?? windowStart;
   const previousWindow = shiftTaskDate(windowStart, -TASK_LIST_WINDOW);
   const nextWindow = shiftTaskDate(windowStart, TASK_LIST_WINDOW);
-  const selectedIds = [...visibleSelection];
+  const selectedIds = useMemo(() => [...visibleSelection], [visibleSelection]);
   const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id) && !statusOverlays.has(id));
   const selectedTasks = visible.flatMap((section) => section.entries.filter(({ task }) => visibleSelection.has(task.id)).map(({ task }) => task));
   const showDate = route.view === 'all' || route.scope === 'all' || route.view === 'overdue' || route.view === 'history';

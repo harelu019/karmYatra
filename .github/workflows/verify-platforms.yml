@@ -18,10 +18,10 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Reconcile root-only lockfile version drift
-        run: node scripts/version-sync.mjs --sync-lockfiles
+      - name: Verify version alignment across manifests and lockfiles
+        run: npm run version:check
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm ci
       - run: node scripts/ensure-native-deps.mjs
       - run: npm run typecheck
       - run: npm test
@@ -71,10 +71,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
-      - name: Reconcile root-only lockfile version drift
-        run: node scripts/version-sync.mjs --sync-lockfiles
+      - name: Verify version alignment across manifests and lockfiles
+        run: npm run version:check
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm ci
       - name: Ensure native dependencies
         run: node scripts/ensure-native-deps.mjs
       - name: Build frontend for Tauri

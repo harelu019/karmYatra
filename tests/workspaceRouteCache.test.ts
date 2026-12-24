@@ -32,7 +32,7 @@ test('returning before the timeout cancels unloading and restarts the old screen
     { location: '/', inactiveSince: null },
     { location: '/tasks', inactiveSince: 500 },
   ]);
-  assert.deepEqual(pruneInactiveWorkspaceRoutes(today, '/', 10_499), today);
+  assert.strictEqual(pruneInactiveWorkspaceRoutes(today, '/', 10_499), today);
   assert.deepEqual(pruneInactiveWorkspaceRoutes(today, '/', 10_500), [
     { location: '/', inactiveSince: null },
   ]);

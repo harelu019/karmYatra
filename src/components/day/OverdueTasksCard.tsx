@@ -40,12 +40,8 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
   };
 
   const handleFinish = async (taskId: string, title: string) => {
-    try {
-      await setTaskStatus(taskId, 'finished');
-      toast.success(`Completed "${title}"`);
-    } catch (err: any) {
-      throw err;
-    }
+    await setTaskStatus(taskId, 'finished');
+    toast.success(`Completed "${title}"`);
   };
 
   const getDaysOverdue = (dateId?: string) => {

@@ -5,6 +5,7 @@ import { useLocation } from 'wouter';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { getElapsedSeconds } from '@/utils/activeFocusSession';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import {
   clearScheduledDesktopSnapshot,
@@ -76,7 +77,7 @@ export function DesktopBridge() {
         countdown = `Break ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
       } else if (timer.activeSession) {
         const session = timer.activeSession;
-        const elapsed = (Date.now() - session.startedAt) / 1000;
+        const elapsed = getElapsedSeconds(session, Date.now());
         const seconds = session.phase === 'focus'
           ? Math.round(elapsed)
           : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
@@ -93,7 +94,7 @@ export function DesktopBridge() {
     if (!isActiveTick) return;
     const interval = window.setInterval(computeCountdown, 15_000);
     return () => window.clearInterval(interval);
-  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession?.phase, timer.activeSession !== null, Boolean(timer.chill)]);
+  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession, timer.chill]);
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;

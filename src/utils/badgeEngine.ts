@@ -126,7 +126,7 @@ export function computeBadgeState(
         progress = currentStreak;
         earned = progress >= def.target;
         break;
-      case "earlyBirdJournal":
+      case "earlyBirdJournal": {
         let maxInAWeek = 0;
         for (let i = 0; i < datesAsc.length; i++) {
           const start = parseISO(datesAsc[i]);
@@ -141,11 +141,13 @@ export function computeBadgeState(
         progress = maxInAWeek;
         earned = progress >= def.target;
         break;
-      case "consistentWriter":
+      }
+      case "consistentWriter": {
         const last30 = sortedAsc.filter((e) => differenceInCalendarDays(parseISO(today), parseISO(e.date)) <= 30).length;
         progress = last30;
         earned = progress >= def.target;
         break;
+      }
       case "centuryClub":
         progress = totalEntries;
         earned = progress >= def.target;

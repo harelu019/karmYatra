@@ -2,7 +2,7 @@ import type { AlertExecutor, AlertInput, AlertRow } from '../model';
 import { quietHoursEnd } from '@/utils/taskReminders';
 import { getAppNotificationPermission, sendAppNotification, type AppNotificationOptions } from '@/lib/platform/notifications';
 import { replaceWebNotificationAlarms } from '@/lib/platform/notificationAlarms';
-import { AlertWebStore } from './store';
+import { AlertWebStore, type WebAlertRecord } from './store';
 import { webAlertAudio } from './audio';
 
 const LEASE = 8000;
@@ -109,6 +109,19 @@ export class WebAlertExecutor implements AlertExecutor {
     await Promise.all(rows.filter(r => r.claimedBy === this.owner).map(r => this.store.release(this.namespace, r.id, this.owner)));
     await this.store.releaseOwner(this.namespace, this.owner); this.notify();
   };
+  private isRecordDue(record: WebAlertRecord, now: number): boolean {
+    if (!record.input) return false;
+    if (record.status === 'armed' || record.status === 'planned') return record.dueAt <= now;
+    if (record.status !== 'active') return false;
+    if (this.playing.has(record.id) || this.chimeId === record.id) return true;
+    const leaseOpen = !record.claimedBy || record.claimedBy === this.owner || (record.leaseUntil ?? 0) <= now;
+    if (record.nextBannerAt && record.nextBannerAt <= now && leaseOpen) return true;
+    if (record.audio === 'blocked' && this.audio.ready && leaseOpen) return true;
+    return record.input.soundMode === 'alarm'
+      && (record.audio === 'running' || record.audio === 'queued')
+      && record.dueAt <= now
+      && leaseOpen;
+  }
   private async tick() {
     if (this.disposed || this.revoked || this.busy || !this.reconciled) return; this.busy = true;
     if (this.timer) clearTimeout(this.timer);
@@ -116,7 +129,7 @@ export class WebAlertExecutor implements AlertExecutor {
       await this.initialized;
       const now = this.now(); const epoch = this.epoch;
       const records = await this.store.list(this.namespace);
-      const due = now >= this.yieldUntil && records.some(r => ((r.status === 'armed' || r.status === 'planned' || (r.status === 'active' && r.input?.soundMode === 'alarm' && (this.playing.has(r.id) || ((r.audio === 'running' || r.audio === 'queued' || (r.audio === 'blocked' && this.audio.ready)) && (!r.claimedBy || (r.leaseUntil ?? 0) <= now))))) && r.input && r.dueAt <= now || (r.status === 'active' && r.audio === 'blocked' && this.audio.ready && (!r.claimedBy || (r.leaseUntil ?? 0) <= now)) || (r.status === 'active' && !!r.nextBannerAt && r.nextBannerAt <= now)));
+      const due = now >= this.yieldUntil && records.some(record => this.isRecordDue(record, now));
       if (due && await this.store.owner(this.namespace, this.owner, LEASE, now, this.generation)) {
         for (const record of records) {
           if (this.disposed) break;

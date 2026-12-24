@@ -44,6 +44,12 @@ test('eraseAllLocalAppDataWithDeps cancels writers, removes snapshots, clears st
     stopNativeAlerts: async () => {
       steps.push('stopNativeAlerts');
     },
+    terminateCloudDb: async () => {
+      steps.push('terminateCloudDb');
+    },
+    unregisterServiceWorkers: async () => {
+      steps.push('unregisterServiceWorkers');
+    },
     clearLocalCache: () => steps.push('clearLocalCache'),
     clearWebStorage: () => steps.push('clearWebStorage'),
     closeDatabase: async () => {
@@ -53,6 +59,7 @@ test('eraseAllLocalAppDataWithDeps cancels writers, removes snapshots, clears st
     deleteIndexedDatabases: async (names) => {
       deletedDbs = names;
       steps.push('deleteIndexedDatabases');
+      return [];
     },
     clearBrowserCaches: async () => {
       steps.push('clearBrowserCaches');
@@ -66,15 +73,39 @@ test('eraseAllLocalAppDataWithDeps cancels writers, removes snapshots, clears st
     'stopNativeAlerts',
     'deleteDesktopSnapshots',
     'signOut',
+    'terminateCloudDb',
     'clearLocalCache',
     'clearWebStorage',
     'closeDatabase',
     'deleteIndexedDatabases',
+    'unregisterServiceWorkers',
     'clearBrowserCaches',
     'reloadApp',
   ]);
   assert.deepEqual(deletedSnapshots, ['user-123', LOCAL_WORKSPACE_UID]);
   assert.deepEqual(deletedDbs, ['karmyatra-workspace', 'karmyatra-alerts', 'firebaseLocalStorageDb']);
+});
+
+test('eraseAllLocalAppDataWithDeps throws instead of reloading when a database stays blocked', async () => {
+  let reloaded = false;
+  await assert.rejects(
+    () => eraseAllLocalAppDataWithDeps({
+      activeUid: null,
+      cancelPendingSnapshots: () => {},
+      clearBufferedWrites: () => {},
+      deleteDesktopSnapshots: async () => {},
+      stopNativeAlerts: async () => {},
+      clearLocalCache: () => {},
+      clearWebStorage: () => {},
+      closeDatabase: async () => {},
+      listIndexedDatabases: async () => [],
+      deleteIndexedDatabases: async () => ['karmyatra-workspace'],
+      clearBrowserCaches: async () => {},
+      reloadApp: () => { reloaded = true; },
+    }),
+    /karmyatra-workspace/,
+  );
+  assert.equal(reloaded, false);
 });
 
 test('Settings Danger Zone wires EraseAllDataModal with typed confirmation and cloud safety notice', () => {

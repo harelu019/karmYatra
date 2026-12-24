@@ -97,6 +97,11 @@ test('GitHub workflows target Node.js 24 runtime/actions and run root-only lockf
     assert.match(content, /actions\/checkout@v6\b/);
     assert.match(content, /actions\/setup-node@v6\b/);
     assert.match(content, /node-version:\s*'24'/);
-    assert.match(content, /node scripts\/version-sync\.mjs --sync-lockfiles/);
+    if (workflowPath.endsWith('verify-platforms.yml')) {
+      assert.match(content, /npm run version:check/);
+      assert.doesNotMatch(content, /npm ci \|\| npm install/);
+    } else {
+      assert.match(content, /node scripts\/version-sync\.mjs --sync-lockfiles/);
+    }
   }
 });

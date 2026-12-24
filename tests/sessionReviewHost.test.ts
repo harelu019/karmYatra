@@ -13,7 +13,7 @@ test('session review hosts release settled mounts and retain focus write reporti
   assert.match(focusReview, /onPendingWriteChange\?\.\(true\)/);
   assert.match(focusReview, /if \(!sessionSync\) onPendingWriteChange\?\.\(false\)/);
 
-  // Break writes are durably queued by the shared provider before its review can unmount.
-  assert.match(chillStore, /deviceStateStorage\.setItem\(pendingKey \+ record\.id, JSON\.stringify\(record\)\)/);
-  assert.match(chillStore, /syncPending\(\)/);
+  // Break writes now go through the shared dataStore/accountSync outbox while draining legacy pending keys.
+  assert.match(chillStore, /setDoc\(doc\(db, 'users', uid, 'chillSessions', record\.id\), record\)/);
+  assert.match(chillStore, /drainLegacyPending\(\)/);
 });

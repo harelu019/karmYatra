@@ -74,7 +74,7 @@ export function KeyboardShortcutsModal({
   const practiceStageRef = React.useRef<HTMLDivElement>(null);
   const recorderOpenerRef = React.useRef<HTMLElement | null>(null);
 
-  const bindings = settings.keyboardBindings || {};
+  const bindings = React.useMemo(() => settings.keyboardBindings ?? {}, [settings.keyboardBindings]);
   const keys = (id: string) => shortcutBinding(bindings, id);
   const scope = sections[route] ?? 'list';
   const anyModified = hasCustomShortcuts(bindings);

@@ -12,7 +12,8 @@ const CalendarIntegrationContext = React.createContext<CalendarIntegrationValue 
 export function CalendarIntegrationProvider({ children }: { children: React.ReactNode }) {
   const calendar = useCalendarEvents();
   const googleCalendar = useGoogleCalendarSync(calendar);
-  return <CalendarIntegrationContext.Provider value={{ calendar, googleCalendar }}>{children}</CalendarIntegrationContext.Provider>;
+  const value = React.useMemo(() => ({ calendar, googleCalendar }), [calendar, googleCalendar]);
+  return <CalendarIntegrationContext.Provider value={value}>{children}</CalendarIntegrationContext.Provider>;
 }
 
 export function useCalendarIntegration() {

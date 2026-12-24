@@ -110,7 +110,8 @@ fn wait_for_code(listener: TcpListener, state: &str, timeout: Duration) -> Resul
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
                 let mut request = Vec::new();
                 let mut buffer = [0u8; 1024];
-                while request.len() < 16_384 && !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let read_deadline = Instant::now() + Duration::from_secs(3);
+                while request.len() < 16_384 && Instant::now() < read_deadline && !request.windows(4).any(|w| w == b"\r\n\r\n") {
                     match stream.read(&mut buffer) {
                         Ok(0) | Err(_) => break,
                         Ok(count) => request.extend_from_slice(&buffer[..count]),

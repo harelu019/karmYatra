@@ -104,6 +104,7 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'tasks:filter', track: 'tasks', guided: false, order: 23, prompt: 'Open or focus the filter controls on the current screen.', outcome: 'Screen filters toggled or focused.' },
   { id: 'tasks:bulkEdit', track: 'tasks', guided: false, order: 24, prompt: 'Toggle multi-select mode to bulk edit tasks at the bottom dock.', outcome: 'Tasks bulk selection toggled.' },
   { id: 'list:delete', track: 'tasks', guided: false, order: 26, prompt: 'Open the delete confirmation for a focused item.', outcome: 'Delete confirmation opened.' },
+  { id: 'list:assignUntracked', track: 'tasks', guided: false, order: 27, prompt: 'Allocate untracked time directly to the focused task.', outcome: 'Untracked time assignment opened for task.' },
   { id: 'view:clearFilters', track: 'tasks', guided: false, order: 25, prompt: 'Clear active filters or search on the open screen.', outcome: 'Active filters cleared.' },
   { id: 'archive:search', track: 'tasks', guided: false, order: 25, prompt: 'Jump directly into the Archive search box.', outcome: 'Archive search input focused.' },
   { id: 'view:search', track: 'navigation', guided: false, order: 44, prompt: 'Focus the search bar on any searchable tab.', outcome: 'Tab search box focused.' },

@@ -146,6 +146,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
         ? GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0])
         : null;
       const pendingEmail = (error as { customData?: { email?: string } })?.customData?.email;
+      let finalError: unknown = error;
       if (pendingCredential?.accessToken && pendingEmail && connectTicket === operation.current) {
         try {
           // Firebase may reject an OAuth identity because of a karmyatra. account
@@ -158,7 +159,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
           toast.success(`Google Calendar connected${applied ? ` · ${applied.addedOrUpdated} event${applied.addedOrUpdated === 1 ? '' : 's'} synced` : ''}`);
           return true;
         } catch (recoveryError) {
-          error = recoveryError;
+          finalError = recoveryError;
         }
       }
       const authMessages: Record<string, string> = {
@@ -171,7 +172,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
         'auth/user-mismatch': 'Google could not confirm the selected Calendar account. Your karmyatra. sign-in was left unchanged; choose the Google account you want to sync and try again.',
         'auth/popup-closed-by-user': 'The Google Calendar sign-in window was closed before linking completed.',
       };
-      const message = (code && authMessages[code]) || (error instanceof Error ? error.message : 'Google Calendar could not be connected.');
+      const message = (code && authMessages[code]) || (finalError instanceof Error ? finalError.message : 'Google Calendar could not be connected.');
       setLastError(message);
       setStatus(/access expired|declined|reconnect/i.test(message) ? 'needs-reconnect' : 'error');
       toast.error(message);

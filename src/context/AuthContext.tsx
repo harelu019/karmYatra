@@ -10,7 +10,7 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
-import { auth, db, googleProvider } from "@/lib/firebase";
+import { auth, db, googleProvider, isFirebaseConfigured, missingFirebaseEnvVars } from "@/lib/firebase";
 import { authenticateGoogle } from "@/lib/platform/googleAuth";
 import { LOCAL_WORKSPACE_UID, openLocalDatabase, readAccountOutbox } from "@/lib/storage/localDatabase";
 import { localCache, type CachedSession } from "@/lib/localCache";
@@ -163,6 +163,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         });
       return () => { cancelled = true; };
+    }
+
+    if (!isFirebaseConfigured) {
+      const runId = ensureStartupRun('account');
+      setFirestoreWorkspaceEnabled(false);
+      activateAccountSync(db, null);
+      setIsOfflineSession(false);
+      setUser(null);
+      setAuthError(`Cloud sign-in is disabled until ${missingFirebaseEnvVars.join(', ')} are configured. You can use the on-device workspace anytime.`);
+      setLoading(false);
+      reportStartupStep('identity', 'complete', 'On-device workspace ready', runId);
+      reportStartupStep('storage', 'complete', 'Waiting for a workspace choice', runId);
+      completeStartupRun('Sign-in options are ready', runId);
+      return;
     }
 
     const cachedAtBoot = localCache.getCachedSession();
@@ -458,17 +472,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearPINVerification();
   };
 
+  const assertCloudConfigured = () => {
+    if (!isFirebaseConfigured) {
+      throw new Error(`Cloud sign-in requires ${missingFirebaseEnvVars.join(', ')} in your environment configuration.`);
+    }
+  };
+
   const signInWithGoogle = async () => {
+    assertCloudConfigured();
     explicitSignOutRef.current = false;
     await authenticateGoogle(auth, googleProvider);
   };
 
   const signInWithEmail = async (email: string, pass: string) => {
+    assertCloudConfigured();
     explicitSignOutRef.current = false;
     await signInWithEmailAndPassword(auth, email, pass);
   };
 
   const signUpWithEmail = async (email: string, pass: string, displayName?: string) => {
+    assertCloudConfigured();
     explicitSignOutRef.current = false;
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
     if (displayName && cred.user) {
@@ -477,10 +500,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const sendPasswordReset = async (email: string) => {
+    assertCloudConfigured();
     await sendPasswordResetEmail(auth, email);
   };
 
   const signInAsGuest = async () => {
+    assertCloudConfigured();
     explicitSignOutRef.current = false;
     await signInAnonymously(auth);
   };
@@ -530,28 +555,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // Keep action identities stable across AuthProvider re-renders so consumers do not churn.
+  const actionsRef = React.useRef({ openDeviceWorkspace, switchToAccountWorkspace, signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, signOut });
+  actionsRef.current = { openDeviceWorkspace, switchToAccountWorkspace, signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, signOut };
+  const stableActions = React.useMemo(() => ({
+    openDeviceWorkspace: () => actionsRef.current.openDeviceWorkspace(),
+    switchToAccountWorkspace: () => actionsRef.current.switchToAccountWorkspace(),
+    signInWithGoogle: () => actionsRef.current.signInWithGoogle(),
+    signInWithEmail: (email: string, pass: string) => actionsRef.current.signInWithEmail(email, pass),
+    signUpWithEmail: (email: string, pass: string, displayName?: string) => actionsRef.current.signUpWithEmail(email, pass, displayName),
+    sendPasswordReset: (email: string) => actionsRef.current.sendPasswordReset(email),
+    signInAsGuest: () => actionsRef.current.signInAsGuest(),
+    signOut: () => actionsRef.current.signOut(),
+  }), []);
+
+  const contextValue = React.useMemo<AuthContextValue>(() => ({
+    user,
+    isLocalWorkspace,
+    isOfflineSession,
+    ...stableActions,
+    loading,
+    authError,
+    isPINVerified,
+    verifiedPINHash,
+    verifyPINForSession,
+    clearPINVerification,
+  }), [user, isLocalWorkspace, isOfflineSession, stableActions, loading, authError, isPINVerified, verifiedPINHash, verifyPINForSession, clearPINVerification]);
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLocalWorkspace,
-        isOfflineSession,
-        openDeviceWorkspace,
-        switchToAccountWorkspace,
-        loading,
-        authError,
-        signInWithGoogle,
-        signInWithEmail,
-        signUpWithEmail,
-        sendPasswordReset,
-        signInAsGuest,
-        signOut,
-        isPINVerified,
-        verifiedPINHash,
-        verifyPINForSession,
-        clearPINVerification,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

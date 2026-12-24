@@ -197,18 +197,57 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
         .filter(record => record.ops.length), mutations: [],
     }));
     let records = await readAccountOutbox(selected.uid);
+    const blockedPaths = new Set<string>();
+    const countedFailedIds = new Set<string>();
+    const markBlocked = (record: AccountOutboxRecord) => {
+      for (const op of record.ops) blockedPaths.add(String(op.path));
+      for (const guard of record.guards ?? []) blockedPaths.add(guard.path);
+    };
+    const countFailureOnce = (record: AccountOutboxRecord) => {
+      if (countedFailedIds.has(record.id)) return;
+      countedFailedIds.add(record.id);
+      failed += 1;
+    };
+    const touchesBlocked = (record: AccountOutboxRecord) =>
+      record.ops.some(op => blockedPaths.has(String(op.path))) ||
+      (record.guards ?? []).some(guard => blockedPaths.has(guard.path));
     for (let index = 0; index < records.length;) {
       if (!canCommit()) break;
-      if (records[index].state === 'conflict' || records[index].state === 'failed') { failed += 1; break; }
+      const head = records[index];
+      if (head.state === 'conflict' || head.state === 'failed') {
+        countFailureOnce(head);
+        markBlocked(head);
+        index += 1;
+        continue;
+      }
+      if (touchesBlocked(head)) {
+        markBlocked(head);
+        index += 1;
+        continue;
+      }
       const group: AccountOutboxRecord[] = [];
       const groupPaths = new Set<string>();
-      while (index < records.length && records[index].state !== 'conflict' && records[index].state !== 'failed') {
+      while (index < records.length) {
         const record = records[index];
-        const nextPaths = new Set([...groupPaths, ...record.ops.map(op => String(op.path)), ...(record.guards ?? []).map(guard => guard.path)]);
+        if (record.state === 'conflict' || record.state === 'failed') {
+          countFailureOnce(record);
+          markBlocked(record);
+          index += 1;
+          continue;
+        }
+        if (touchesBlocked(record)) {
+          markBlocked(record);
+          index += 1;
+          continue;
+        }
+        const recordPaths = [...record.ops.map(op => String(op.path)), ...(record.guards ?? []).map(guard => guard.path)];
+        const nextPaths = new Set([...groupPaths, ...recordPaths]);
         if (group.length && nextPaths.size > 450) break;
-        for (const path of nextPaths) groupPaths.add(path);
-        group.push(record); index += 1;
+        for (const path of recordPaths) groupPaths.add(path);
+        group.push(record);
+        index += 1;
       }
+      if (!group.length) continue;
       const combined = coalesceJournalOps(group.flatMap(record => record.ops as JournalOp[]));
       let conflictingPath: string | undefined;
       publish({ pendingWrites: group.length });
@@ -221,14 +260,18 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
           const references = paths.map(path => cloud.doc(selected.db, path));
           const snapshots = await Promise.all(references.map(ref => transaction.get(ref)));
           if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
-          const documents = new Map(paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]));
+          // Normalize each remote snapshot once per transaction attempt to avoid redundant cloning and O(n^2) lookups.
+          const initialDocs = new Map<string, Record<string, unknown> | undefined>(
+            paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]),
+          );
+          const documents = new Map(initialDocs);
           for (const op of combined) {
             try { documents.set(op.path, reconcileJournalOp(documents.get(op.path), op)); }
             catch (failure) { conflictingPath = op.path; throw failure; }
           }
-          const alreadyApplied = [...groupPaths].every(path => sameDocumentValue(documents.get(path), snapshots[paths.indexOf(path)].exists() ? normalize(snapshots[paths.indexOf(path)].data()) : undefined));
+          const alreadyApplied = paths.every(path => sameDocumentValue(documents.get(path), initialDocs.get(path)));
           if (!alreadyApplied) {
-            const guarded = new Map(paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]));
+            const guarded = new Map(initialDocs);
             for (const record of group) {
               for (const guard of record.guards ?? []) {
                 if (!sameDocumentValue(guarded.get(guard.path), guard.data)) {
@@ -242,7 +285,7 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
           for (let i = 0; i < references.length; i += 1) {
             const ref = references[i];
             const next = documents.get(ref.path);
-            if (sameDocumentValue(next, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined)) continue;
+            if (sameDocumentValue(next, initialDocs.get(ref.path))) continue;
             if (next === undefined) transaction.delete(ref);
             else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
           }
@@ -257,19 +300,23 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
         // Re-read after acknowledgement: another window may have saved an edit
         // during the network request, and its rebased baseline is authoritative.
         records = await readAccountOutbox(selected.uid);
+        blockedPaths.clear();
         index = 0;
         flushed += group.length;
         if (current === selected) publish({ lastSuccessfulWriteAt: Date.now(), lastWriteError: null });
         reportFirestoreNetworkHealthy();
       } catch (error) {
         if (!canCommit() || isTransientNetworkError(error)) { reportFirestoreNetworkFailure(error); break; }
-        failed += 1;
         const record = group.find(item => item.ops.some(op => op.path === conflictingPath) || item.guards?.some(guard => guard.path === conflictingPath)) ?? group[0];
+        countFailureOnce(record);
         const message = error instanceof Error ? error.message : 'A queued cloud change could not sync.';
         const stillQueued = (await readAccountOutbox(selected.uid)).find(item => item.id === record.id);
         if (stillQueued) await updateAccountOutbox({ ...stillQueued, state: conflictingPath ? 'conflict' : 'failed', lastError: message });
         if (current === selected) publish({ lastWriteError: message });
-        break;
+        markBlocked(record);
+        // Continue scanning after quarantining this record's path(s) so unrelated edits still sync.
+        records = await readAccountOutbox(selected.uid);
+        index = 0;
       } finally {
         if (current === selected) publish({ pendingWrites: 0 });
       }

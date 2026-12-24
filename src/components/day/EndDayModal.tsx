@@ -200,8 +200,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     dateId: targetDateId,
     loaded: false,
   });
+  const cachedDayRecord = useMemo(
+    () => dayRecords.find((record) => record.dateId === targetDateId),
+    [dayRecords, targetDateId],
+  );
   const targetDayRecord =
-    targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find((record) => record.dateId === targetDateId);
+    cachedDayRecord ?? (targetDay.dateId === targetDateId ? targetDay.record : undefined);
   const { allTasks, getTasksForDate, setTaskStatus, addTask, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
   const {
@@ -424,6 +428,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   useEffect(() => {
     if (!isOpen || !user?.uid) return;
+    // Reuse the live record already subscribed by useDayCycle when it is inside the hot window.
+    if (cachedDayRecord) {
+      setTargetDay({ dateId: targetDateId, loaded: true, record: cachedDayRecord });
+      return;
+    }
     setTargetDay({ dateId: targetDateId, loaded: false });
     return onSnapshot(
       doc(db, "users", user.uid, "dayRecords", targetDateId),
@@ -441,7 +450,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           error: "This day’s priorities could not be loaded. Reopen the review to retry.",
         }),
     );
-  }, [isOpen, user?.uid, targetDateId]);
+  }, [isOpen, user?.uid, targetDateId, cachedDayRecord]);
 
   const initializedKey = useRef<string | null>(null);
   useEffect(() => {

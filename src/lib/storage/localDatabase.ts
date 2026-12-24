@@ -50,8 +50,9 @@ export async function readLocalDocument(path: string): Promise<StoredDocument | 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('documents', 'readonly');
     const request = transaction.objectStore('documents').get(path);
+    request.onerror = () => reject(request.error ?? new Error('Device storage read failed'));
     transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Device storage read aborted'));
   });
 }
 
@@ -60,8 +61,9 @@ export async function readLocalCollection(path: string): Promise<StoredDocument[
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('documents', 'readonly');
     const request = transaction.objectStore('documents').getAll(IDBKeyRange.bound(`${path}/`, `${path}/\uffff`));
+    request.onerror = () => reject(request.error ?? new Error('Device storage collection read failed'));
     transaction.oncomplete = () => resolve((request.result as StoredDocument[]).filter(item => !item.path.slice(path.length + 1).includes('/')));
-    transaction.onabort = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Device storage collection read aborted'));
   });
 }
 
@@ -122,16 +124,13 @@ async function transactDocuments<T>(
       if (finished) resolve(value);
       else reject(new Error('Device transaction closed before the operation completed'));
     };
-    transaction.onabort = () => {
+    transaction.onerror = () => {
       clearTimeout(timeout);
       reject(failure ?? transaction.error ?? new Error('Device transaction failed'));
     };
-    // Keep the transaction active across promise continuations until all reads
-    // and queued writes finish. It never escapes to a second IDB transaction.
-    const keepAlive = () => {
-      if (finished || aborted) return;
-      try { store.get('__karmyatra_transaction__').onsuccess = keepAlive; }
-      catch (error) { abort(error); }
+    transaction.onabort = () => {
+      clearTimeout(timeout);
+      reject(failure ?? transaction.error ?? new Error('Device transaction failed'));
     };
     const read = (path: string) => new Promise<StoredDocument | undefined>((done, fail) => {
       try {
@@ -156,8 +155,10 @@ async function transactDocuments<T>(
       }
       return changed;
     };
-    keepAlive();
+    // Callers only perform IndexedDB reads and synchronous transforms, so microtask
+    // continuations keep the transaction alive naturally without a sentinel read loop.
     void Promise.resolve().then(() => update(read)).then(async (result) => {
+      if (aborted) return;
       value = result.value;
       if (uid) {
         validateAccountCommit(uid, result.mutations, result.outboxRecords ?? []);
@@ -174,6 +175,7 @@ async function transactDocuments<T>(
           for (const record of result.outboxRecords ?? []) outbox.add({ ...record, sequence: ++sequence });
           metadata.put({ ...previous, lastOutboxSequence: sequence });
         };
+        request.onerror = () => abort(request.error ?? new Error('Could not update outbox metadata'));
       }
       finished = true;
     }).catch(abort);
@@ -188,6 +190,7 @@ export async function readAllLocalDocuments(prefix?: string): Promise<StoredDocu
     const request = prefix
       ? store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))
       : store.getAll();
+    request.onerror = () => reject(request.error ?? new Error('Could not read device documents'));
     transaction.oncomplete = () => resolve((request.result as StoredDocument[]) ?? []);
     transaction.onabort = () => reject(transaction.error ?? new Error('Could not read device documents'));
   });
@@ -201,6 +204,7 @@ export async function countLocalDocuments(prefix?: string): Promise<number> {
     const request = prefix
       ? store.count(IDBKeyRange.bound(prefix, `${prefix}\uffff`))
       : store.count();
+    request.onerror = () => reject(request.error ?? new Error('Could not count device documents'));
     transaction.oncomplete = () => resolve(typeof request.result === 'number' ? request.result : 0);
     transaction.onabort = () => reject(transaction.error ?? new Error('Could not count device documents'));
   });

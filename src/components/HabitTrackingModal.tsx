@@ -209,10 +209,11 @@ export function HabitTrackingModal({
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isOpen) return;
+    const panelNode = panel.current;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeButton.current?.focus({ preventScroll: true });
     return () => {
-      if (opener?.isConnected && panel.current?.contains(document.activeElement)) opener.focus({ preventScroll: true });
+      if (opener?.isConnected && panelNode?.contains(document.activeElement)) opener.focus({ preventScroll: true });
     };
   }, [isOpen]);
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);

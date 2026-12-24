@@ -42,7 +42,7 @@ function StartupReadinessTracker() {
     }
     reportStartupStep(
       'data',
-      dataReady ? 'complete' : 'fallback',
+      dataReady ? 'complete' : 'running',
       dataReady ? 'Saved workspace data is ready' : 'Saved records are loading in the app',
       run.runId,
     );

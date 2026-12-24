@@ -21,10 +21,12 @@ export interface EraseAllLocalDataDeps {
   clearBufferedWrites: () => void;
   deleteDesktopSnapshots: (uids: string[]) => Promise<void>;
   stopNativeAlerts: () => Promise<void>;
+  terminateCloudDb?: () => Promise<void>;
+  unregisterServiceWorkers?: () => Promise<void>;
   clearLocalCache: () => void;
   clearWebStorage: () => void;
   closeDatabase: () => Promise<void>;
-  deleteIndexedDatabases: (names: string[]) => Promise<void>;
+  deleteIndexedDatabases: (names: string[]) => Promise<string[] | void>;
   listIndexedDatabases: () => Promise<string[]>;
   clearBrowserCaches: () => Promise<void>;
   reloadApp: () => void;
@@ -38,27 +40,27 @@ export function buildDatabaseDeleteList(discovered: string[]): string[] {
   return Array.from(unique);
 }
 
-function deleteOneDatabase(name: string, timeoutMs = 1500): Promise<void> {
+function deleteOneDatabase(name: string, timeoutMs = 2500): Promise<{ name: string; status: 'deleted' | 'blocked' | 'error' }> {
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') {
-      resolve();
+      resolve({ name, status: 'deleted' });
       return;
     }
     let settled = false;
-    const finish = () => {
+    const finish = (status: 'deleted' | 'blocked' | 'error') => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
-      resolve();
+      resolve({ name, status });
     };
-    const timer = window.setTimeout(finish, timeoutMs);
+    const timer = window.setTimeout(() => finish('blocked'), timeoutMs);
     try {
       const request = indexedDB.deleteDatabase(name);
-      request.onsuccess = finish;
-      request.onerror = finish;
-      request.onblocked = finish;
+      request.onsuccess = () => finish('deleted');
+      request.onerror = () => finish('error');
+      request.onblocked = () => finish('blocked');
     } catch {
-      finish();
+      finish('error');
     }
   });
 }
@@ -84,6 +86,28 @@ async function defaultClearBrowserCaches(): Promise<void> {
     await Promise.all(keys.map((key) => window.caches.delete(key).catch(() => false)));
   } catch {
     // Cache Storage is optional and may be blocked in restricted contexts.
+  }
+}
+
+async function defaultUnregisterServiceWorkers(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister().catch(() => false)));
+  } catch {
+    // Service worker teardown is best-effort in restricted contexts.
+  }
+}
+
+async function defaultTerminateCloudDb(): Promise<void> {
+  try {
+    const [{ terminate }, { db }] = await Promise.all([
+      import('firebase/firestore'),
+      import('@/lib/firebase'),
+    ]);
+    await terminate(db);
+  } catch {
+    // Firestore may already be terminated or uninitialized in offline/device-only launches.
   }
 }
 
@@ -117,13 +141,20 @@ export async function eraseAllLocalAppDataWithDeps(deps: EraseAllLocalDataDeps):
     await deps.signOut().catch(() => {});
   }
 
+  // Release Firestore's IndexedDB locks before deleting discovered databases so cached cloud data is actually erased.
+  await deps.terminateCloudDb?.().catch(() => {});
   deps.clearLocalCache();
   deps.clearWebStorage();
 
   await deps.closeDatabase().catch(() => {});
   const discovered = await deps.listIndexedDatabases().catch(() => []);
-  await deps.deleteIndexedDatabases(buildDatabaseDeleteList(discovered)).catch(() => {});
+  const blocked = await deps.deleteIndexedDatabases(buildDatabaseDeleteList(discovered)).catch(() => [] as string[]);
+  await deps.unregisterServiceWorkers?.().catch(() => {});
   await deps.clearBrowserCaches().catch(() => {});
+
+  if (Array.isArray(blocked) && blocked.length > 0) {
+    throw new Error(`Could not finish erasing ${blocked.join(', ')} while another tab or window holds it open. Close other karmyatra. tabs and retry.`);
+  }
 
   deps.reloadApp();
 }
@@ -146,6 +177,8 @@ export async function eraseAllLocalAppData(options: {
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('stop_native_alerts');
     },
+    terminateCloudDb: defaultTerminateCloudDb,
+    unregisterServiceWorkers: defaultUnregisterServiceWorkers,
     clearLocalCache: () => {
       localCache.clearAllCache();
     },
@@ -164,7 +197,8 @@ export async function eraseAllLocalAppData(options: {
     closeDatabase: closeLocalDatabase,
     listIndexedDatabases: defaultListIndexedDatabases,
     deleteIndexedDatabases: async (names) => {
-      await Promise.all(names.map((name) => deleteOneDatabase(name)));
+      const results = await Promise.all(names.map((name) => deleteOneDatabase(name)));
+      return results.filter((entry) => entry.status !== 'deleted').map((entry) => entry.name);
     },
     clearBrowserCaches: defaultClearBrowserCaches,
     reloadApp: defaultReloadApp,

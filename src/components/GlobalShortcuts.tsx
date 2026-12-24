@@ -247,11 +247,12 @@ export function GlobalShortcuts() {
     };
     let restorationFrame = 0;
     const checkOrphanedFocus = () => {
+      if (restorationFrame || document.visibilityState === 'hidden') return;
       const currentTarget = taskAnchor.current;
       const orphanedListItem = Boolean(currentTarget && !currentTarget.isConnected);
       const active = document.activeElement;
-      const orphanedActive = lastValidTarget !== null && isOrphanedKeyboardFocus(active);
-      if ((!orphanedListItem && !orphanedActive) || restorationFrame) return;
+      const orphanedActive = !orphanedListItem && lastValidTarget !== null && isOrphanedKeyboardFocus(active);
+      if (!orphanedListItem && !orphanedActive) return;
       const removed = currentTarget;
       restorationFrame = requestAnimationFrame(() => {
         restorationFrame = 0;

@@ -313,27 +313,40 @@ function useTasksState(): UseTasksReturn {
         ...(docSnap.data() as Omit<SegmentTask, 'id'>),
       }));
 
+    let disposed = false;
+    let flushScheduled = false;
+    const applyHotSlices = () => {
+      flushScheduled = false;
+      if (disposed || activeUid.current !== uid) return;
+      const hotUnion = buildHotUnion();
+      setTasks(buildMergedTasks(hotUnion));
+      if (readySlices.size === hotQueries.length) {
+        localCache.set(uid, 'segmentTasks', hotUnion);
+        setLoading(false);
+        setError(null);
+      } else if (freshCached !== null || hotUnion.length > 0) {
+        setLoading(false);
+        setError(null);
+      }
+    };
+    const scheduleSliceFlush = () => {
+      if (flushScheduled) return;
+      flushScheduled = true;
+      queueMicrotask(applyHotSlices);
+    };
+
     const unsubscribers = hotQueries.map(([sliceName, sliceQuery]) =>
       onSnapshot(
         sliceQuery,
         (snapshot) => {
-          if (activeUid.current !== uid) return;
+          if (disposed || activeUid.current !== uid) return;
           hotSlicesRef.current.delete('cached');
           hotSlicesRef.current.set(sliceName, mapDocs(snapshot.docs));
           readySlices.add(sliceName);
-          const hotUnion = buildHotUnion();
-          setTasks(buildMergedTasks(hotUnion));
-          if (readySlices.size === hotQueries.length) {
-            localCache.set(uid, 'segmentTasks', hotUnion);
-            setLoading(false);
-            setError(null);
-          } else if (freshCached !== null || hotUnion.length > 0) {
-            setLoading(false);
-            setError(null);
-          }
+          scheduleSliceFlush();
         },
         (err) => {
-          if (activeUid.current !== uid) return;
+          if (disposed || activeUid.current !== uid) return;
           if (isTransientNetworkError(err) && latestTasks.current.length > 0) {
             console.warn('[useTasks] Transient network pause while using cached tasks.');
           } else {
@@ -351,7 +364,7 @@ function useTasksState(): UseTasksReturn {
     const unsubscribeTemplates = onSnapshot(
       qTemplates,
       (snapshot) => {
-        if (activeUid.current !== uid) return;
+        if (disposed || activeUid.current !== uid) return;
         const fetched: TaskTemplate[] = snapshot.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<TaskTemplate, 'id'>),
@@ -365,6 +378,7 @@ function useTasksState(): UseTasksReturn {
     );
 
     return () => {
+      disposed = true;
       for (const unsub of unsubscribers) unsub();
       unsubscribeTemplates();
     };

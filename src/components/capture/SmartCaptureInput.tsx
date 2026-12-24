@@ -173,7 +173,7 @@ export function SmartCaptureInput({
   const feedbackId = useId();
   const { categories, addCategory } = useCategories();
   const { segments } = useHabits();
-  const availableSegments: TimeSegment[] = segments || [];
+  const availableSegments = useMemo<TimeSegment[]>(() => segments ?? [], [segments]);
 
   const placeCaretAtPromptStart = () => {
     const input = inputRef.current;

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { useViewportWidth } from '@/hooks/useViewportWidth';
 import { keepFloatingLayersInside } from '@/utils/floatingLayer';
 import { resolvePopupLayout, type PopupColumns } from '@/utils/popupLayout';
+import { registerOpenDialog } from '@/hooks/useOpenDialog';
 import './responsive-popup.css';
 
 type PopupLayout = 'stage' | 'standard' | 'wide' | 'fullscreen' | 'drawer';
@@ -43,6 +44,7 @@ const Content = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content
       layout: popupLayout === 'drawer' ? 'drawer' : 'dialog',
       columns: popupColumns ?? 1,
     });
+    React.useEffect(() => registerOpenDialog(), []);
     return (
       <DialogPrimitive.Content
         ref={ref}

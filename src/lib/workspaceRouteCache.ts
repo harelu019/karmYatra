@@ -49,12 +49,14 @@ export function pruneInactiveWorkspaceRoutes(
   retentionMs: number | null = INACTIVE_WORKSPACE_UNMOUNT_MS,
 ): RetainedWorkspaceRoute[] {
   const activeKey = workspaceRouteKey(activeLocation);
-  return routes.filter(route =>
+  const next = routes.filter(route =>
     canRetain(route.location) && (workspaceRouteKey(route.location) === activeKey ||
     retentionMs === null ||
     route.inactiveSince === null ||
     now - route.inactiveSince < retentionMs)
   );
+  // Keep referential equality when nothing expired so focus/visibility listeners avoid empty re-renders.
+  return next.length === routes.length ? routes : next;
 }
 
 /** Redirect-only URLs should never leave a hidden redirect mounted in the app. */

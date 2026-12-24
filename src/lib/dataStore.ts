@@ -230,7 +230,11 @@ function fieldValue(data: Record<string, any>, field: string): any {
 }
 function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unknown> | undefined, pending = false) {
   return { id: ref.id, ref, exists: () => data !== undefined, data: () => data ? revive(data) : undefined,
-    get: (field: string) => data ? fieldValue(revive(data), field) : undefined,
+    get: (field: string) => {
+      if (!data) return undefined;
+      const raw = fieldValue(data, field);
+      return raw === undefined ? undefined : revive(raw);
+    },
     metadata: { fromCache: !localPath(ref.path) && (isCloudWriteOffline() || !confirmedCloudPaths.has(ref.path)), hasPendingWrites: pending, isEqual: () => false } };
 }
 function normalizeCloudRecord(value: Record<string, unknown> | undefined): Record<string, unknown> | undefined {

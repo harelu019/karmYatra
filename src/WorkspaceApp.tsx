@@ -1,6 +1,6 @@
 // Owns workspace navigation, shared providers, and route retention. Shared timers and data stay above the screen cache.
 
-import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { FEATURES } from "@/lib/features";
 import { preloadRoutes } from "@/lib/routePreload";
@@ -177,7 +177,10 @@ function trackedLazyPage(
               reportStartupStep('route', 'complete', `${title} is ready`, current.runId);
               reportStartupStep('interactive', 'complete', `${title} is ready to use`, current.runId);
             }
-            activityRef.current?.complete(`${title} is ready.`);
+            if (activityRef.current) {
+              activityRef.current.complete(`${title} is ready.`);
+              activityRef.current = null;
+            }
           });
           return () => window.cancelAnimationFrame(frame);
         }, []);
@@ -241,11 +244,11 @@ function Router() {
   const immersiveActive = useImmersiveActive();
   const previousLocation = useRef(location);
   const routeTimers = useRef(new Map<string, number>());
-  const canRetainRoute = (candidate: string) => isRetainableWorkspaceRoute(candidate, {
+  const canRetainRoute = useCallback((candidate: string) => isRetainableWorkspaceRoute(candidate, {
     matrix: FEATURES.taskBoards && settings.showMatrixTab,
     trophies: settings.showTrophiesTab,
-  });
-  const getRouteRetentionMs = () => workspaceRouteRetentionMs(settings.unloadInactiveTabs);
+  }), [settings.showMatrixTab, settings.showTrophiesTab]);
+  const retentionMs = workspaceRouteRetentionMs(settings.unloadInactiveTabs);
   const [retainedRoutes, setRetainedRoutes] = useState<RetainedWorkspaceRoute[]>([
     { location, inactiveSince: null },
   ]);
@@ -261,61 +264,68 @@ function Router() {
     }
 
     setRetainedRoutes(routes => activateWorkspaceRoute(
-      pruneInactiveWorkspaceRoutes(routes, previous, now, canRetainRoute, getRouteRetentionMs()),
+      pruneInactiveWorkspaceRoutes(routes, previous, now, canRetainRoute, retentionMs),
       previous,
       location,
       now,
       canRetainRoute,
     ));
     previousLocation.current = location;
-  }, [location, settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs, settings.reduceMotion]);
+  }, [location, canRetainRoute, retentionMs]);
 
   useEffect(() => {
     // Normal mode keeps visited screens ready; low resource mode gives each a ten-second grace period.
-    for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
-    routeTimers.current.clear();
-    const retentionMs = getRouteRetentionMs();
+    const timers = routeTimers.current;
+    for (const timer of timers.values()) window.clearTimeout(timer);
+    timers.clear();
     if (retentionMs === null) return;
     const now = Date.now();
+    let hasExpired = false;
     for (const route of retainedRoutes) {
       const routeKey = workspaceRouteKey(route.location);
       if (routeKey === workspaceRouteKey(location) || route.inactiveSince === null) continue;
       const remainingMs = retentionMs - (now - route.inactiveSince);
       if (remainingMs <= 0) {
+        hasExpired = true;
+        continue;
+      }
+      timers.set(routeKey, window.setTimeout(() => {
+        timers.delete(routeKey);
         setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
           routes, previousLocation.current, Date.now(), canRetainRoute, retentionMs,
         ));
-        continue;
-      }
-      routeTimers.current.set(routeKey, window.setTimeout(() => {
-        routeTimers.current.delete(routeKey);
-        setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
-          routes, previousLocation.current, Date.now(), canRetainRoute, getRouteRetentionMs(),
-        ));
       }, remainingMs));
     }
+    if (hasExpired) {
+      setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
+        routes, previousLocation.current, Date.now(), canRetainRoute, retentionMs,
+      ));
+    }
     return () => {
-      for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
-      routeTimers.current.clear();
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
     };
-  }, [retainedRoutes, location, settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs]);
+  }, [retainedRoutes, location, canRetainRoute, retentionMs]);
 
-  useEffect(() => () => {
-    for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
-    routeTimers.current.clear();
+  useEffect(() => {
+    const timers = routeTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
     // Background browser and WebView timers may be delayed, so remove old screens when the app returns.
     const pruneExpiredScreens = () => setRetainedRoutes(routes =>
-      pruneInactiveWorkspaceRoutes(routes, previousLocation.current, Date.now(), canRetainRoute, getRouteRetentionMs()));
+      pruneInactiveWorkspaceRoutes(routes, previousLocation.current, Date.now(), canRetainRoute, retentionMs));
     document.addEventListener('visibilitychange', pruneExpiredScreens);
     window.addEventListener('focus', pruneExpiredScreens);
     return () => {
       document.removeEventListener('visibilitychange', pruneExpiredScreens);
       window.removeEventListener('focus', pruneExpiredScreens);
     };
-  }, [settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs]);
+  }, [canRetainRoute, retentionMs]);
 
   useEffect(() => {
     if (!shouldPreloadWorkspaceRoutes(settings.preloadCommonScreens, settings.performanceMode)) return;

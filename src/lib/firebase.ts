@@ -7,14 +7,36 @@ import {
 import { getApps, initializeApp } from "firebase/app";
 import { installFirebaseNetworkResilience } from "./firebaseNetwork";
 
-// Your web app's Firebase configuration
+const REQUIRED_ENV = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+} as const;
+
+export const missingFirebaseEnvVars = Object.entries({
+  VITE_FIREBASE_API_KEY: REQUIRED_ENV.apiKey,
+  VITE_FIREBASE_AUTH_DOMAIN: REQUIRED_ENV.authDomain,
+  VITE_FIREBASE_PROJECT_ID: REQUIRED_ENV.projectId,
+  VITE_FIREBASE_APP_ID: REQUIRED_ENV.appId,
+})
+  .filter(([, value]) => !value || !String(value).trim())
+  .map(([key]) => key);
+
+export const isFirebaseConfigured = missingFirebaseEnvVars.length === 0;
+
+// Never fall back to production credentials when environment variables are absent.
+// An explicit unconfigured placeholder keeps the on-device IndexedDB workspace usable
+// while blocking accidental cloud traffic until VITE_FIREBASE_* variables are provided.
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDrWoK3Y1_DevKdphCyhU8yC_NoO9FkzG8",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "journalsabhitak.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "journalsabhitak",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "journalsabhitak.firebasestorage.app",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "664744074166",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:664744074166:web:b4b51db779c4d5c5a67f17",
+  apiKey: REQUIRED_ENV.apiKey || "unconfigured",
+  authDomain: REQUIRED_ENV.authDomain || "unconfigured.invalid",
+  projectId: REQUIRED_ENV.projectId || "karmyatra-unconfigured",
+  storageBucket: REQUIRED_ENV.storageBucket || "karmyatra-unconfigured.invalid",
+  messagingSenderId: REQUIRED_ENV.messagingSenderId || "0",
+  appId: REQUIRED_ENV.appId || "1:0:web:unconfigured",
 };
 
 const app = getApps().find((candidate) => candidate.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
@@ -36,7 +58,9 @@ export const db = initializeFirestore(app, {
   }),
 });
 
-installFirebaseNetworkResilience(db);
+if (isFirebaseConfigured) {
+  installFirebaseNetworkResilience(db);
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope("profile");

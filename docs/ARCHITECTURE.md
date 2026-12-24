@@ -29,7 +29,8 @@ Browser tabs and Tauri WebViews run the same policy code. Timer and browser back
 Feature screens call shared domain hooks in `src/hooks/`. Hooks expose the workspace data and route operations through `src/lib/dataStore.ts`, which is the boundary between app logic and storage:
 
 - A local/device workspace reads and writes through the IndexedDB-backed adapters in `src/lib/storage/`.
-- A signed-in account uses Firestore. Local snapshots and queued mutations support responsive offline behavior; account sync reconciles queued writes when the active account is available again.
+- A signed-in account uses Firestore (protected by versioned `firestore.rules` and `firebase.json`, configured via `VITE_FIREBASE_*` environment variables). Local snapshots and queued mutations support responsive offline behavior; account sync (`src/lib/accountSync.ts`) reconciles queued writes through a path-scoped outbox (including Break sessions) so a conflicted record does not stall unrelated writes.
+- High-volume live subscriptions (`segmentTasks`, `focusSessions`, `reflections`, `chillSessions`) stay bounded to `HOT_DATA_WINDOW_DAYS`, loading older history on demand.
 - `src/lib/localCache.ts` and `src/lib/storage/deviceState.ts` provide caches and device preferences. Avoid making large synchronous collections the source of truth in Web Storage.
 - `src/context/SettingsContext.tsx` combines account-level settings with device-specific settings. Visual low-resource mode, reduced motion, inactive-tab unloading, and route preloading are device-specific preferences.
 - Keep subscription ownership in shared providers/hooks and close listeners when owners change. This avoids duplicate Firestore and native subscriptions during route changes.
@@ -45,7 +46,7 @@ The Rust crate in `src-tauri/` also owns desktop lifecycle, native notifications
 - `vite.config.ts` builds the web/PWA frontend and defines shared aliases and bundle chunks. `src/sw.js` controls offline shell caching and web update behavior.
 - `npm run build:tauri` sets `TAURI_BUILD=1`, so Vite emits relative asset paths and disables PWA service-worker generation.
 - `npm run tauri:build` invokes the Tauri CLI for the current host OS and produces that platform's bundle.
-- `.github/workflows/verify-platforms.yml` runs frontend checks and build-artifact checks, then runs native tests and a desktop bundle build on Linux, Windows, and macOS.
+- `.github/workflows/verify-platforms.yml` runs frontend checks (`npm ci`, version check, typecheck, lint, tests, build) and build-artifact checks, then runs native tests and desktop bundle builds on Linux and Windows.
 
 ## Useful source areas
 

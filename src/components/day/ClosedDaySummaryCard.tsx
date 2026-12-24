@@ -130,6 +130,8 @@ export function ClosedDaySummaryCard({
     toast.success('Added task for tomorrow.');
   };
 
+  const reflectionRating = journalRatingOutOfFive(reflection) ?? 0;
+  const reflectionScale = journalRatingScale(reflection);
   const snapshot = useMemo(() => {
     if (dayRecord.summarySnapshot) return dayRecord.summarySnapshot;
     return buildDayReviewSummary({
@@ -142,8 +144,8 @@ export function ClosedDaySummaryCard({
       habits,
       history: historyLogs,
       priorities: dayRecord.topPriorities ?? [],
-      rating: journalRatingOutOfFive(reflection) ?? 0,
-      ratingScale: journalRatingScale(reflection),
+      rating: reflectionRating,
+      ratingScale: reflectionScale,
       categories: allCategories,
     });
   }, [
@@ -157,7 +159,8 @@ export function ClosedDaySummaryCard({
     tasks,
     habits,
     historyLogs,
-    reflection?.rating,
+    reflectionRating,
+    reflectionScale,
     allCategories,
   ]);
 

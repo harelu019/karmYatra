@@ -225,7 +225,6 @@ export default defineConfig({
           if (id.includes("node_modules/react-day-picker")) return "vendor-day-picker";
           if (id.includes("node_modules/date-fns")) return "vendor-dates";
           if (id.includes("node_modules/cmdk")) return "vendor-cmdk";
-          if (id.includes("node_modules/zod")) return "vendor-zod";
         },
       },
     },
