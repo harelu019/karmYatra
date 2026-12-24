@@ -70,10 +70,15 @@ export function unlinkedFocusCategoryFields(): { categoryId: null; subject: Focu
   return { categoryId: null, subject: null };
 }
 
+export type ActiveTaskUnavailableReason = 'completed' | 'dropped' | 'removed';
+
 /**
  * Plans the exact state transition when the currently linked task finishes, is
  * dropped, or is removed from the workspace.
- * - If another eligible task is waiting in the queue, promotes it seamlessly.
+ * - On completion (`reason === 'completed'`) with a running focus phase, always pauses
+ *   the timer at `now` and pre-selects the next eligible queued task (when present)
+ *   so the user chooses when to start it via Resume.
+ * - For dropped/removed tasks with another eligible queued item, promotes it seamlessly.
  * - Otherwise clears task fields and resets category to Uncategorized (unless a habit is linked).
  * - If a focus phase was running and unattached focus is disallowed (and no habit is linked),
  *   pauses the timer at `now` and signals the UI to prompt for a new item.
@@ -85,6 +90,7 @@ export function planActiveTaskUnavailable(
   allowUnlinkedFocus: boolean,
   now: number,
   nextSubject: FocusSubject | null = null,
+  reason: ActiveTaskUnavailableReason = 'removed',
 ): {
   nextSession: ActiveFocusSession;
   pausedForTarget: boolean;
@@ -96,16 +102,18 @@ export function planActiveTaskUnavailable(
     : {};
 
   if (nextTarget) {
+    const pauseForCompletion = reason === 'completed' && session.phase === 'focus' && session.status === 'running';
     return {
       nextSession: {
         ...session,
         ...clock,
         ...focusTaskFields(nextTarget),
         subject: nextTarget.categoryId ? nextSubject : null,
+        status: pauseForCompletion ? 'paused' : session.status,
         focusQueue: remainingQueue,
         focusQueueAtEnd: false,
       },
-      pausedForTarget: false,
+      pausedForTarget: pauseForCompletion,
       shouldPromptPicker: false,
     };
   }

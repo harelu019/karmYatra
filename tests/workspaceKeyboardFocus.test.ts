@@ -108,3 +108,49 @@ test('resolveFocusTasksTarget keeps Today and Tasks views/dates in place and nav
   assert.equal(peekPendingFocusTasksScope(), null);
   assert.equal(consumePendingFocusTodayTasks(), false);
 });
+
+test('resolveTaskFocusReturnTarget prefers visible opener, matches data-task-id or data-keyboard-item, and skips inert nodes', async () => {
+  const { resolveTaskFocusReturnTarget } = await import('../src/utils/workspaceKeyboardFocus');
+  const makeEl = (attrs: { connected?: boolean; inert?: boolean; rects?: number } = {}) =>
+    ({
+      isConnected: attrs.connected ?? true,
+      closest: (sel: string) => (attrs.inert && sel.includes('[inert]') ? {} : null),
+      getClientRects: () => ({ length: attrs.rects ?? 1 }),
+    }) as unknown as HTMLElement;
+
+  const opener = makeEl();
+  const byTaskId = makeEl();
+  const byKeyboardItem = makeEl();
+  const firstVisible = makeEl();
+  const fallback = makeEl();
+  const root = {
+    querySelectorAll: (selector: string) => {
+      if (selector.includes('data-task-id="task-1"')) return [byTaskId];
+      if (selector.includes('data-keyboard-item="task-1"')) return [byKeyboardItem];
+      if (selector === '[data-keyboard-item][data-task-open]') return [firstVisible];
+      return [];
+    },
+  } as unknown as ParentNode;
+
+  assert.equal(resolveTaskFocusReturnTarget({ opener, root, taskId: 'task-1', fallback }), opener);
+  assert.equal(
+    resolveTaskFocusReturnTarget({ opener: makeEl({ inert: true }), root, taskId: 'task-1', fallback }),
+    byTaskId,
+  );
+  assert.equal(
+    resolveTaskFocusReturnTarget({ opener: makeEl({ connected: false }), root, taskId: 'task-1', fallback }),
+    byTaskId,
+  );
+  assert.equal(
+    resolveTaskFocusReturnTarget({ opener: null, root, taskId: 'missing', fallback, allowFallback: false }),
+    null,
+  );
+  assert.equal(
+    resolveTaskFocusReturnTarget({ opener: null, root, taskId: 'missing', fallback, allowFallback: true }),
+    fallback,
+  );
+  assert.equal(
+    resolveTaskFocusReturnTarget({ opener: null, root, taskId: 'missing', fallback: null, allowFallback: true }),
+    firstVisible,
+  );
+});

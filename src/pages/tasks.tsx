@@ -28,6 +28,7 @@ import { useSubtaskPick } from '@/hooks/useSubtaskPick';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { useRecordedMinutesByTaskId, useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { focusTaskTarget } from '@/utils/focusQueue';
+import { scheduleTaskFocusRestore } from '@/utils/workspaceKeyboardFocus';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
@@ -316,7 +317,11 @@ export default function TasksPage() {
   }, [updateRoute]);
 
   const lastInspectedId = useRef('');
+  const cancelRestoreFocusRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cancelRestoreFocusRef.current?.(); }, []);
   const inspectRow = useCallback((id: string, source: HTMLButtonElement) => {
+    cancelRestoreFocusRef.current?.();
+    cancelRestoreFocusRef.current = null;
     openerRef.current = source;
     lastInspectedId.current = id;
     updateRoute({ taskId: id });
@@ -324,17 +329,16 @@ export default function TasksPage() {
 
   const restoreFocus = useCallback(() => {
     const fallbackId = lastInspectedId.current;
-    requestAnimationFrame(() => {
-      const target = openerRef.current;
-      if (target?.isConnected) {
-        target.focus({ preventScroll: true });
-      } else if (fallbackId) {
-        const rowTarget = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(fallbackId)}"]`);
-        (rowTarget ?? titleRef.current)?.focus({ preventScroll: true });
-      } else {
-        titleRef.current?.focus({ preventScroll: true });
-      }
-      openerRef.current = null;
+    cancelRestoreFocusRef.current?.();
+    cancelRestoreFocusRef.current = scheduleTaskFocusRestore({
+      getOpener: () => openerRef.current,
+      getRoot: () => tasksRef.current,
+      taskId: fallbackId,
+      fallback: () => titleRef.current,
+      onSettled: () => {
+        openerRef.current = null;
+        cancelRestoreFocusRef.current = null;
+      },
     });
   }, []);
 

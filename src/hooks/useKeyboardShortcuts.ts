@@ -160,6 +160,7 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'list:delete', label: 'Delete focused task, block or event', key: 'Backspace' },
   { id: 'list:actions', label: 'Open focused item actions', key: 'Shift+F10' },
   { id: 'list:startFocus', label: 'Start Focus on selected task', key: 'Alt+Enter' },
+  { id: 'list:assignUntracked', label: 'Allocate untracked time to selected task', key: 'Alt+S' },
   { id: 'list:moveUp', label: 'Move item up', key: 'Alt+ArrowUp' },
   { id: 'list:moveDown', label: 'Move item down', key: 'Alt+ArrowDown' },
   { id: 'schedule:earlier', label: 'Move calendar item earlier', key: 'Alt+ArrowUp' },

@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
+import { useImmersiveActive } from '@/hooks/useImmersiveActive';
 import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -37,7 +38,8 @@ interface Props {
   endedAt: number;
   targetDateId?: string;
   allowTimeAdjustment?: boolean;
-  onAssigned: () => void;
+  initialTaskId?: string;
+  onAssigned: (assignedEndMs?: number) => void;
   canAssign: () => boolean;
 }
 
@@ -102,17 +104,20 @@ function AssignUntrackedForm({
   endedAt,
   targetDateId,
   allowTimeAdjustment = false,
+  initialTaskId,
   onAssigned,
   canAssign,
 }: Props) {
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
+  const immersiveActive = useImmersiveActive();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const effectiveDateId = targetDateId || todayId;
   const isTargetToday = effectiveDateId === todayId;
   const { user } = useAuth();
   const { settings } = useSettings();
   const {
+    allTasks,
     todayTasks,
     overdueTasks,
     getTasksForDates,
@@ -139,14 +144,43 @@ function AssignUntrackedForm({
     [effectiveDateId, todayId, todayTasks, getTasksForDates],
   );
 
-  const buckets = useMemo(
+  const rawBuckets = useMemo(
     () => buildUntrackedTaskBuckets({ todayTasks: dayCandidateTasks, overdueTasks, todayId: effectiveDateId }),
     [dayCandidateTasks, overdueTasks, effectiveDateId],
   );
 
+  // If invoked via Alt+S from a task outside today/overdue (e.g. Upcoming/Backlog), include it so it can still receive time.
+  const buckets = useMemo(() => {
+    if (!initialTaskId) return rawBuckets;
+    const inBuckets =
+      rawBuckets.today.some((item) => item.id === initialTaskId)
+      || rawBuckets.overdue.some((item) => item.id === initialTaskId)
+      || rawBuckets.completed.some((item) => item.id === initialTaskId);
+    if (inBuckets) return rawBuckets;
+    const found = allTasks.find((item) => item.id === initialTaskId);
+    if (!found) return rawBuckets;
+    if (found.status === 'finished') {
+      return { ...rawBuckets, completed: [found, ...rawBuckets.completed] };
+    }
+    return { ...rawBuckets, today: [found, ...rawBuckets.today] };
+  }, [rawBuckets, initialTaskId, allTasks]);
+
   const totalCandidateCount = buckets.today.length + buckets.overdue.length + buckets.completed.length;
-  const initialTab = useMemo(() => pickInitialUntrackedTab(buckets), []);
+  const initialTab = useMemo<UntrackedTaskTab>(() => {
+    if (initialTaskId) {
+      if (buckets.today.some((item) => item.id === initialTaskId)) return 'today';
+      if (buckets.overdue.some((item) => item.id === initialTaskId)) return 'overdue';
+      if (buckets.completed.some((item) => item.id === initialTaskId)) return 'completed';
+    }
+    return pickInitialUntrackedTab(buckets);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const initialList = buckets[initialTab];
+  const resolvedInitialTaskId = useMemo(() => {
+    if (initialTaskId && buckets[initialTab].some((item) => item.id === initialTaskId)) return initialTaskId;
+    return initialList[0]?.id ?? '';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const initialStartClock = useMemo(() => toClockInput(startedAt), [startedAt]);
   const initialEndClock = useMemo(() => toClockInput(endedAt), [endedAt]);
@@ -158,7 +192,7 @@ function AssignUntrackedForm({
   const [goalId, setGoalId] = useState('');
   const [taskTab, setTaskTab] = useState<UntrackedTaskTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
-  const [taskId, setTaskId] = useState<string>(initialList[0]?.id ?? '');
+  const [taskId, setTaskId] = useState<string>(resolvedInitialTaskId);
   const [title, setTitle] = useState('');
   const [focusNotes, setFocusNotes] = useState('');
   const [breakRating, setBreakRating] = useState<number | undefined>(undefined);
@@ -371,7 +405,7 @@ function AssignUntrackedForm({
         );
         if (!record) throw new Error('Invalid untracked interval');
         saveChill(record);
-        onAssigned();
+        onAssigned(clampedEndMs);
         toast.success('Untracked time logged as Break');
         return;
       }
@@ -386,7 +420,7 @@ function AssignUntrackedForm({
           categoryId: selectedHabit.categoryId ?? null,
           notes: focusNotes.trim() || 'Assigned from untracked time',
         });
-        onAssigned();
+        onAssigned(clampedEndMs);
         toast.success(`Time assigned to ${selectedHabit.name}`);
         return;
       }
@@ -400,7 +434,7 @@ function AssignUntrackedForm({
           goalId: selectedGoal.id, goalTitle: selectedGoal.title,
           notes: focusNotes.trim() || 'Assigned from untracked time',
         });
-        onAssigned();
+        onAssigned(clampedEndMs);
         toast.success(`Time assigned to ${selectedGoal.title}`);
         return;
       }
@@ -440,7 +474,7 @@ function AssignUntrackedForm({
         subject: taskCategory?.name ?? null,
         notes: focusNotes.trim() || 'Assigned from untracked time',
       });
-      onAssigned();
+      onAssigned(clampedEndMs);
       toast.success('Time assigned to ' + task.title);
     };
     try {
@@ -475,8 +509,12 @@ function AssignUntrackedForm({
         contextual
         contextualSide="top"
         anchorElement={anchorElement}
-        overlayClassName="z-50 bg-black/50"
-        className="z-[52] flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0"
+        data-floating-layer="true"
+        overlayClassName={immersiveActive ? "z-[10030] bg-black/55" : "z-50 bg-black/50"}
+        className={cn(
+          "flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0",
+          immersiveActive ? "z-[10031]" : "z-[52]",
+        )}
         style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
       >
         <DialogHeader className="shrink-0 border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">

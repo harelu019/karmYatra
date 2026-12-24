@@ -176,6 +176,118 @@ export function scheduleBoundedTaskFocus(
   return cancel;
 }
 
+function escapeAttrValue(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
+  return value.replace(/["\\]/g, '\\$&');
+}
+
+/**
+ * Pure selector resolver for restoring focus to the task row that opened
+ * Task Details: prefers the live opener button, then looks up by task ID
+ * (matching both `data-task-id` and `data-keyboard-item` across Today/Tasks),
+ * then falls back to the caller-provided fallback element.
+ */
+export function resolveTaskFocusReturnTarget(options: {
+  opener: HTMLElement | null | undefined;
+  root: ParentNode | null | undefined;
+  taskId: string;
+  fallback?: HTMLElement | null;
+  allowFallback?: boolean;
+}): HTMLElement | null {
+  const { opener, root, taskId, fallback = null, allowFallback = true } = options;
+  const isFocusable = (el: HTMLElement | null | undefined): el is HTMLElement =>
+    Boolean(
+      el &&
+      el.isConnected &&
+      !el.closest('[inert], [hidden], [aria-hidden="true"], :disabled') &&
+      el.getClientRects().length > 0,
+    );
+
+  if (isFocusable(opener)) return opener;
+
+  if (root && taskId) {
+    const escaped = escapeAttrValue(taskId);
+    const byTaskId = visibleKeyboardElements(root, `[data-task-open][data-task-id="${escaped}"]`)[0];
+    if (isFocusable(byTaskId)) return byTaskId;
+    const byKeyboardItem = visibleKeyboardElements(root, `[data-task-open][data-keyboard-item="${escaped}"]`)[0];
+    if (isFocusable(byKeyboardItem)) return byKeyboardItem;
+  }
+
+  if (allowFallback) {
+    if (isFocusable(fallback)) return fallback;
+    if (root) {
+      const firstVisible = visibleKeyboardElements(root, '[data-keyboard-item][data-task-open]')[0];
+      if (isFocusable(firstVisible)) return firstVisible;
+    }
+  }
+  return null;
+}
+
+/**
+ * Restore both DOM focus and the persistent `data-keyboard-focused` highlight
+ * to the task row that opened Task Details after a sheet/panel closes.
+ * Retries for a bounded number of animation frames while exit animations or
+ * `inert` attributes clear, and cancels immediately if the user clicks elsewhere.
+ */
+export function scheduleTaskFocusRestore(options: {
+  getOpener: () => HTMLElement | null;
+  getRoot: () => HTMLElement | null;
+  taskId: string;
+  fallback?: () => HTMLElement | null;
+  maxFrames?: number;
+  onSettled?: () => void;
+}): () => void {
+  const maxFrames = options.maxFrames ?? 16;
+  let cancelled = false;
+  let rafId = 0;
+  let attempts = 0;
+
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    window.removeEventListener('pointerdown', cancel, true);
+  };
+
+  window.addEventListener('pointerdown', cancel, true);
+
+  const tick = () => {
+    if (cancelled) return;
+    const root = options.getRoot();
+    const rootBlocked = Boolean(root?.closest?.('[inert], [data-route-inactive]'));
+    if (!rootBlocked) {
+      const allowFallback = attempts >= maxFrames;
+      const target = resolveTaskFocusReturnTarget({
+        opener: options.getOpener(),
+        root,
+        taskId: options.taskId,
+        fallback: allowFallback ? (options.fallback?.() ?? null) : null,
+        allowFallback,
+      });
+      if (target && focusKeyboardElement(target)) {
+        options.onSettled?.();
+        cancel();
+        return;
+      }
+      if (allowFallback) {
+        options.onSettled?.();
+        cancel();
+        return;
+      }
+    }
+    attempts += 1;
+    if (attempts <= maxFrames) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      options.onSettled?.();
+      cancel();
+    }
+  };
+
+  rafId = requestAnimationFrame(tick);
+  return cancel;
+}
+
 export function focusTopmostWorkspaceItem(root: ParentNode | null): boolean {
   if (!root) return false;
   const primary = visibleKeyboardElements(root, '[data-keyboard-primary]')[0] ?? root;

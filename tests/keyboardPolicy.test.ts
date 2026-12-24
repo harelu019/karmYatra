@@ -145,3 +145,12 @@ test('focus:saveQueue defaults to Alt+S, matches Alt+S, and respects custom over
   const migrated = migrateKeyboardBindings(defaults, { __version: '5', 'focus:saveQueue': 'Alt+Enter' });
   assert.equal(migrated['focus:saveQueue'], 'Alt+Enter');
 });
+
+test('list:assignUntracked defaults to Alt+S and does not conflict with focus:saveQueue', () => {
+  assert.equal(shortcutBinding(defaults, 'list:assignUntracked'), 'Alt+S');
+  assert.equal(shortcutScopesOverlap('list:assignUntracked', 'focus:saveQueue'), false);
+  assert.equal(
+    shortcutMatches({ key: 's', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, code: 'KeyS' } as KeyboardEvent, 'Alt+S'),
+    true,
+  );
+});

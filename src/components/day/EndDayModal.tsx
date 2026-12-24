@@ -46,6 +46,7 @@ import { DayReviewGoals, DayReviewPromises } from "./DayReviewCommitments";
 import { shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
 import { getOccurrenceDate, getTaskSeriesId } from "@/utils/taskRecurrence";
 import { type DayReviewSection as DayReviewSectionKey } from "@/utils/dayReviewSections";
+import { captureFocusQueueSnapshot } from "@/utils/focusQueueLifecycle";
 import {
   formatCalendarSectionPreview,
   formatDayRatingPreview,
@@ -213,6 +214,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     stopChill,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
+    clearFocusQueue,
   } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
   const { allCategories } = useCategories();
@@ -678,6 +680,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           await setTopPrioritiesForDate(tomorrowId, pruned).catch(() => {});
         }
       }
+      const savedFocusQueue = captureFocusQueueSnapshot(activeSession, new Date().toISOString());
       // The dialog closes only after its full recovery intent is in IndexedDB.
       await queueDayReview(
         {
@@ -686,6 +689,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           triage: effectiveTriage,
           snapshot,
           pausedFocus: pausedFocusToSave,
+          savedFocusQueue,
           ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour)
             ? { ritual: { dateId: ritualDate } }
             : {}),
@@ -695,6 +699,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       );
       if (journalDraft.hasDraft && !queuedReflection) journalDraft.clearDraft(journalDraft.draft);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
+      if (savedFocusQueue) clearFocusQueue();
       setIsClosing(true);
       window.setTimeout(() => {
         onClose();

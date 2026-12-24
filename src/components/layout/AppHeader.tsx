@@ -155,23 +155,23 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
 
   return (
     <>
-      <header className="app-header sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
-        <div className="flex h-14 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+      <header className="app-header sticky top-0 z-20 w-full overflow-x-clip border-b border-border/50 bg-background/80 surface-tint">
+        <div className="flex h-14 min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <div className="flex min-w-0 shrink items-center gap-1.5 sm:gap-3">
             <button
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="md:hidden flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              className="md:hidden flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="flex items-center gap-2 whitespace-nowrap font-serif text-xl font-semibold tracking-tight text-foreground sm:text-2xl lg:text-[28px]">
+            <h1 className="flex min-w-0 items-center gap-2 whitespace-nowrap font-serif text-xl font-semibold tracking-tight text-foreground sm:text-2xl lg:text-[28px]">
               <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-xl bg-muted/60 p-1.5 ${headerInfo.color}`}>
                 <HeaderIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
-              <span>{headerInfo.titleNode ?? headerInfo.title}</span>
+              <span className="truncate">{headerInfo.titleNode ?? headerInfo.title}</span>
             </h1>
           </div>
 

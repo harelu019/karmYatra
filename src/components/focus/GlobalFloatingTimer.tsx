@@ -361,7 +361,7 @@ export function GlobalFloatingTimer() {
           data-floating-layer="true"
           onDragStart={(event) => event.preventDefault()}
           style={{ transform: `translate3d(${savedPosition.x}px, ${savedPosition.y}px, 0)` }}
-          className="ui-presence-fade fixed bottom-5 right-5 z-50 select-none pointer-events-auto"
+          className="ui-presence-fade fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] right-3 z-50 select-none pointer-events-auto md:bottom-5 md:right-5"
         >
           {minimized ? (
             /* Ultra-Compact Minimized Badge */

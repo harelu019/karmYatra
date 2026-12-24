@@ -259,6 +259,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       focusedItems = compact([
         resolve('list:complete', 'Toggle done'),
         resolve('list:startFocus', 'Start Focus'),
+        resolve('list:assignUntracked', 'Assign untracked time'),
         ...(cleanRoute === '/boards'
           ? []
           : [

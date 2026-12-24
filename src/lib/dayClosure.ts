@@ -159,6 +159,7 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
       closureRitual: input.ritual ? { kind: 'kaalchakra', acknowledgedAt: now } : null,
       intentionsForTomorrow: input.reflection.improve, summarySnapshot: closureData(input.snapshot), lastClosureId: id,
       keptTaskIds: input.tasks.filter(task => input.triage[task.id] === 'keep').map(task => task.id),
+      savedFocusQueue: input.savedFocusQueue ? closureData(input.savedFocusQueue) : null,
     },
   });
   if (writes.filter(write => !write.guard).length > 450) throw new Error('This review has too many changes to save together on this device. Move or drop some tasks first; a review can safely include up to 450 changes.');

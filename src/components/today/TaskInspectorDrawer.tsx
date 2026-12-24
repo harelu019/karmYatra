@@ -11,6 +11,7 @@ import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useSettings } from '@/context/SettingsContext';
+import { focusKeyboardElement } from '@/utils/workspaceKeyboardFocus';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskPriority } from '@/types/tasks';
 import { getOccurrenceDate, getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { parseLocalDateId } from '@/utils/localDate';
@@ -723,7 +724,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
         const target = openingControl.current;
         openingControl.current = null;
         if (onRestoreFocus) { event.preventDefault(); onRestoreFocus(); }
-        else if (target?.isConnected) { event.preventDefault(); target.focus({ preventScroll: true }); }
+        else if (target?.isConnected) { event.preventDefault(); focusKeyboardElement(target); }
       }}
       className="task-inspector flex h-full w-full max-w-[38rem] flex-col gap-0 overflow-hidden p-0 shadow-none sm:max-w-[38rem]">
       {content}

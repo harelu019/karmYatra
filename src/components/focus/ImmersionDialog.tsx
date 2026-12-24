@@ -3,6 +3,7 @@ import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { Minimize2 } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { beginImmersiveActivity } from '@/utils/immersiveActivity';
+import { getImmersionFullscreenController } from '@/lib/platform/immersionFullscreen';
 import { installZenBlackoutActivityListeners, ZEN_BLACKOUT_INACTIVITY_MS } from '@/utils/zenBlackout';
 
 export type ImmersionMode = 'focus' | 'cycle-break' | 'standalone-break';
@@ -48,6 +49,23 @@ export function ImmersionDialog({
   const immersionTheme = settings.immersionAppearance !== 'dark' && resolvedTheme === 'light' ? 'light' : 'dark';
   const [zenBlackout, setZenBlackout] = React.useState(false);
   React.useEffect(() => {
+    const controller = getImmersionFullscreenController();
+    const onFullscreenChange = () => controller.syncDocumentFullscreenChange();
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      void controller.exit();
+    };
+  }, []);
+  React.useEffect(() => {
+    const controller = getImmersionFullscreenController();
+    if (open && settings.immersionFullscreen) {
+      void controller.enter();
+    } else {
+      void controller.exit();
+    }
+  }, [open, settings.immersionFullscreen]);
+  React.useEffect(() => {
     if (!open || !settings.zenBlackoutEnabled) {
       setZenBlackout(false);
       return;
@@ -56,7 +74,17 @@ export function ImmersionDialog({
     const reset = () => {
       setZenBlackout(false);
       if (timeout) clearTimeout(timeout);
-      timeout = setTimeout(() => setZenBlackout(true), ZEN_BLACKOUT_INACTIVITY_MS);
+      const schedule = () => {
+        timeout = setTimeout(() => {
+          // Keep the calm scene visible while the user interacts with a dialog stacked above Zen.
+          if (document.querySelector('[role="dialog"][data-floating-layer="true"]')) {
+            schedule();
+            return;
+          }
+          setZenBlackout(true);
+        }, ZEN_BLACKOUT_INACTIVITY_MS);
+      };
+      schedule();
     };
     reset();
     const removeListeners = installZenBlackoutActivityListeners(document, document, reset);

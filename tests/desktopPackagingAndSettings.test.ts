@@ -98,4 +98,12 @@ test('Linux WebKitGTK runtime detection and native Wayland/tray parity guards st
 
   const surfacesCss = readFileSync('src/styles/surfaces.css', 'utf8');
   assert.match(surfacesCss, /html\[data-engine="webkitgtk"\]/);
+  assert.match(surfacesCss, /html\[data-engine="webkitgtk"\] \.tasks-rows > li/);
+
+  const tauriConf = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')) as {
+    app: { windows: Array<{ minWidth?: number; minHeight?: number }> };
+  };
+  const mainWin = tauriConf.app.windows[0];
+  assert.ok((mainWin.minWidth ?? 9999) <= 640, 'minWidth must allow half-width tiling without GTK min-size desync');
+  assert.ok((mainWin.minHeight ?? 9999) <= 640, 'minHeight must allow split tiling without GTK min-size desync');
 });

@@ -103,6 +103,7 @@ export interface LuminaSettings {
   breakInspirationEnabled: boolean;
   breakInspirationMode: "shared" | "separate";
   zenBlackoutEnabled: boolean;
+  immersionFullscreen: boolean;
   // Tasks & Commitments
   prioritizeTopTasksOnTop: boolean;
   defaultTaskDuration: number;

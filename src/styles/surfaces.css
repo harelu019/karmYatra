@@ -542,13 +542,14 @@ html[data-engine="webkitgtk"] :is(.end-day-panel.app-popup-surface, .today-journ
   background-image: none !important;
 }
 html[data-engine="webkitgtk"] .task-reorder-list > [data-task-reorder-row]:not([data-task-reorder-active]),
+html[data-engine="webkitgtk"] .tasks-rows > li,
 html[data-engine="webkitgtk"] #today-completed-tasks > li {
   content-visibility: visible;
   contain-intrinsic-size: auto;
 }
 html[data-engine="webkitgtk"] .page-glow {
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   background-size: 160% 120%;
 }
 html[data-engine="webkitgtk"] .app-panel,

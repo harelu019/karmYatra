@@ -545,6 +545,17 @@ export function GlobalShortcuts() {
         if (matches('list:actions') && menu) return trigger(() => menu.click());
         const focus = row?.querySelector<HTMLButtonElement>('[data-keyboard-start-focus]:not(:disabled)');
         if (matches('list:startFocus') && focus) return trigger(() => focus.click());
+        if (matches('list:assignUntracked')) {
+          const taskEl = focusedItem.matches('[data-task-id]')
+            ? focusedItem
+            : row?.querySelector<HTMLElement>('[data-task-open][data-task-id]') ?? null;
+          const taskId = taskEl?.dataset.taskId || taskEl?.dataset.focusedDeleteTask;
+          if (taskId) {
+            return trigger(() => window.dispatchEvent(new CustomEvent('karmyatra:assign-untracked-task', {
+              detail: { taskId, anchorElement: taskEl ?? focusedItem },
+            })));
+          }
+        }
       }
       const focusListBinding = shortcutBinding(bindings, 'nav:list');
       if (splitBinding(focusListBinding).length === 1 && matches('nav:list')) {

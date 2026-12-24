@@ -57,7 +57,7 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* Continue reading independent per-device preferences below. */ }
-  for (const key of ["reduceMotion", "unloadInactiveTabs", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled", "zenBlackoutEnabled"] as const) {
+  for (const key of ["reduceMotion", "unloadInactiveTabs", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled", "zenBlackoutEnabled", "immersionFullscreen"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
   if (parsed.colorfulBackgroundMode === 'adaptive' || parsed.colorfulBackgroundMode === 'static') result.colorfulBackgroundMode = parsed.colorfulBackgroundMode;
@@ -95,6 +95,7 @@ async function saveDeviceSettings(uid: string, settings: LuminaSettings): Promis
     globalQuickCaptureShortcut: settings.globalQuickCaptureShortcut,
     backupReminderEnabled: settings.backupReminderEnabled,
     zenBlackoutEnabled: settings.zenBlackoutEnabled,
+    immersionFullscreen: settings.immersionFullscreen,
   };
   const key = `${DEVICE_SETTINGS_KEY}:${uid || "device"}`;
   deviceStateStorage.setItem(key, JSON.stringify(values));

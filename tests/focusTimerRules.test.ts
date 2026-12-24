@@ -127,7 +127,7 @@ test('completing the active task with an empty queue pauses focus and prompts pi
   assert.equal(continued.nextSession.categoryId, null);
   assert.equal(continued.nextSession.subject, null);
 
-  // Queued next item: promotes immediately and keeps running.
+  // Queued next item on dropped/removed task: promotes immediately and keeps running.
   const promoted = planActiveTaskUnavailable(
     linkedRun,
     { taskId: 't2', taskTitle: 'Review PR', categoryId: 'cat-eng' },
@@ -135,6 +135,7 @@ test('completing the active task with an empty queue pauses focus and prompts pi
     false,
     21_000,
     'Engineering',
+    'dropped',
   );
   assert.equal(promoted.pausedForTarget, false);
   assert.equal(promoted.nextSession.status, 'running');
@@ -142,6 +143,25 @@ test('completing the active task with an empty queue pauses focus and prompts pi
   assert.equal(promoted.nextSession.categoryId, 'cat-eng');
   assert.equal(promoted.nextSession.subject, 'Engineering');
   assert.equal(promoted.nextSession.focusQueueAtEnd, false);
+
+  // Queued next item on task completion: pauses timer and pre-selects next queued task ready for Resume.
+  const pausedNext = planActiveTaskUnavailable(
+    linkedRun,
+    { taskId: 't2', taskTitle: 'Review PR', categoryId: 'cat-eng' },
+    [{ taskId: 't2', taskTitle: 'Review PR', categoryId: 'cat-eng' }],
+    false,
+    21_000,
+    'Engineering',
+    'completed',
+  );
+  assert.equal(pausedNext.pausedForTarget, true);
+  assert.equal(pausedNext.shouldPromptPicker, false);
+  assert.equal(pausedNext.nextSession.status, 'paused');
+  assert.equal(pausedNext.nextSession.taskId, 't2');
+  assert.equal(pausedNext.nextSession.categoryId, 'cat-eng');
+  assert.equal(pausedNext.nextSession.subject, 'Engineering');
+  assert.equal(pausedNext.nextSession.focusQueueAtEnd, false);
+  assert.equal(getElapsedSeconds(pausedNext.nextSession, 90_000), 20);
 
   // Habit attached: clearing the finished task keeps the habit session running.
   const withHabit: ActiveFocusSession = {

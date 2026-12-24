@@ -15,6 +15,11 @@ test('device settings and unchanged arrays do not produce account writes', () =>
     () => null,
   ), {});
   assert.deepEqual(accountSettingsPatch(
+    { immersionFullscreen: true },
+    { immersionFullscreen: false },
+    () => null,
+  ), {});
+  assert.deepEqual(accountSettingsPatch(
     { unloadInactiveTabs: false },
     { unloadInactiveTabs: true },
     () => null,

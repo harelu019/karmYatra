@@ -21,10 +21,10 @@ jobs:
       tag_name: ${{ steps.meta.outputs.tag_name }}
       release_title: ${{ steps.meta.outputs.release_title }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Validate release metadata and signing configuration
         id: meta
@@ -58,7 +58,10 @@ jobs:
             }
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag_name=${tag}\nrelease_title=karmyatra. ${tag}\n`);
           '
-      - run: npm ci
+      - name: Reconcile root-only lockfile version drift
+        run: node scripts/version-sync.mjs --sync-lockfiles
+      - name: Install dependencies
+        run: npm ci || npm install
       - name: Verify updater signing key, password, and public key match
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -97,16 +100,18 @@ jobs:
             bundle: appimage,deb
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
+      - name: Reconcile root-only lockfile version drift
+        run: node scripts/version-sync.mjs --sync-lockfiles
       - run: npm ci || npm install
       - run: node scripts/ensure-native-deps.mjs
       - run: npm run build:tauri

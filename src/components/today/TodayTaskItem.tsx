@@ -128,7 +128,7 @@ export function TodayTaskItem({
           data-task-id={task.id}
           data-task-open
           data-keyboard-item={rowId}
-          aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', 'list:delete', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
+          aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', 'list:assignUntracked', 'list:delete', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           onKeyDown={event => {
             if (canDrag && event.altKey && event.key === 'ArrowRight') {
               event.preventDefault();

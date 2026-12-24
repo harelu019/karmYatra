@@ -20,7 +20,7 @@ import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { useSettings } from "../context/SettingsContext";
 import { localCache } from "../lib/localCache";
-import { DayRecord, DayState, DaySummarySnapshot } from "../types/dayCycle";
+import { DayRecord, DayState, DaySummarySnapshot, SavedFocusQueueSnapshot } from "../types/dayCycle";
 import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
 import {
@@ -35,6 +35,11 @@ export type TaskPriorityPromoter = (
   priorityIds: readonly string[],
   options?: { label?: string; recordUndo?: boolean },
 ) => Promise<boolean>;
+
+export interface FocusQueueLifecycleHooks {
+  restoreQueue: (snapshot: SavedFocusQueueSnapshot | null | undefined, dateId: string) => void;
+  clearPreviousDayQueue: (startingDateId: string) => void;
+}
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   if (obj === undefined) return null as unknown as T;
@@ -62,6 +67,10 @@ function useDayCycleState() {
   const taskPriorityPromoterRef = useRef<TaskPriorityPromoter | null>(null);
   const registerTaskPriorityPromoter = useCallback((promoter: TaskPriorityPromoter | null) => {
     taskPriorityPromoterRef.current = promoter;
+  }, []);
+  const focusQueueLifecycleRef = useRef<FocusQueueLifecycleHooks | null>(null);
+  const registerFocusQueueLifecycle = useCallback((hooks: FocusQueueLifecycleHooks | null) => {
+    focusQueueLifecycleRef.current = hooks;
   }, []);
   const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
   const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
@@ -277,11 +286,25 @@ function useDayCycleState() {
       startVarianceMinutes: startTiming.varianceMinutes,
       startStatus: startTiming.status,
       topPriorities: options?.topPriorities ?? existing?.topPriorities ?? [],
+      savedFocusQueue: null,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
+    // Permanently delete any previous day's temporarily saved focus queue snapshot once the new day starts.
+    const priorSnapshots = dayRecords.filter((record) => record.dateId !== targetDateId && record.savedFocusQueue);
+    if (priorSnapshots.length > 0) {
+      const cleanupBatch = writeBatch(db);
+      for (const record of priorSnapshots) {
+        cleanupBatch.update(doc(db, "users", uid, "dayRecords", record.dateId), {
+          savedFocusQueue: null,
+          updatedAt: now,
+        });
+      }
+      void cleanupBatch.commit().catch(() => {});
+    }
+    focusQueueLifecycleRef.current?.clearPreviousDayQueue(targetDateId);
     if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length && taskPriorityPromoterRef.current) {
       void taskPriorityPromoterRef.current(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch(() => {});
     }
@@ -355,9 +378,11 @@ function useDayCycleState() {
   const reopenDay = async (dateId: string): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before reopening your day.');
     const now = new Date().toISOString();
+    const savedQueue = dayRecords.find((record) => record.dateId === dateId)?.savedFocusQueue ?? null;
     await updateDoc(doc(db, "users", uid, "dayRecords", dateId), {
-      status: "open", reopenedAt: now, updatedAt: now,
+      status: "open", reopenedAt: now, updatedAt: now, savedFocusQueue: null,
     });
+    focusQueueLifecycleRef.current?.restoreQueue(savedQueue, dateId);
   };
 
   // Quick close (for forgotten days)
@@ -425,6 +450,7 @@ function useDayCycleState() {
     setTopPriorities,
     setTopPrioritiesForDate,
     registerTaskPriorityPromoter,
+    registerFocusQueueLifecycle,
     pendingReviews,
     reviewRecoveryError,
     queueDayReview,

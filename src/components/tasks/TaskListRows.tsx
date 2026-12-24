@@ -126,7 +126,7 @@ const TaskRow = memo(function TaskRow({
             onSelect(task.id, event.shiftKey);
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
         title={<button ref={titleButton} type="button" data-focused-delete-task={task.id} data-task-id={task.id} data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
-          aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', 'list:delete', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
+          aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', 'list:assignUntracked', 'list:delete', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           className={`tasks-row-title task-title task-detail-trigger completion-title self-start text-xs font-medium tracking-tight sm:text-sm ${complete || dropped ? 'text-muted-foreground line-through' : 'text-foreground'}`}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

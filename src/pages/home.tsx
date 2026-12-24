@@ -60,6 +60,7 @@ import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { availablePlanningMinutes, computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { focusTaskTarget } from '@/utils/focusQueue';
+import { scheduleTaskFocusRestore } from '@/utils/workspaceKeyboardFocus';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import type { RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
@@ -184,6 +185,33 @@ export default function HomePage() {
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
+  const inspectingOpenerRef = useRef<HTMLElement | null>(null);
+  const lastInspectedTaskIdRef = useRef('');
+  const cancelInspectFocusRestoreRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cancelInspectFocusRestoreRef.current?.(); }, []);
+  const handleInspectTask = useCallback((task: SegmentTask) => {
+    cancelInspectFocusRestoreRef.current?.();
+    cancelInspectFocusRestoreRef.current = null;
+    const active = document.activeElement;
+    inspectingOpenerRef.current = active instanceof HTMLElement && active !== document.body && active.closest('[data-task-open]')
+      ? active.closest<HTMLElement>('[data-task-open]')
+      : (homeRef.current?.querySelector<HTMLElement>(`[data-task-open][data-task-id="${CSS.escape(task.id)}"]`) ?? null);
+    lastInspectedTaskIdRef.current = task.id;
+    setInspectingTask(task);
+  }, []);
+  const restoreInspectFocus = useCallback(() => {
+    const taskId = lastInspectedTaskIdRef.current;
+    cancelInspectFocusRestoreRef.current?.();
+    cancelInspectFocusRestoreRef.current = scheduleTaskFocusRestore({
+      getOpener: () => inspectingOpenerRef.current,
+      getRoot: () => homeRef.current,
+      taskId,
+      onSettled: () => {
+        inspectingOpenerRef.current = null;
+        cancelInspectFocusRestoreRef.current = null;
+      },
+    });
+  }, []);
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [bulkMode, setBulkMode] = useState(false);
   const [bulkExpanded, setBulkExpanded] = useState(false);
@@ -1499,7 +1527,7 @@ export default function HomePage() {
                       subtaskPickSource={subtaskPick?.childId === task.id}
                       subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                       onArrowLeftTask={handleArrowLeftTask}
-                      onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                      onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={handleInspectTask}
                       selecting={selecting}
                       selected={visibleSelection.has(task.id)}
                       onSelect={toggleSelected}
@@ -1541,7 +1569,7 @@ export default function HomePage() {
                     subtaskPickSource={subtaskPick?.childId === task.id}
                     subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                     onArrowLeftTask={handleArrowLeftTask}
-                    onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                    onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={handleInspectTask}
                     selecting={selecting}
                     selected={visibleSelection.has(task.id)}
                     onSelect={toggleSelected}
@@ -1589,7 +1617,7 @@ export default function HomePage() {
                           onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
-                          onInspect={setInspectingTask}
+                          onInspect={handleInspectTask}
                           selecting={selecting}
                           selected={visibleSelection.has(task.id)}
                           onSelect={toggleSelected}
@@ -1726,6 +1754,7 @@ export default function HomePage() {
         task={inspectingTask}
         isOpen={Boolean(inspectingTask)}
         onClose={() => setInspectingTask(null)}
+        onRestoreFocus={restoreInspectFocus}
       />
 
       <StartDayModal

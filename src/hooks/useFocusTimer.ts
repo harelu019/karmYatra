@@ -18,7 +18,9 @@ import { activeFocusIntervals } from '@/utils/focusIntervals';
 import { accumulateTaskRun, rolloverFocusQueueProgress } from '@/utils/taskFocusProgress';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { completeFocusQueueTarget, FOCUS_QUEUE_LIMIT, focusTaskFields, mergeFocusQueueDraft, normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
+import { applyRestoredFocusQueue, applyStartDayQueueClear, clearFocusQueueFromSession, shouldClearQueueOnStartDay, shouldRestoreFocusQueue } from '@/utils/focusQueueLifecycle';
 import type { FocusTaskTarget } from '@/types/focus';
+import type { SavedFocusQueueSnapshot } from '@/types/dayCycle';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, createContext, createElement, useContext, type ReactNode } from "react";
 import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../types/focus";
@@ -44,7 +46,7 @@ import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient, unlinkedFocusCategoryFields } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient, unlinkedFocusCategoryFields, type ActiveTaskUnavailableReason } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
 
 function cycleBreakEndAlertId(session: Pick<ActiveFocusSession, 'sessionId' | 'phase' | 'startedAt' | 'targetDurationSeconds'>): string {
@@ -83,7 +85,7 @@ function useFocusTimerEngine() {
   const { settings, updateSettings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? "";
-  const { getAttributedDayId } = useDayCycle();
+  const { getAttributedDayId, registerFocusQueueLifecycle } = useDayCycle();
   const { categories: activeCategories, allCategories } = useCategories();
   const activeCategoriesRef = useRef(activeCategories);
   activeCategoriesRef.current = activeCategories;
@@ -1534,6 +1536,11 @@ function useFocusTimerEngine() {
         : Boolean(currentTask && currentTask.status === 'pending');
       if (stillActive) return;
 
+      const currentStatus = isGoal ? currentGoal?.status : currentTask?.status;
+      const reason: ActiveTaskUnavailableReason = isGoal
+        ? (currentStatus === 'completed' ? 'completed' : 'removed')
+        : (currentStatus === 'finished' ? 'completed' : currentStatus === 'dropped' ? 'dropped' : 'removed');
+
       const { queue, next } = completeFocusQueueTarget(normalizeFocusQueue(session.focusQueue), taskId, isPendingFocusTarget);
       const now = Date.now();
       const transition = planActiveTaskUnavailable(
@@ -1543,9 +1550,12 @@ function useFocusTimerEngine() {
         settings.allowUnlinkedFocus,
         now,
         resolveCategoryName(next?.categoryId),
+        reason,
       );
       if (persistActiveSession(transition.nextSession, now)) {
-        if (next) {
+        if (next && transition.pausedForTarget) {
+          toast.info(`Task completed. Focus paused — "${next.taskTitle}" is ready next.`);
+        } else if (next) {
           toast.info(`Up next: ${next.taskTitle}`);
         } else if (transition.pausedForTarget) {
           toast.info('Task completed. Focus paused — choose another item to continue.');
@@ -1577,6 +1587,63 @@ function useFocusTimerEngine() {
       }
     });
   }, [settings.allowUnlinkedFocus, runningUnlinkedFocus, getActiveSession, persistActiveSession]);
+
+  // Register lifecycle handlers with DayCycleProvider so Day Closure/Reopen/Start Day
+  // keep the focus queue consistent across every entry point without duplicate owners.
+  const latestQueueLifecycle = useRef({
+    getActiveSession,
+    persistActiveSession,
+    resolveCategoryName,
+    settings,
+    lastFocusMode,
+  });
+  latestQueueLifecycle.current = {
+    getActiveSession,
+    persistActiveSession,
+    resolveCategoryName,
+    settings,
+    lastFocusMode,
+  };
+  useEffect(() => {
+    const restoreQueue = (snapshot: SavedFocusQueueSnapshot | null | undefined, dateId: string) => {
+      const ctx = latestQueueLifecycle.current;
+      const session = ctx.getActiveSession();
+      if (!shouldRestoreFocusQueue(session, snapshot) || !snapshot) return;
+      const mode = ctx.lastFocusMode;
+      const durationSeconds = mode === 'flow'
+        ? 0
+        : (mode === 'ultradian' ? ctx.settings.ultradianFocusDuration : ctx.settings.pomodoroFocusDuration) * 60;
+      const nextSession = applyRestoredFocusQueue(session, snapshot, () =>
+        createPreparedFocusSession({
+          now: Date.now(),
+          sessionId: `sess_${Date.now()}`,
+          durationSeconds,
+          subject: null,
+          categoryId: null,
+          mode,
+          attributedDayId: dateId,
+          deviceId: CLIENT_DEVICE_ID,
+          deviceLabel: typeof navigator !== 'undefined' ? navigator.userAgent : 'Browser',
+        }),
+      );
+      if (nextSession.categoryId) {
+        nextSession.subject = ctx.resolveCategoryName(nextSession.categoryId);
+      }
+      if (ctx.persistActiveSession(nextSession)) {
+        const count = nextSession.focusQueue?.length ?? 0;
+        toast.info(`Day reopened — restored ${count} queued task${count === 1 ? '' : 's'}.`);
+      }
+    };
+    const clearPreviousDayQueue = (startingDateId: string) => {
+      const ctx = latestQueueLifecycle.current;
+      const session = ctx.getActiveSession();
+      if (!session || !shouldClearQueueOnStartDay(session, startingDateId)) return;
+      const cleared = applyStartDayQueueClear(session, startingDateId);
+      ctx.persistActiveSession(cleared);
+    };
+    registerFocusQueueLifecycle({ restoreQueue, clearPreviousDayQueue });
+    return () => registerFocusQueueLifecycle(null);
+  }, [registerFocusQueueLifecycle]);
 
   const setCategory = (categoryId: string | null) => {
     if (!activeSession) return;
@@ -1704,6 +1771,13 @@ function useFocusTimerEngine() {
     lastFocusMode,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
+    clearFocusQueue: () => {
+      const session = getActiveSession();
+      const cleared = clearFocusQueueFromSession(session);
+      if (cleared && cleared !== session) {
+        persistActiveSession(cleared);
+      }
+    },
     clockStore,
     getRemainingSeconds: clockStore.getSnapshot,
     currentSound,

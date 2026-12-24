@@ -1,6 +1,6 @@
 {
   "name": "karmyatra",
-  "version": "1.19.31",
+  "version": "1.19.32",
   "private": true,
   "license": "UNLICENSED",
   "description": "Offline-first personal workspace for planning, focus, habits, goals, and reflection.",
@@ -21,7 +21,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "node scripts/test.mjs",
-    "test:native": "node scripts/test-native.mjs"
+    "test:native": "node scripts/test-native.mjs",
+    "version:sync": "node scripts/version-sync.mjs",
+    "version:check": "node scripts/version-sync.mjs --check"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

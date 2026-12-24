@@ -705,8 +705,10 @@ pub fn apply_saved_window_geometry(window: &WebviewWindow) {
         });
 
         if fits_monitor {
-            let width = bounds.width.max(900);
-            let height = bounds.height.max(640);
+            // Keep the clamp aligned with tauri.conf.json so tiling WMs (e.g. Hyprland)
+            // never squeeze the WebKitGTK surface below its declared GTK minimum size.
+            let width = bounds.width.max(480);
+            let height = bounds.height.max(480);
             let _ = window.set_size(tauri::LogicalSize::new(width, height));
             let _ = window.set_position(tauri::LogicalPosition::new(bounds.x, bounds.y));
             if bounds.maximized {

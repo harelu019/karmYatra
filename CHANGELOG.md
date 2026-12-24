@@ -7,6 +7,25 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.32] - 2026-12-24
+
+### Added
+- **Enter fullscreen in Zen** per-device setting under **Settings → Focus & Sound → Zen & Break Inspiration** (enabled by default). Zen automatically switches to fullscreen using native desktop fullscreen first (with Web Fullscreen API fallback) and only exits fullscreen when Zen itself turned it on.
+- **`Alt+S` (`list:assignUntracked`)** keyboard shortcut to allocate live untracked time directly to the focused task.
+- Node-based **`npm run version:sync`** and **`npm run version:check`** utilities to keep manifest and root lockfile versions aligned across platforms.
+
+### Changed
+- Upgraded GitHub CI and Desktop Release workflows to **Node.js 24** (`actions/checkout@v6`, `actions/setup-node@v6`) with automatic root-only lockfile drift reconciliation so `cargo test --locked` and npm installs stay reliable across platforms.
+- Refined the **Goal Challenge** modal with a more compact, mobile-first layout and softer glassy surfaces.
+- Day Closure now saves a snapshot of the focus queue and temporarily clears the live queue (restoring on Reopen Day); starting a new day permanently clears stale previous-day queues.
+
+### Fixed
+- Raised the **Untracked time reminder** and **Assign untracked time** modal above Zen / Immersion and the blackout curtain so paused-focus reminders stay visible and interactive, hiding the passive card cleanly while the modal is open and keeping Zen lit behind it.
+- Completing an active task now pauses ongoing focus everywhere and pre-selects the next queued task paused for easy resume.
+- Closing `TaskInspectorDrawer` with `ArrowRight` preserves both DOM focus and the visible keyboard-focused row highlight on Today and Tasks.
+- Improved half-width window hit-testing and layout stability on Linux/Hyprland (WebKitGTK).
+- Fixed CI and desktop release failures caused by root `Cargo.lock` and `package-lock.json` version drift.
+
 ## [1.19.31] - 2026-12-22
 
 ### Added

@@ -1,4 +1,18 @@
+import type { FocusTaskTarget } from './focus';
+
 export type DayState = 'not_started' | 'open' | 'closed';
+
+/** Snapshot of queued focus tasks cleared during Day Closure so Reopen Day can restore them. */
+export interface SavedFocusQueueSnapshot {
+  focusQueue: FocusTaskTarget[];
+  taskId?: string | null;
+  taskTitle?: string | null;
+  segmentId?: string | null;
+  segmentName?: string | null;
+  categoryId?: string | null;
+  focusQueueAtEnd?: boolean;
+  savedAt: string;
+}
 
 export interface DaySummarySnapshot {
   totalFocusSeconds: number;
@@ -40,6 +54,8 @@ export interface DayRecord {
   summarySnapshot?: DaySummarySnapshot;
   /** Unfinished task IDs explicitly kept pending on this date at Day Closure. */
   keptTaskIds?: string[];
+  /** Temporary focus queue snapshot cleared on Day Closure; restored on Reopen Day or permanently cleared on Start Day. */
+  savedFocusQueue?: SavedFocusQueueSnapshot | null;
   createdAt: string;
   updatedAt?: string;
 }
