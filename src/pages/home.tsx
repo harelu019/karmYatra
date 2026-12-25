@@ -1132,6 +1132,24 @@ export default function HomePage() {
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not promote subtask.'));
   };
 
+  const handleReorderChecklistItems = useCallback(async (parentId: string, orderedItemIds: string[]) => {
+    try {
+      return await taskApi.reorderChecklistItems(parentId, orderedItemIds);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not reorder checklist items.');
+      return false;
+    }
+  }, [taskApi]);
+
+  const handleInspectChecklistItem = useCallback(async (parentId: string, item: { id: string }) => {
+    try {
+      const promoted = await taskApi.promoteChecklistItem(parentId, item.id);
+      if (promoted) handleInspectTask(promoted);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open subtask details.');
+    }
+  }, [handleInspectTask, taskApi]);
+
   const taskReorder = useTaskReorderGesture({
     ids: filteredActiveTasks.map(task => task.id),
     busy: taskOrder.busy || selecting,
@@ -1142,6 +1160,7 @@ export default function HomePage() {
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(taskOrder, filteredActiveTasks, ids),
     onReorderSubtasks: reorderSubtasks,
+    onReorderChecklistItems: handleReorderChecklistItems,
     onCommit: () => commitOrder(taskOrder, activeTasks),
     onCancel: taskOrder.cancel,
     onNestAsSubtask: handleNestAsSubtask,
@@ -1159,6 +1178,7 @@ export default function HomePage() {
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(blockOrder, pendingBlockTasks, ids),
     onReorderSubtasks: reorderSubtasks,
+    onReorderChecklistItems: handleReorderChecklistItems,
     onCommit: () => commitOrder(blockOrder, sameBlockDay ? activeTasks : remoteBlockTasks),
     onCancel: blockOrder.cancel,
     onNestAsSubtask: handleNestAsSubtask,
@@ -1623,6 +1643,7 @@ export default function HomePage() {
                       onToggleChildTask={(childId) => toggleTaskStatus(childId)}
                       onUnnestChildTask={handleUnnestChildTask}
                       onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
+                      onInspectChecklistItem={(item) => handleInspectChecklistItem(task.id, item)}
                       subtaskPickSource={subtaskPick?.childId === task.id}
                       subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                       onArrowLeftTask={handleArrowLeftTask}
@@ -1666,6 +1687,7 @@ export default function HomePage() {
                     onToggleChildTask={(childId) => toggleTaskStatus(childId)}
                     onUnnestChildTask={handleUnnestChildTask}
                     onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
+                    onInspectChecklistItem={(item) => handleInspectChecklistItem(task.id, item)}
                     subtaskPickSource={subtaskPick?.childId === task.id}
                     subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                     onArrowLeftTask={handleArrowLeftTask}
@@ -1716,6 +1738,7 @@ export default function HomePage() {
                           childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
                           onToggleChildTask={(childId) => toggleTaskStatus(childId)}
                           onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
+                          onInspectChecklistItem={(item) => handleInspectChecklistItem(task.id, item)}
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
                           onInspect={handleInspectTask}

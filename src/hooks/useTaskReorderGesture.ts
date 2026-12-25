@@ -24,6 +24,8 @@ const ROW = '[data-task-reorder-row]';
 const CONTENT = '[data-task-reorder-content]';
 const OPEN = '[data-task-open]';
 const SUBTASK_DRAG = '[data-subtask-drag-id]';
+const CHECKLIST_DRAG = '[data-checklist-drag-id]';
+const SUBTASK_REORDER_HANDLE = '[data-subtask-reorder-handle]';
 const SUBTASK_OPEN = '[data-subtask-open]';
 const IMMEDIATE_DRAG = '[data-task-drag-immediate]';
 const CONTROL = 'button, a, input, select, textarea, label, [draggable="true"], [contenteditable="true"], [data-task-notes], [data-task-subtasks]';
@@ -41,6 +43,7 @@ export interface ReorderOptions {
   onStart?: () => void;
   onReorder: (ids: string[]) => void;
   onReorderSubtasks?: (parentId: string, orderedChildIds: string[]) => void | Promise<unknown>;
+  onReorderChecklistItems?: (parentId: string, orderedItemIds: string[]) => void | Promise<unknown>;
   onCommit: () => void;
   onCancel: () => void;
   onNestAsSubtask?: (childId: string, parentId: string) => void | Promise<unknown>;
@@ -54,11 +57,27 @@ interface Tap {
   timer: number;
 }
 
+interface SubtaskSiblingSnapshot {
+  el: HTMLElement;
+  id: string;
+  top: number;
+  height: number;
+  center: number;
+}
+
 interface Drag {
   mode: 'reorder' | 'powerball';
   list: HTMLElement;
   row: HTMLElement;
   subtaskEl: HTMLElement | null;
+  subtaskList: HTMLElement | null;
+  subtaskSiblings: SubtaskSiblingSnapshot[];
+  subtaskTargetIndex: number;
+  subtaskStep: number;
+  subtaskMinDelta: number;
+  subtaskMaxDelta: number;
+  isSubtaskReorder: boolean;
+  subtaskKind?: 'linked' | 'checklist';
   content: HTMLElement;
   rows: HTMLElement[];
   scroll: HTMLElement | null;
@@ -69,6 +88,7 @@ interface Drag {
   isSubtask: boolean;
   parentId?: string;
   startX: number;
+  startY: number;
   x: number;
   y: number;
   agenda: HTMLElement | null;
@@ -92,6 +112,8 @@ interface DragTargetMatch {
   row: HTMLElement;
   subtaskEl: HTMLElement | null;
   isSubtask: boolean;
+  isSubtaskReorder: boolean;
+  subtaskKind?: 'linked' | 'checklist';
   parentId?: string;
   immediateTouchDrag: boolean;
   openTarget: HTMLElement | null;
@@ -104,9 +126,44 @@ function matchDragTarget(target: EventTarget | null, list: HTMLElement, mode: 'r
   if (!row || row.parentElement !== list) return null;
 
   if (mode === 'powerball') {
+    const reorderHandle = target.closest(SUBTASK_REORDER_HANDLE);
+    const checklistEl = target.closest<HTMLElement>(CHECKLIST_DRAG);
+    if (checklistEl && row.contains(checklistEl)) {
+      const checklistId = checklistEl.dataset.checklistDragId;
+      if (checklistId && reorderHandle) {
+        return {
+          id: checklistId,
+          row,
+          subtaskEl: checklistEl,
+          isSubtask: true,
+          isSubtaskReorder: true,
+          subtaskKind: 'checklist',
+          parentId: checklistEl.dataset.subtaskParentId || row.dataset.taskReorderRow,
+          immediateTouchDrag: true,
+          openTarget: null,
+          label: checklistEl.dataset.reorderLabel || 'Checklist item',
+        };
+      }
+      return null;
+    }
+
     const subtaskEl = target.closest<HTMLElement>(SUBTASK_DRAG);
     if (subtaskEl && row.contains(subtaskEl)) {
       const subtaskId = subtaskEl.dataset.subtaskDragId;
+      if (subtaskId && reorderHandle) {
+        return {
+          id: subtaskId,
+          row,
+          subtaskEl,
+          isSubtask: true,
+          isSubtaskReorder: true,
+          subtaskKind: 'linked',
+          parentId: subtaskEl.dataset.subtaskParentId || row.dataset.taskReorderRow,
+          immediateTouchDrag: true,
+          openTarget: null,
+          label: subtaskEl.dataset.reorderLabel || subtaskEl.querySelector(SUBTASK_OPEN)?.textContent || 'Subtask',
+        };
+      }
       const immediate = Boolean(target.closest(IMMEDIATE_DRAG));
       const control = target.closest('button, a, input, select, textarea, label, [contenteditable="true"]');
       if (subtaskId && (!control || control.matches(SUBTASK_OPEN) || immediate)) {
@@ -115,6 +172,8 @@ function matchDragTarget(target: EventTarget | null, list: HTMLElement, mode: 'r
           row,
           subtaskEl,
           isSubtask: true,
+          isSubtaskReorder: false,
+          subtaskKind: 'linked',
           parentId: subtaskEl.dataset.subtaskParentId || row.dataset.taskReorderRow,
           immediateTouchDrag: immediate,
           openTarget: control?.matches(SUBTASK_OPEN) ? (control as HTMLElement) : null,
@@ -135,6 +194,7 @@ function matchDragTarget(target: EventTarget | null, list: HTMLElement, mode: 'r
     row,
     subtaskEl: null,
     isSubtask: false,
+    isSubtaskReorder: false,
     immediateTouchDrag: Boolean(target.closest(IMMEDIATE_DRAG)),
     openTarget: control?.matches(OPEN) ? (control as HTMLElement) : target.closest<HTMLElement>(OPEN),
     label: row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task',
@@ -214,6 +274,43 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       child instanceof HTMLElement && ids.has(child.dataset.taskReorderRow ?? ''),
     );
     active.index = active.isSubtask ? -1 : active.rows.indexOf(active.row);
+  }
+
+  function clearSubtaskReorderVisuals(active: Drag) {
+    for (const sibling of active.subtaskSiblings) {
+      sibling.el.style.removeProperty('transform');
+      delete sibling.el.dataset.subtaskReordering;
+    }
+    if (active.subtaskList) {
+      delete active.subtaskList.dataset.subtaskReorderList;
+    }
+  }
+
+  function updateSubtaskReorderState(active: Drag) {
+    const { subtaskSiblings, initialIndex, subtaskStep, subtaskMinDelta, subtaskMaxDelta } = active;
+    if (!subtaskSiblings.length || initialIndex < 0) return;
+    const rawDelta = active.y - active.startY;
+    const delta = Math.max(subtaskMinDelta, Math.min(subtaskMaxDelta, rawDelta));
+    const draggedCenter = subtaskSiblings[initialIndex].center + delta;
+    const targetIndex = taskReorderTargetIndex(
+      subtaskSiblings.length,
+      initialIndex,
+      draggedCenter,
+      (index) => subtaskSiblings[index].center,
+    );
+    active.subtaskTargetIndex = targetIndex;
+
+    subtaskSiblings.forEach((sibling, index) => {
+      if (index === initialIndex) {
+        sibling.el.style.transform = `translate3d(0, ${Math.round(delta)}px, 0)`;
+      } else if (targetIndex > initialIndex && index > initialIndex && index <= targetIndex) {
+        sibling.el.style.transform = `translate3d(0, ${-subtaskStep}px, 0)`;
+      } else if (targetIndex < initialIndex && index >= targetIndex && index < initialIndex) {
+        sibling.el.style.transform = `translate3d(0, ${subtaskStep}px, 0)`;
+      } else {
+        sibling.el.style.removeProperty('transform');
+      }
+    });
   }
 
   function clearPowerballVisuals(active: Drag) {
@@ -394,6 +491,11 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       const elapsed = Math.min(34, now - active.time || 16);
       active.time = now;
 
+      if (active.isSubtaskReorder) {
+        updateSubtaskReorderState(active);
+        return;
+      }
+
       if (active.mode === 'powerball') {
         const res = updatePowerballState(active);
         const scroll = active.agenda ?? (res.kind === 'island' ? null : active.scroll);
@@ -451,7 +553,9 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     drag.current = null;
     window.cancelAnimationFrame(active.frame);
     showAgendaDrag(active, null);
-    if (active.mode === 'powerball') {
+    if (active.isSubtaskReorder) {
+      clearSubtaskReorderVisuals(active);
+    } else if (active.mode === 'powerball') {
       clearPowerballVisuals(active);
     } else {
       active.content.style.removeProperty('translate');
@@ -459,6 +563,10 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     delete active.row.dataset.taskReorderActive;
     if (active.scroll) delete active.scroll.dataset.taskReorderScrolling;
     setActiveId(undefined);
+
+    if (active.isSubtaskReorder) {
+      return;
+    }
 
     if (active.mode === 'powerball') {
       if (!keepOrder) {
@@ -544,6 +652,8 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     if (invalidRoot || invalidSubtask || options.busy) {
       press.current?.stop();
       stopDrag(false);
+    } else if (active.isSubtaskReorder) {
+      updateSubtaskReorderState(active);
     } else if (active.mode === 'powerball') {
       updatePowerballState(active);
     } else if (!active.agenda && !overAgendaSide(active)) {
@@ -572,7 +682,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       return;
     }
 
-    const { row, id, subtaskEl, isSubtask, parentId, immediateTouchDrag, openTarget, label } = match;
+    const { row, id, subtaskEl, isSubtask, isSubtaskReorder, subtaskKind, parentId, immediateTouchDrag, openTarget, label } = match;
     const pressInfo = { id, pointerType: event.pointerType, x: event.clientX, y: event.clientY, time: event.timeStamp };
     const second = Boolean(tap.current && isTaskRowDoublePress(tap.current.press, pressInfo));
     if (second) {
@@ -606,6 +716,21 @@ export function useTaskReorderGesture(options: ReorderOptions) {
         clearTap();
         active.x = next.clientX;
         active.y = next.clientY;
+        if (active.isSubtaskReorder) {
+          updateSubtaskReorderState(active);
+          const { initialIndex, subtaskTargetIndex, subtaskSiblings, parentId: activeParentId, subtaskKind: activeKind, label: activeLabel } = active;
+          stopDrag(false);
+          if (activeParentId && initialIndex >= 0 && subtaskTargetIndex >= 0 && subtaskTargetIndex !== initialIndex) {
+            const orderedIds = moveId(subtaskSiblings.map((s) => s.id), initialIndex, subtaskTargetIndex);
+            if (activeKind === 'checklist') {
+              void latest.current.onReorderChecklistItems?.(activeParentId, orderedIds);
+            } else {
+              void latest.current.onReorderSubtasks?.(activeParentId, orderedIds);
+            }
+            announce(activeLabel, subtaskTargetIndex, orderedIds.length);
+          }
+          return;
+        }
         if (active.mode === 'powerball') {
           const resolution = updatePowerballState(active);
           if (resolution.kind === 'agenda' && active.agenda) {
@@ -702,9 +827,47 @@ export function useTaskReorderGesture(options: ReorderOptions) {
         if (!content || latest.current.busy || (!isSubtask && !latest.current.ids.includes(id))) return;
         const scroll = list.closest<HTMLElement>(latest.current.scrollContainer ?? '#workspace-main');
 
+        let subtaskList: HTMLElement | null = null;
+        let subtaskSiblings: SubtaskSiblingSnapshot[] = [];
+        let subtaskInitialIndex = -1;
+        let subtaskStep = 0;
+        let subtaskMinDelta = 0;
+        let subtaskMaxDelta = 0;
+
+        if (isSubtaskReorder && subtaskEl?.parentElement) {
+          subtaskList = subtaskEl.parentElement;
+          const attr = subtaskKind === 'checklist' ? 'checklistDragId' : 'subtaskDragId';
+          const selector = subtaskKind === 'checklist' ? CHECKLIST_DRAG : SUBTASK_DRAG;
+          const siblingEls = Array.from(subtaskList.children).filter(
+            (child): child is HTMLElement => child instanceof HTMLElement && child.matches(selector),
+          );
+          if (siblingEls.length < 2) return;
+          subtaskSiblings = siblingEls.map((el) => ({
+            el,
+            id: el.dataset[attr] ?? '',
+            top: el.offsetTop,
+            height: el.offsetHeight,
+            center: el.offsetTop + el.offsetHeight / 2,
+          }));
+          subtaskInitialIndex = subtaskSiblings.findIndex((s) => s.id === id);
+          if (subtaskInitialIndex < 0) return;
+          const draggedSnap = subtaskSiblings[subtaskInitialIndex];
+          const nextSnap = subtaskSiblings[subtaskInitialIndex + 1];
+          const prevSnap = subtaskSiblings[subtaskInitialIndex - 1];
+          subtaskStep = nextSnap
+            ? nextSnap.top - draggedSnap.top
+            : prevSnap
+              ? draggedSnap.top - prevSnap.top
+              : draggedSnap.height;
+          const firstTop = subtaskSiblings[0].top;
+          const lastBottom = subtaskSiblings[subtaskSiblings.length - 1].top + subtaskSiblings[subtaskSiblings.length - 1].height;
+          subtaskMinDelta = firstTop - draggedSnap.top;
+          subtaskMaxDelta = lastBottom - (draggedSnap.top + draggedSnap.height);
+        }
+
         let powerball: HTMLElement | null = null;
         let ballCaption: HTMLElement | null = null;
-        if (mode === 'powerball') {
+        if (mode === 'powerball' && !isSubtaskReorder) {
           const portalTarget = document.querySelector('.lumina-app-frame') ?? document.body;
           powerball = document.createElement('div');
           powerball.className = 'task-powerball';
@@ -736,8 +899,11 @@ export function useTaskReorderGesture(options: ReorderOptions) {
           id,
           label,
           isSubtask,
+          isSubtaskReorder,
+          subtaskKind,
           parentId,
           startX: pressInfo.x,
+          startY: pressInfo.y,
           x: next.clientX,
           agenda: null,
           ghost: null,
@@ -746,10 +912,16 @@ export function useTaskReorderGesture(options: ReorderOptions) {
           list,
           row,
           subtaskEl,
+          subtaskList,
+          subtaskSiblings,
+          subtaskTargetIndex: subtaskInitialIndex,
+          subtaskStep,
+          subtaskMinDelta,
+          subtaskMaxDelta,
           content,
           rows: [],
           index: -1,
-          initialIndex: isSubtask ? -1 : latest.current.ids.indexOf(id),
+          initialIndex: isSubtaskReorder ? subtaskInitialIndex : isSubtask ? -1 : latest.current.ids.indexOf(id),
           scroll,
           bottomNav: latest.current.scrollContainer ? null : document.querySelector<HTMLElement>('[data-workspace-bottom-nav]'),
           offset: pressInfo.y - row.getBoundingClientRect().top,
@@ -761,7 +933,10 @@ export function useTaskReorderGesture(options: ReorderOptions) {
 
         latest.current.onStart?.();
         drag.current = active;
-        if (mode === 'powerball') {
+        if (isSubtaskReorder && subtaskList && subtaskEl) {
+          subtaskList.dataset.subtaskReorderList = 'true';
+          subtaskEl.dataset.subtaskReordering = 'true';
+        } else if (mode === 'powerball') {
           list.dataset.taskPowerballDragging = 'true';
           if (subtaskEl) subtaskEl.dataset.taskSubtaskDragging = 'true';
           else row.dataset.powerballSource = 'true';

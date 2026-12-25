@@ -136,6 +136,22 @@ html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]
   opacity: .28;
   transition: opacity 140ms ease;
 }
+.task-reorder-list [data-subtask-reorder-list="true"] > li {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease, border-color 140ms ease;
+}
+.task-reorder-list [data-subtask-reordering="true"] {
+  position: relative;
+  z-index: 5;
+  transition: box-shadow 140ms ease, border-color 140ms ease !important;
+  border-color: hsl(var(--primary) / .55) !important;
+  background-color: hsl(var(--card)) !important;
+  box-shadow: 0 8px 20px -6px hsl(var(--foreground) / .16), 0 0 0 1px hsl(var(--primary) / .2);
+  cursor: grabbing;
+}
+.task-reorder-list [data-subtask-reordering="true"] [data-subtask-reorder-handle] {
+  cursor: grabbing;
+  color: hsl(var(--primary));
+}
 .task-reorder-list > [data-powerball-nest-target="true"] { z-index: 3; }
 .task-reorder-list > [data-powerball-nest-target="true"] [data-task-reorder-content] {
   border-radius: var(--app-radius-item);

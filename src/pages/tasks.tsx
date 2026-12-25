@@ -773,11 +773,30 @@ export default function TasksPage() {
     );
   }, []);
 
+  const handleReorderChecklistItems = useCallback(async (parentId: string, orderedItemIds: string[]) => {
+    try {
+      return await tasks.reorderChecklistItems(parentId, orderedItemIds);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not reorder checklist items.');
+      return false;
+    }
+  }, [tasks]);
+
+  const handleInspectChecklistItem = useCallback(async (parentId: string, item: { id: string }, source: HTMLButtonElement) => {
+    try {
+      const promoted = await tasks.promoteChecklistItem(parentId, item.id);
+      if (promoted) inspectRow(promoted.id, source);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open subtask details.');
+    }
+  }, [inspectRow, tasks]);
+
   const powerballHandlers = useMemo<PowerballSectionHandlers>(() => ({
     enabled: !selecting && !filtering && !isRecurringView && !isGridView,
     onNestAsSubtask: handleNestAsSubtask,
     onUnnestToGap: handleUnnestToGap,
     onReorderSubtasks: reorderSubtasks,
+    onReorderChecklistItems: handleReorderChecklistItems,
     onIslandAction: executeIslandAction,
     onDragStateChange: handlePowerballDragStateChange,
   }), [
@@ -785,6 +804,7 @@ export default function TasksPage() {
     filtering,
     handleNestAsSubtask,
     handlePowerballDragStateChange,
+    handleReorderChecklistItems,
     handleUnnestToGap,
     isGridView,
     isRecurringView,
@@ -1308,6 +1328,7 @@ export default function TasksPage() {
                             onToggleChildTask: (childId) => run([childId], 'complete', () => tasks.toggleTaskStatus(childId)),
                             onUnnestChildTask: handleUnnestChildTask,
                             onToggleChecklistItem: (parentId, subId) => tasks.toggleSubtask(parentId, subId),
+                            onInspectChecklistItem: handleInspectChecklistItem,
                             subtaskPickSource: subtaskPick?.childId === entry.task.id,
                             subtaskPickCandidate: Boolean(subtaskPick && subtaskPick.childId !== entry.task.id && entry.task.status === 'pending'),
                             onArrowLeftTask: handleArrowLeftTask,

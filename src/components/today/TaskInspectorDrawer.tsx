@@ -106,7 +106,7 @@ interface InspectorNavFrame {
 }
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule, onDeleteTask, onMoveTaskDate }: TaskInspectorDrawerProps) {
-  const { allTasks, storedTasks, loading: tasksLoading, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addTask, toggleSubtask, deleteSubtask, toggleTaskStatus, unnestAndReorderTask, prepareTaskForFocus } = useTasks();
+  const { allTasks, storedTasks, loading: tasksLoading, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addTask, toggleSubtask, deleteSubtask, promoteChecklistItem, toggleTaskStatus, unnestAndReorderTask, prepareTaskForFocus } = useTasks();
   const [navStack, setNavStack] = useState<InspectorNavFrame[]>([]);
   const [activeNavTaskId, setActiveNavTaskId] = useState<string | null>(null);
   const prevInitialTaskId = useRef<string | undefined>(initialTask?.id);
@@ -114,6 +114,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const pendingDiscardTargetRef = useRef<'close' | 'pop'>('close');
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const subtaskTitleRefs = useRef(new Map<string, HTMLButtonElement>());
+  const promotedTaskCache = useRef(new Map<string, SegmentTask>());
 
   const targetTaskId = activeNavTaskId ?? initialTask?.id;
   const targetIsTrashed = Boolean(targetTaskId && storedTasks.find((item) => item.id === targetTaskId)?.deletedAt);
@@ -122,6 +123,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       targetTaskId && !targetIsTrashed
         ? getTaskById(targetTaskId)
           ?? allTasks.find((item) => item.id === targetTaskId)
+          ?? promotedTaskCache.current.get(targetTaskId)
           ?? (!activeNavTaskId ? initialTask : null)
         : null
     ),
@@ -198,7 +200,10 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setNavStack([]);
       setActiveNavTaskId(null);
       pendingNavRestore.current = null;
-      if (!isOpen) savedDrafts.current.clear();
+      if (!isOpen) {
+        savedDrafts.current.clear();
+        promotedTaskCache.current.clear();
+      }
     }
   }, [initialTask?.id, isOpen]);
 
@@ -772,8 +777,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               })}
             </ul>
           )}
-          {subtasks.length > 0 && <ul className="divide-y divide-border/50">
-            {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
+          {subtasks.length > 0 && <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2.5">
+            {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-2">
               <button type="button" onClick={(event) => void toggleInspectorSubtask(
                 { kind: 'checklist', id: item.id },
                 !item.completed,
@@ -781,11 +786,33 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                 'Could not update subtask',
                 event.currentTarget,
               )}
-                aria-pressed={item.completed} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
+                aria-pressed={item.completed}
+                aria-label={`Mark "${item.title}" ${item.completed ? 'pending' : 'completed'}`}
+                className="shrink-0 rounded p-0.5 focus-visible:ring-2 focus-visible:ring-ring">
                 <span aria-hidden="true" data-checked={item.completed} className="task-completion-checkbox size-4">
                   <Check />
                 </span>
-                <span className={item.completed ? 'min-w-0 break-words line-through' : 'min-w-0 break-words'}>{item.title}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const promoted = await promoteChecklistItem(task.id, item.id);
+                    if (promoted) {
+                      promotedTaskCache.current.set(promoted.id, promoted);
+                      openChildOrRelatedTask(promoted.id, promoted.id);
+                    }
+                  } catch {
+                    toast.error('Could not open subtask details');
+                  }
+                }}
+                className="group flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                title="Open subtask details"
+              >
+                <span className={item.completed ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
+                  {item.title}
+                </span>
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
               </button>
               <button type="button" aria-label={'Delete ' + item.title} onClick={() => run(deleteSubtask(task.id, item.id), 'Could not delete subtask')}
                 className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden="true" className="size-4" /></button>

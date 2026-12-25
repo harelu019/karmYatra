@@ -6,7 +6,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import * as React from 'react';
 import { TaskRowBody } from '@/components/tasks/TaskRowBody';
-import { SegmentTask } from '@/types/tasks';
+import { SegmentTask, TaskSubtask } from '@/types/tasks';
 import { Category } from '@/types/categories';
 import type { TaskExitKind } from '@/lib/taskExitTransition';
 
@@ -19,6 +19,7 @@ interface TodayTaskItemProps {
   onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (subtaskId: string) => void | Promise<unknown>;
+  onInspectChecklistItem?: (subtask: TaskSubtask, source: HTMLButtonElement) => void | Promise<unknown>;
   subtaskPickSource?: boolean;
   subtaskPickCandidate?: boolean;
   onArrowLeftTask?: (task: SegmentTask) => void;
@@ -47,6 +48,7 @@ export function TodayTaskItem({
   onToggleChildTask,
   onUnnestChildTask,
   onToggleChecklistItem,
+  onInspectChecklistItem,
   subtaskPickSource,
   subtaskPickCandidate,
   onArrowLeftTask,
@@ -106,6 +108,7 @@ export function TodayTaskItem({
       onInspectChildTask={(child) => onInspect(child)}
       onUnnestChildTask={onUnnestChildTask}
       onToggleChecklistItem={onToggleChecklistItem}
+      onInspectChecklistItem={onInspectChecklistItem}
       onComplete={handleCheckboxClick}
       onFocus={handlePlayClick}
       checkbox={selecting ? (

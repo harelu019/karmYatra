@@ -34,6 +34,7 @@ interface TaskRowBodyProps {
   onInspectChildTask?: (child: SegmentTask, source: HTMLButtonElement) => void;
   onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (subtaskId: string) => void | Promise<unknown>;
+  onInspectChecklistItem?: (subtask: TaskSubtask, source: HTMLButtonElement) => void | Promise<unknown>;
   onComplete: MouseEventHandler<HTMLButtonElement>;
   onFocus: MouseEventHandler<HTMLButtonElement>;
 }
@@ -65,6 +66,7 @@ export function TaskRowBody({
   onInspectChildTask,
   onUnnestChildTask,
   onToggleChecklistItem,
+  onInspectChecklistItem,
   onComplete,
   onFocus,
 }: TaskRowBodyProps) {
@@ -334,9 +336,9 @@ export function TaskRowBody({
                         className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06]"
                       >
                         <span
-                          data-task-drag-immediate
+                          data-subtask-reorder-handle
                           aria-hidden="true"
-                          title="Drag out into gaps to promote as standalone task"
+                          title="Drag to reorder subtask"
                           className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:text-primary active:cursor-grabbing touch-none"
                         >
                           <GripVertical className="size-3.5" />
@@ -422,13 +424,18 @@ export function TaskRowBody({
                   {checklistItems.map((item) => (
                     <li
                       key={item.id}
-                      className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35"
+                      data-checklist-drag-id={item.id}
+                      data-subtask-parent-id={task.id}
+                      data-reorder-label={item.title}
+                      className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06]"
                     >
                       <span
+                        data-subtask-reorder-handle
                         aria-hidden="true"
-                        className="flex h-7 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/35"
+                        title="Drag to reorder subtask"
+                        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:text-primary active:cursor-grabbing touch-none"
                       >
-                        <GripVertical className="size-3.5 opacity-40" />
+                        <GripVertical className="size-3.5" />
                       </span>
                       {onToggleChecklistItem ? (
                         <button
@@ -455,9 +462,38 @@ export function TaskRowBody({
                         </span>
                       )}
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className={`text-left text-xs sm:text-sm font-medium leading-snug break-words ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                          {item.title}
-                        </span>
+                        {onInspectChecklistItem ? (
+                          <button
+                            type="button"
+                            data-subtask-open
+                            data-subtask-parent-id={task.id}
+                            onKeyDown={(event) => {
+                              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                return;
+                              }
+                              if (event.key === 'ArrowRight') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                void onInspectChecklistItem(item, event.currentTarget);
+                              }
+                            }}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void onInspectChecklistItem(item, event.currentTarget);
+                            }}
+                            className={`task-detail-trigger text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
+                              item.completed ? 'text-muted-foreground line-through' : 'text-foreground'
+                            }`}
+                          >
+                            {item.title}
+                          </button>
+                        ) : (
+                          <span className={`text-left text-xs sm:text-sm font-medium leading-snug break-words ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                            {item.title}
+                          </span>
+                        )}
                       </div>
                     </li>
                   ))}

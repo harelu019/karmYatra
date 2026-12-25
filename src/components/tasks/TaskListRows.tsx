@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import type { Category } from '@/types/categories';
-import type { SegmentTask } from '@/types/tasks';
+import type { SegmentTask, TaskSubtask } from '@/types/tasks';
 import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import type { TaskExitKind } from '@/lib/taskExitTransition';
 import { TaskRowBody } from './TaskRowBody';
@@ -44,6 +44,7 @@ export interface TaskRowProps {
   onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (parentId: string, subtaskId: string) => void | Promise<unknown>;
+  onInspectChecklistItem?: (parentId: string, item: TaskSubtask, source: HTMLButtonElement) => void | Promise<unknown>;
   subtaskPickSource?: boolean;
   subtaskPickCandidate?: boolean;
   onArrowLeftTask?: (task: SegmentTask) => void;
@@ -73,6 +74,7 @@ const TaskRow = memo(function TaskRow({
   onToggleChildTask,
   onUnnestChildTask,
   onToggleChecklistItem,
+  onInspectChecklistItem,
   subtaskPickSource,
   subtaskPickCandidate,
   onArrowLeftTask,
@@ -123,6 +125,7 @@ const TaskRow = memo(function TaskRow({
         onInspectChildTask={(child, source) => onInspect(child.id, source)}
         onUnnestChildTask={onUnnestChildTask}
         onToggleChecklistItem={onToggleChecklistItem ? (subId) => onToggleChecklistItem(task.id, subId) : undefined}
+        onInspectChecklistItem={onInspectChecklistItem ? (item, source) => onInspectChecklistItem(task.id, item, source) : undefined}
         onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
         checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending || exiting)} data-selection-toggle
@@ -236,6 +239,7 @@ export interface PowerballSectionHandlers {
   onNestAsSubtask?: (childId: string, parentId: string) => void | Promise<unknown>;
   onUnnestToGap?: (taskId: string, orderedRootIds: string[]) => void | Promise<unknown>;
   onReorderSubtasks?: (parentId: string, orderedChildIds: string[]) => void | Promise<unknown>;
+  onReorderChecklistItems?: (parentId: string, orderedItemIds: string[]) => void | Promise<unknown>;
   onIslandAction?: (taskId: string, action: PowerballActionIslandZone) => void | Promise<unknown>;
   onDragStateChange?: (state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => void;
 }
@@ -277,6 +281,7 @@ function PowerballRows({
     onNestAsSubtask: powerball.onNestAsSubtask,
     onUnnestToGap: powerball.onUnnestToGap,
     onReorderSubtasks: powerball.onReorderSubtasks,
+    onReorderChecklistItems: powerball.onReorderChecklistItems,
     onIslandAction: powerball.onIslandAction,
   });
 

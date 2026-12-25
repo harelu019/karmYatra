@@ -142,6 +142,8 @@ export interface UseTasksReturn {
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   addSubtask: (taskId: string, title: string) => Promise<void>;
   deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  reorderChecklistItems: (taskId: string, orderedItemIds: readonly string[]) => Promise<boolean>;
+  promoteChecklistItem: (taskId: string, subtaskId: string) => Promise<SegmentTask | undefined>;
   // Recurrence
   skipRecurrenceOccurrence: (taskId: string) => Promise<void>;
   // Bulk actions
@@ -1140,6 +1142,125 @@ function useTasksState(): UseTasksReturn {
   };
   const deleteSubtask = (taskId: string, subtaskId: string) =>
     changeChecklist(taskId, (items) => items.filter((item) => item.id !== subtaskId));
+  const reorderChecklistItems = async (taskId: string, orderedItemIds: readonly string[]): Promise<boolean> => {
+    if (orderedItemIds.length < 2) return false;
+    const parent = getTaskById(taskId);
+    const items = parent?.subtasks ?? [];
+    if (items.length < 2) return false;
+    const byId = new Map(items.map((item) => [item.id, item] as const));
+    const reordered: TaskSubtask[] = [];
+    for (const id of orderedItemIds) {
+      const match = byId.get(id);
+      if (match) {
+        reordered.push(match);
+        byId.delete(id);
+      }
+    }
+    // Preserve any items not included in the caller's list at the end.
+    for (const remaining of byId.values()) reordered.push(remaining);
+    if (reordered.every((item, index) => item.id === items[index]?.id)) return false;
+    await changeChecklist(taskId, () => reordered);
+    return true;
+  };
+  const promoteChecklistItem = async (taskId: string, subtaskId: string): Promise<SegmentTask | undefined> => {
+    if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
+    const parent = getTaskById(taskId);
+    if (!parent || parent.deletedAt) return undefined;
+    const items = parent.subtasks ?? [];
+    const targetItem = items.find((item) => item.id === subtaskId);
+    if (!targetItem) return undefined;
+
+    const existingChildren = latestTasks.current.filter(
+      (task) => !task.deletedAt && task.parentTaskId === taskId,
+    );
+    const nextOrder = existingChildren.reduce(
+      (highest, child) => (typeof child.order === 'number' ? Math.max(highest, child.order + 1) : highest),
+      0,
+    );
+    const childRef = doc(collection(db, 'users', uid, 'segmentTasks'));
+    const nowIso = new Date().toISOString();
+    const childPayload = buildTaskDataPayload(
+      {
+        title: targetItem.title,
+        dateId: parent.dateId,
+        isInbox: parent.isInbox,
+        categoryId: parent.categoryId,
+        parentTaskId: parent.id,
+        segmentId: parent.segmentId,
+        segmentName: parent.segmentName,
+      },
+      nextOrder,
+    );
+    if (targetItem.completed) {
+      childPayload.status = 'finished';
+      childPayload.completedAt = nowIso;
+    }
+    const createdChild = { id: childRef.id, ...childPayload } as SegmentTask;
+    const remainingItems = items.filter((item) => item.id !== subtaskId);
+    const previousItems = items;
+    const workspaceId = uid;
+    const parentRef = doc(db, 'users', workspaceId, 'segmentTasks', parent.id);
+
+    const batch = writeBatch(db);
+    batch.set(childRef, childPayload);
+    batch.update(parentRef, { subtasks: remainingItems });
+    await batch.commit();
+
+    setTasks((prev) => {
+      const updated = [
+        createdChild,
+        ...prev.map((task) => (task.id === parent.id ? { ...task, subtasks: remainingItems } : task)),
+      ];
+      localCache.set(workspaceId, 'segmentTasks', updated);
+      return updated;
+    });
+
+    rememberUndo({
+      uid: workspaceId,
+      label: 'Opened checklist item as subtask',
+      changes: [],
+      sideEffect: {
+        undo: async () => {
+          if (activeUid.current !== workspaceId) return;
+          const deletedAt = new Date().toISOString();
+          const undoBatch = writeBatch(db);
+          undoBatch.update(doc(db, 'users', workspaceId, 'segmentTasks', createdChild.id), { deletedAt });
+          undoBatch.update(parentRef, { subtasks: previousItems });
+          await undoBatch.commit();
+          setTasks((prev) => {
+            const updated = prev.map((task) => {
+              if (task.id === createdChild.id) return { ...task, deletedAt };
+              if (task.id === parent.id) return { ...task, subtasks: previousItems };
+              return task;
+            });
+            localCache.set(workspaceId, 'segmentTasks', updated);
+            return updated;
+          });
+        },
+        redo: async () => {
+          if (activeUid.current !== workspaceId) return;
+          const redoBatch = writeBatch(db);
+          redoBatch.update(doc(db, 'users', workspaceId, 'segmentTasks', createdChild.id), { deletedAt: deleteField() });
+          redoBatch.update(parentRef, { subtasks: remainingItems });
+          await redoBatch.commit();
+          setTasks((prev) => {
+            const updated = prev.map((task) => {
+              if (task.id === createdChild.id) {
+                const { deletedAt: _removed, ...rest } = task;
+                return rest as SegmentTask;
+              }
+              if (task.id === parent.id) return { ...task, subtasks: remainingItems };
+              return task;
+            });
+            localCache.set(workspaceId, 'segmentTasks', updated);
+            return updated;
+          });
+        },
+      },
+    });
+
+    return createdChild;
+  };
 
   const bulkEditTasks = async (taskIds: string[], edits: BulkTaskEdits, scope?: RecurrenceEditScope) => {
     if (historyBusy.current || bulkEditInProgress.current) throw new Error('Wait for the current task edit to finish, then try again.');
@@ -1530,6 +1651,8 @@ function useTasksState(): UseTasksReturn {
     toggleSubtask,
     addSubtask,
     deleteSubtask,
+    reorderChecklistItems,
+    promoteChecklistItem,
     skipRecurrenceOccurrence,
     bulkEditTasks,
     bulkSetStatus,

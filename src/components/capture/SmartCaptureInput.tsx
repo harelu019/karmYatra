@@ -78,6 +78,19 @@ const tokenColors: Record<ParsedCaptureToken['type'], string> = {
   note: 'bg-muted text-muted-foreground',
   subtask: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
 };
+// Inside [subtask] spans, keep the outer purple tint seamless and mark recognized tokens
+// with matching text color and underline only (zero padding/border so input caret stays aligned).
+const subtaskInnerTokenStyles: Record<ParsedCaptureToken['type'], string> = {
+  time: 'text-cyan-700 dark:text-cyan-300 underline decoration-cyan-500/80 dark:decoration-cyan-400/80 decoration-2 underline-offset-2',
+  date: 'text-sky-700 dark:text-sky-300 underline decoration-sky-500/80 dark:decoration-sky-400/80 decoration-2 underline-offset-2',
+  duration: 'text-amber-800 dark:text-amber-300 underline decoration-amber-500/80 dark:decoration-amber-400/80 decoration-2 underline-offset-2',
+  category: 'text-violet-700 dark:text-violet-300 underline decoration-violet-500/80 dark:decoration-violet-400/80 decoration-2 underline-offset-2',
+  segment: 'text-emerald-700 dark:text-emerald-300 underline decoration-emerald-500/80 dark:decoration-emerald-400/80 decoration-2 underline-offset-2',
+  priority: 'text-rose-700 dark:text-rose-300 underline decoration-rose-500/80 dark:decoration-rose-400/80 decoration-2 underline-offset-2',
+  recurrence: 'text-purple-700 dark:text-purple-300 underline decoration-purple-500/80 dark:decoration-purple-400/80 decoration-2 underline-offset-2',
+  note: 'text-muted-foreground underline decoration-muted-foreground/60 decoration-2 underline-offset-2',
+  subtask: 'text-indigo-700 dark:text-indigo-300 underline decoration-indigo-500/80 decoration-2 underline-offset-2',
+};
 const tokenIcons: Record<ParsedCaptureToken['type'], typeof Clock> = {
   time: Clock,
   date: Calendar,
@@ -328,9 +341,48 @@ export function SmartCaptureInput({
     let cursor = 0;
     for (const { token, state } of [...tokenFeedback].sort((a, b) => a.token.start - b.token.start)) {
       pieces.push(rawText.slice(cursor, token.start));
-      const color = state === 'warning' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-        : state === 'overridden' ? 'bg-muted/70 text-muted-foreground' : tokenColors[token.type];
-      pieces.push(<mark key={token.start} className={`rounded-sm ${color}`} style={{ font: 'inherit' }}>{rawText.slice(token.start, token.end)}</mark>);
+      if (token.type === 'subtask') {
+        const sub = token.value as ParsedCaptureResult | undefined;
+        const innerTokens = sub?.tokens ? [...sub.tokens].sort((a, b) => a.start - b.start) : [];
+        const contentStart = token.start + 1;
+        const outerColor = state === 'warning' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+          : state === 'overridden' ? 'bg-muted/70 text-muted-foreground' : tokenColors.subtask;
+        if (innerTokens.length === 0) {
+          pieces.push(<mark key={token.start} className={`rounded-sm ${outerColor}`} style={{ font: 'inherit' }}>{rawText.slice(token.start, token.end)}</mark>);
+        } else {
+          const innerPieces: React.ReactNode[] = [];
+          let innerCursor = token.start;
+          for (let idx = 0; idx < innerTokens.length; idx += 1) {
+            const innerTok = innerTokens[idx];
+            const absStart = contentStart + innerTok.start;
+            const absEnd = Math.min(token.end, contentStart + innerTok.end);
+            if (absStart < innerCursor || absStart >= token.end) continue;
+            innerPieces.push(rawText.slice(innerCursor, absStart));
+            const replaced = innerTokens.slice(idx + 1).some((later) => later.type === innerTok.type && !later.warning);
+            const innerStyle = innerTok.warning
+              ? 'text-amber-800 dark:text-amber-300 underline decoration-amber-500/80 decoration-wavy underline-offset-2'
+              : replaced
+                ? 'text-muted-foreground/80 underline decoration-muted-foreground/50 decoration-dotted underline-offset-2'
+                : subtaskInnerTokenStyles[innerTok.type];
+            innerPieces.push(
+              <span key={absStart} className={innerStyle} style={{ font: 'inherit' }}>
+                {rawText.slice(absStart, absEnd)}
+              </span>,
+            );
+            innerCursor = absEnd;
+          }
+          innerPieces.push(rawText.slice(innerCursor, token.end));
+          pieces.push(
+            <mark key={token.start} className={`rounded-sm ${outerColor}`} style={{ font: 'inherit' }}>
+              {innerPieces}
+            </mark>,
+          );
+        }
+      } else {
+        const color = state === 'warning' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+          : state === 'overridden' ? 'bg-muted/70 text-muted-foreground' : tokenColors[token.type];
+        pieces.push(<mark key={token.start} className={`rounded-sm ${color}`} style={{ font: 'inherit' }}>{rawText.slice(token.start, token.end)}</mark>);
+      }
       cursor = token.end;
     }
     pieces.push(rawText.slice(cursor));
