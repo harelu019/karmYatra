@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CssPresence } from '@/components/ui/css-motion';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { addDays, format } from 'date-fns';
 import {
   BookOpen,
@@ -876,33 +875,32 @@ export function AnalysisReports({
       )}
 
       {/* Full Report / AI Guidance Reader Modal */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <CssPresence open={Boolean(selectedEntry)}>
-            {(presenceState) => selectedEntry && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-                <div
-                  data-state={presenceState}
-                  className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
-                  onClick={() => setSelectedEntry(null)}
-                />
-
-                <div
-                  data-state={presenceState}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={selectedEntry.title}
-                  className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
-                >
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4 shrink-0">
+      <ResponsivePopup.Root
+        open={Boolean(selectedEntry)}
+        onOpenChange={(next) => {
+          if (!next) setSelectedEntry(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-describedby={undefined}
+            className="z-50 items-end p-0 sm:items-center sm:p-5"
+          >
+            {selectedEntry && (
+              <div className="ui-presence-surface app-popup-surface flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[88dvh] sm:rounded-2xl sm:pb-0">
+                  <ResponsivePopup.Header className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         {selectedEntry.kind === 'ai' ? (
-                          <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+                          <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                         ) : (
-                          <FileText className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                          <FileText className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden="true" />
                         )}
-                        <h3 className="truncate text-base font-bold text-foreground">{selectedEntry.title}</h3>
+                        <ResponsivePopup.Title className="truncate text-base font-bold text-foreground">
+                          {selectedEntry.title}
+                        </ResponsivePopup.Title>
                       </div>
                       <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                         {selectedEntry.subtitle}
@@ -915,9 +913,9 @@ export function AnalysisReports({
                       aria-label="Close reader"
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <X className="h-4 w-4" />
+                      <X className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  </div>
+                  </ResponsivePopup.Header>
 
                   {/* Follow-up actuals comparison bar for saved AI coaching sessions */}
                   {selectedEntry.kind === 'ai' && selectedEntry.followUp && (
@@ -1258,12 +1256,11 @@ export function AnalysisReports({
                       Done
                     </button>
                   </div>
-                </div>
               </div>
             )}
-          </CssPresence>,
-          document.body,
-        )}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
     </div>
   );
 }

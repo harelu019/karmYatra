@@ -98,21 +98,26 @@ export function PowerballActionIsland({
     && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted)),
   );
 
+  const hoveredZone = hoveredAction?.zone;
+  const hoveredLevel = hoveredAction && 'level' in hoveredAction ? hoveredAction.level : undefined;
+  const hoveredCategoryId = hoveredAction && 'categoryId' in hoveredAction ? hoveredAction.categoryId : undefined;
+  const hoveredCreateNew = hoveredAction && 'createNew' in hoveredAction ? hoveredAction.createNew : undefined;
+
   useEffect(() => {
     if (!open) {
       setExpandedDrawer(null);
       return;
     }
-    if (hoveredAction?.zone === 'priority') {
-      if (hoveredAction.level !== undefined || expandedDrawer === 'priority') {
+    if (hoveredZone === 'priority') {
+      if (hoveredLevel !== undefined || expandedDrawer === 'priority') {
         setExpandedDrawer('priority');
         return;
       }
       const timer = window.setTimeout(() => setExpandedDrawer('priority'), DRAWER_OPEN_DELAY_MS);
       return () => window.clearTimeout(timer);
     }
-    if (hoveredAction?.zone === 'category') {
-      if (hoveredAction.categoryId !== undefined || hoveredAction.createNew || expandedDrawer === 'category') {
+    if (hoveredZone === 'category') {
+      if (hoveredCategoryId !== undefined || hoveredCreateNew || expandedDrawer === 'category') {
         setExpandedDrawer('category');
         return;
       }
@@ -124,14 +129,7 @@ export function PowerballActionIsland({
       const timer = window.setTimeout(() => setExpandedDrawer(null), DRAWER_CLOSE_LINGER_MS);
       return () => window.clearTimeout(timer);
     }
-  }, [
-    open,
-    expandedDrawer,
-    hoveredAction?.zone,
-    hoveredAction && 'level' in hoveredAction ? hoveredAction.level : undefined,
-    hoveredAction && 'categoryId' in hoveredAction ? hoveredAction.categoryId : undefined,
-    hoveredAction && 'createNew' in hoveredAction ? hoveredAction.createNew : undefined,
-  ]);
+  }, [open, expandedDrawer, hoveredZone, hoveredLevel, hoveredCategoryId, hoveredCreateNew]);
 
   const portalTarget = typeof document === 'undefined'
     ? null

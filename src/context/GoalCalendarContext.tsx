@@ -26,10 +26,22 @@ const Context = React.createContext<ReturnType<typeof useGoalCalendarState> | nu
 export function GoalCalendarProvider({ children }: { children: React.ReactNode }) { const value = useGoalCalendarState(); return <Context.Provider value={value}>{children}</Context.Provider>; }
 export function useGoalCalendar() { const value = React.useContext(Context); if (!value) throw new Error('GoalCalendarProvider is required'); return value; }
 
-export function GoalCalendarDayReview({ children }: { children: React.ReactNode }) {
+function GoalCalendarDayReviewScoped({ children }: { children: React.ReactNode }) {
   const calendar = useGoalCalendar();
   const { goals, selectedId, calendarId } = calendar;
   const goalSelection = React.useMemo(() => getGoalCalendarSelection(goals, selectedId, calendarId, { excludeArchived: true }), [goals, selectedId, calendarId]);
   const value = React.useMemo(() => ({ ...calendar, ...goalSelection }), [calendar, goalSelection]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function GoalCalendarDayReview({ children }: { children: React.ReactNode }) {
+  const existing = React.useContext(Context);
+  if (existing) {
+    return <GoalCalendarDayReviewScoped>{children}</GoalCalendarDayReviewScoped>;
+  }
+  return (
+    <GoalCalendarProvider>
+      <GoalCalendarDayReviewScoped>{children}</GoalCalendarDayReviewScoped>
+    </GoalCalendarProvider>
+  );
 }

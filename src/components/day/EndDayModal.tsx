@@ -65,6 +65,7 @@ import { GoalCalendarDayReview } from "@/context/GoalCalendarContext";
 import { EveningReviewShell } from "./EveningReviewShell";
 import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
 import { activityDateId } from "@/utils/activityDay";
+import { resolveTargetDayRecordSource } from "@/utils/dayRecordCache";
 import { hasGoalCalendarCross } from "@/utils/goalCalendar";
 import { useDayCycle } from "../../hooks/useDayCycle";
 import { useTasks } from "../../hooks/useTasks";
@@ -201,7 +202,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     loaded: false,
   });
   const cachedDayRecord = useMemo(
-    () => dayRecords.find((record) => record.dateId === targetDateId),
+    () => resolveTargetDayRecordSource(dayRecords, targetDateId).record,
     [dayRecords, targetDateId],
   );
   const targetDayRecord =

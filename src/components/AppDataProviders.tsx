@@ -1,4 +1,3 @@
-import { GoalCalendarProvider } from '@/context/GoalCalendarContext';
 import * as React from 'react';
 import type { ReactNode } from 'react';
 import { TasksProvider } from '@/hooks/useTasks';
@@ -85,7 +84,7 @@ function StartupReadinessTracker() {
 
 /** One owner per shared dataset; navigation never tears down these subscriptions. */
 export function AppDataProviders({ children }: { children: ReactNode }) {
-  return <CalendarIntegrationProvider><DayCycleProvider><TasksProvider><FocusSessionsProvider><ChillSessionsProvider><CategoriesProvider><GoalsProvider><ReflectionsProvider>
-    <GoalCalendarProvider><StartupReadinessTracker />{children}</GoalCalendarProvider>
-  </ReflectionsProvider></GoalsProvider></CategoriesProvider></ChillSessionsProvider></FocusSessionsProvider></TasksProvider></DayCycleProvider></CalendarIntegrationProvider>;
+  return <DayCycleProvider><TasksProvider><FocusSessionsProvider><ChillSessionsProvider><CategoriesProvider><GoalsProvider><ReflectionsProvider>
+    <CalendarIntegrationProvider><StartupReadinessTracker />{children}</CalendarIntegrationProvider>
+  </ReflectionsProvider></GoalsProvider></CategoriesProvider></ChillSessionsProvider></FocusSessionsProvider></TasksProvider></DayCycleProvider>;
 }

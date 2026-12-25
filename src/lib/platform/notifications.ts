@@ -1,5 +1,6 @@
 import type { AppNotificationPermission } from '@/utils/taskReminders';
 import { isDesktopApp } from "./runtime";
+import { getTauriNotificationBridge } from "./tauriGlobals";
 
 export interface AppNotificationOptions {
   title: string;
@@ -14,7 +15,7 @@ export interface AppNotificationOptions {
 export async function getAppNotificationPermission(): Promise<AppNotificationPermission> {
   try {
     if (isDesktopApp()) {
-      const api = window.__TAURI__?.notification;
+      const api = getTauriNotificationBridge();
       if (typeof api?.isPermissionGranted !== 'function') return 'unsupported';
       return await api.isPermissionGranted() ? 'granted' : 'default';
     }
@@ -24,7 +25,7 @@ export async function getAppNotificationPermission(): Promise<AppNotificationPer
 
 export async function requestAppNotificationPermission(): Promise<boolean> {
   if (isDesktopApp()) {
-    const notification = window.__TAURI__?.notification;
+    const notification = getTauriNotificationBridge();
     if (!notification || typeof notification.isPermissionGranted !== 'function' || typeof notification.requestPermission !== 'function') return false;
     if (await notification.isPermissionGranted()) return true;
     return (await notification.requestPermission()) === "granted";
@@ -40,7 +41,7 @@ export const requestFocusNotificationPermission = requestAppNotificationPermissi
 export async function sendAppNotification(options: AppNotificationOptions): Promise<boolean> {
   try {
     if (isDesktopApp()) {
-      const notification = window.__TAURI__?.notification;
+      const notification = getTauriNotificationBridge();
       if (!notification || typeof notification.sendNotification !== 'function' || typeof notification.isPermissionGranted !== 'function') return false;
       // Ask only from a user gesture (settings or starting a focus session),
       // never while dispatching a background reminder.
@@ -98,7 +99,7 @@ export async function sendAppNotification(options: AppNotificationOptions): Prom
 export function listenForNotificationActions(onOpen: (route?: string, taskId?: string, namespace?: string) => void): () => void {
   let unlisten: (() => void) | undefined;
   let disposed = false;
-  const api = window.__TAURI__?.notification;
+  const api = getTauriNotificationBridge();
   if (!isDesktopApp() || typeof api?.onAction !== 'function') return () => {};
   try {
     void api.onAction((event) => {

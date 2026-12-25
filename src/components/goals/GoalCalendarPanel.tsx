@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { GoalCalendarExperience } from '@/components/goal-calendar/GoalCalendarExperience';
 import { EndDayModal } from '@/components/day/EndDayModal';
-import { useGoalCalendar } from '@/context/GoalCalendarContext';
+import { GoalCalendarProvider, useGoalCalendar } from '@/context/GoalCalendarContext';
 
-export function GoalCalendarPanel() {
+function GoalCalendarPanelInner() {
   const { todayId } = useGoalCalendar();
   const [review, setReview] = useState<string | null>(null);
 
@@ -12,4 +12,12 @@ export function GoalCalendarPanel() {
     <GoalCalendarExperience onPrepare={date => setReview(date)} onReview={() => setReview(todayId)} />
     <EndDayModal isOpen={Boolean(review)} onClose={() => setReview(null)} dateId={review ?? todayId} />
   </div>;
+}
+
+export function GoalCalendarPanel() {
+  return (
+    <GoalCalendarProvider>
+      <GoalCalendarPanelInner />
+    </GoalCalendarProvider>
+  );
 }

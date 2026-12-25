@@ -87,24 +87,29 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
     loadSettings();
   }, [isOpen, uid, mode]);
 
-  // Lockout timer count down
+  // Lockout timer count down only while the modal is visible.
   useEffect(() => {
-    if (!lockedUntil) return;
-    const interval = setInterval(() => {
+    if (!isOpen || !lockedUntil) return;
+    const updateRemaining = () => {
       const remaining = Math.ceil((lockedUntil.getTime() - Date.now()) / 1000);
       if (remaining <= 0) {
         setLockedUntil(null);
         setAttempts(0);
         setSecondsRemaining(0);
-        clearInterval(interval);
         // Reset attempts in database
         setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true }).catch(console.error);
-      } else {
-        setSecondsRemaining(remaining);
+        return false;
       }
+      setSecondsRemaining(remaining);
+      return true;
+    };
+    if (!updateRemaining()) return;
+    const interval = setInterval(() => {
+      if (!updateRemaining()) clearInterval(interval);
     }, 1000);
     return () => clearInterval(interval);
-  }, [lockedUntil]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- docRef is derived from uid/mode and stable for the open modal session.
+  }, [isOpen, lockedUntil]);
 
   const handleKeyPress = (num: string) => {
     if (lockedUntil || loading || submitting.current) return;

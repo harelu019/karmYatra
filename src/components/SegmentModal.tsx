@@ -1,7 +1,6 @@
-import { CssPresence } from '@/components/ui/css-motion';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { CheckCircle2, Clock3, Layers3, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import type { SegmentTask } from '../types/tasks';
@@ -151,14 +150,6 @@ export function SegmentModal({
     setNewHabitAllowSkipDays(false);
     setError('');
   }, [isOpen, segment]);
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving && !deleting && !confirmDeleteOpen) onClose();
-    };
-    if (isOpen) document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose, saving, deleting, confirmDeleteOpen]);
 
   function validate(): string | null {
     if (!name.trim()) return 'Segment name is required.';
@@ -329,31 +320,34 @@ export function SegmentModal({
 
   return (
     <>
-      {typeof document !== 'undefined' && createPortal(
-        <CssPresence open={isOpen}>
-          {(state) => (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-            <div
-              data-state={state}
-              className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
-              onClick={saving || deleting ? undefined : onClose}
-            />
-
-            <div
-              data-state={state}
-              role="dialog"
-              aria-modal="true"
-              aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
-              className="ui-presence-surface app-popup-surface relative z-10 my-auto max-h-[90dvh] w-full max-w-xl flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl lg:max-w-3xl"
-            >
-            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <ResponsivePopup.Root
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next && !saving && !deleting && !confirmDeleteOpen) onClose();
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (saving || deleting || confirmDeleteOpen) event.preventDefault();
+            }}
+            onInteractOutside={(event) => {
+              if (saving || deleting || confirmDeleteOpen) event.preventDefault();
+            }}
+            className="z-50 items-end p-0 sm:items-center sm:p-5"
+          >
+            <div className="ui-presence-surface app-popup-surface flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl sm:pb-0 lg:max-w-3xl">
+            <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {/* Sticky Header */}
-              <div className="shrink-0 flex items-start gap-3 border-b border-border bg-popover px-5 py-4 sm:px-6">
+              <ResponsivePopup.Header className="flex items-start gap-3 border-b border-border bg-popover px-5 py-4 sm:px-6">
                 <span className="mt-1 grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary" aria-hidden="true"><Layers3 className="size-4" /></span>
                 <div className="min-w-0 flex-1">
-                  <h2 ref={stepHeading} tabIndex={-1} className="font-serif text-xl font-semibold text-foreground outline-none">
+                  <ResponsivePopup.Title ref={stepHeading} tabIndex={-1} className="font-serif text-xl font-semibold text-foreground outline-none">
                     {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit daily block' : 'New daily block')}
-                  </h2>
+                  </ResponsivePopup.Title>
                   <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
                     {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : step === 1 ? `Step 1 · ${description}` : 'Step 2 · Choose what to link'}
                   </p>
@@ -369,9 +363,9 @@ export function SegmentModal({
                   aria-label="Close modal"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
-              </div>
+              </ResponsivePopup.Header>
 
               {/* Scrollable Body */}
               <div ref={stepBody} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
@@ -745,12 +739,10 @@ export function SegmentModal({
               </button>
             </div>
           </form>
-          </div>
-          </div>
-        )}
-        </CssPresence>,
-        document.body
-      )}
+            </div>
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}

@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { registerOpenDialog } from "@/hooks/useOpenDialog"
 import { useOverlayOrigin } from "./overlay-origin"
 import { useContextualDialog } from "./contextual-dialog"
 import type { VerticalPanelSide } from "@/utils/contextualPanelGeometry"
@@ -44,6 +45,7 @@ const DialogContent = React.forwardRef<
 >(({ className, children, anchorElement, contextual, contextualSide, portalContainer, overlayClassName, hideClose, onCloseAutoFocus, ...props }, ref) => {
   const centeredRef = useOverlayOrigin(ref, anchorElement)
   const contextualRef = useContextualDialog(ref, anchorElement, contextualSide)
+  React.useEffect(() => registerOpenDialog(), [])
   return (
   <DialogPortal container={portalContainer}>
     <DialogOverlay className={overlayClassName} />

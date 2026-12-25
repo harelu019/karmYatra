@@ -29,7 +29,7 @@ Screenshots are not included yet. Add maintainer-approved screenshots of Today, 
 
 ## Requirements
 
-- Node.js 22 and npm (the CI workflow uses Node 22 and `npm ci`).
+- Node.js 24 and npm (the CI workflow uses Node 24 and `npm ci`).
 - Rust 1.90 or newer for the desktop backend.
 - Tauri platform build prerequisites: Microsoft C++ Build Tools and WebView2 on Windows; Xcode Command Line Tools on macOS; WebKitGTK 4.1 and the libraries listed in the CI workflow on Linux.
 
@@ -42,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. The local workspace can be used without Firebase configuration. To enable account sign-in and cloud sync, copy `.env.example` to `.env.local` and provide the Firebase web app configuration. `VITE_` values are included in client code; they are public configuration, not a place for private keys or server credentials. Protect user data with Firebase Authentication and Firestore Security Rules.
+Open `http://localhost:3000`. The local workspace can be used without Firebase configuration. To enable account sign-in and cloud sync, copy `.env.example` to `.env.local` and provide the required `VITE_FIREBASE_*` web app configuration (versioned security rules live in `firestore.rules` and `firebase.json`). `VITE_` values are included in client code; they are public configuration, not a place for private keys or server credentials.
 
 Run the desktop development app with:
 
@@ -54,7 +54,7 @@ npm run tauri:dev
 
 ```sh
 npm run typecheck      # TypeScript check
-npm run lint           # Currently the same TypeScript check; no separate linter is configured
+npm run lint           # TypeScript validation and ESLint (src)
 npm test               # Frontend/domain regression tests
 npm run test:native    # Rust/Tauri native tests
 npm run build          # Web/PWA production bundle
@@ -62,7 +62,7 @@ npm run build:tauri    # Tauri-compatible frontend bundle only
 npm run tauri:build    # Native desktop bundle for the current host OS
 ```
 
-The CI workflow also checks release artifacts and builds Windows, macOS, and Linux desktop bundles. Cross-platform CI compilation does not replace installing and exercising the app on each target operating system.
+The CI workflow runs strict `npm ci`, checks version alignment, verifies release artifacts, and builds Windows and Linux desktop bundles (including Arch `PKGBUILD`/`.SRCINFO` validation). Cross-platform CI compilation does not replace installing and exercising the app on each target operating system.
 
 ## Project map
 

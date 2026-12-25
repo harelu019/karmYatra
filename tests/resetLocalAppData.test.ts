@@ -47,6 +47,9 @@ test('eraseAllLocalAppDataWithDeps cancels writers, removes snapshots, clears st
     terminateCloudDb: async () => {
       steps.push('terminateCloudDb');
     },
+    closeAlertStores: async () => {
+      steps.push('closeAlertStores');
+    },
     unregisterServiceWorkers: async () => {
       steps.push('unregisterServiceWorkers');
     },
@@ -76,6 +79,7 @@ test('eraseAllLocalAppDataWithDeps cancels writers, removes snapshots, clears st
     'terminateCloudDb',
     'clearLocalCache',
     'clearWebStorage',
+    'closeAlertStores',
     'closeDatabase',
     'deleteIndexedDatabases',
     'unregisterServiceWorkers',

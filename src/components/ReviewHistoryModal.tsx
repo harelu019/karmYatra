@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CssPresence } from '@/components/ui/css-motion';
 import { format, parseISO } from 'date-fns';
 import { CheckCircle2, History, X } from 'lucide-react';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { ReviewDetail } from '@/components/ReviewDetail';
 import type { WeeklyReview, WeeklyReviewResponses } from '@/hooks/useWeeklyReview';
 
@@ -33,28 +32,27 @@ export function ReviewHistoryModal({
 }: ReviewHistoryModalProps) {
   const [selectedReview, setSelectedReview] = useState<WeeklyReview | null>(null);
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <CssPresence open={isOpen}>
-      {(presenceState) => (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-          <div
-            data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
-            onClick={onClose}
-          />
-          <div
-            data-state={presenceState}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Weekly review history"
-            className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/75 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-describedby={undefined}
+          className="z-[60] items-end p-0 sm:items-center sm:p-5"
+        >
+          <div className="ui-presence-surface app-popup-surface flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl sm:pb-0">
+            <ResponsivePopup.Header className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-primary" />
-                <h2 className="text-base font-bold text-foreground">Review History</h2>
+                <History className="h-4 w-4 text-primary" aria-hidden="true" />
+                <ResponsivePopup.Title className="text-base font-bold text-foreground">
+                  Review History
+                </ResponsivePopup.Title>
               </div>
               <button
                 type="button"
@@ -62,11 +60,11 @@ export function ReviewHistoryModal({
                 className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 aria-label="Close review history"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
-            <div className="max-h-[calc(90vh-73px)] overflow-y-auto p-5">
+            <ResponsivePopup.Body className="p-5">
               {selectedReview ? (
                 <ReviewDetail
                   review={selectedReview}
@@ -105,19 +103,18 @@ export function ReviewHistoryModal({
                               {preview(review)}
                             </p>
                           </div>
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
                         </div>
                       </button>
                     );
                   })}
                 </div>
               )}
-            </div>
+            </ResponsivePopup.Body>
           </div>
-        </div>
-      )}
-    </CssPresence>,
-    document.body
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
 }
 

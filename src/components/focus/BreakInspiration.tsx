@@ -125,14 +125,24 @@ export function ImmersiveBreakLayout({
     return () => window.removeEventListener(TOGGLE_IMMERSIVE_INSPIRATION_EVENT, toggle);
   }, [automatic]);
 
+  const [foreground, setForeground] = useState(() => typeof document === 'undefined' || !document.hidden);
+  useEffect(() => {
+    const onVisibility = () => setForeground(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
   useEffect(() => {
     setIndex(0);
-    if (!expanded || reduced || value.images.length < 2) return;
+  }, [activeScope]);
+
+  useEffect(() => {
+    if (!expanded || reduced || !foreground || value.images.length < 2) return;
     const id = window.setInterval(() => {
-      if (!document.hidden) setIndex((current) => (current + 1) % value.images.length);
+      setIndex((current) => (current + 1) % value.images.length);
     }, 12000);
     return () => window.clearInterval(id);
-  }, [expanded, reduced, value.images.length, activeScope]);
+  }, [expanded, reduced, foreground, value.images.length, activeScope]);
 
   const image = value.images[index % Math.max(1, value.images.length)];
 

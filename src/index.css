@@ -1127,7 +1127,7 @@ html[data-focus-immersive="true"] .lumina-app-frame .page-glow-stack { display: 
   .focus-stage-digits:not([data-overtime]) { font-size: clamp(36px, 10dvh, 72px); }
 }
 @media (max-height: 480px) {
-  .focus-stage-heading, .focus-stage-cycles { display: none; }
+  .focus-stage-heading { display: none; }
   .focus-stage-content { gap: 4px; padding-block: 4px; }
   .focus-stage-content button { padding-block: 7px; }
 }
@@ -1380,16 +1380,16 @@ html.performance-mode .sidebar-glass {
 .focus-stage[data-density="tight"] aside > div { font-size: 8px; gap: 6px; }
 .focus-stage[data-density="tight"] aside time { font-size: 16px; }
 
-.focus-immersion button, .focus-immersive-controls button {
+.focus-immersion button {
   transition: transform 220ms cubic-bezier(.22,1,.36,1), color 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 220ms ease, opacity 180ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
-  .focus-immersion button:not(:disabled):hover, .focus-immersive-controls button:not(:disabled):hover { transform: translateY(-2px) scale(1.025); }
+  .focus-immersion button:not(:disabled):hover { transform: translateY(-2px) scale(1.025); }
   .focus-immersion .focus-stage-primary:hover { box-shadow: 0 6px 28px -12px currentColor; }
 }
-.focus-immersion button:not(:disabled):active, .focus-immersive-controls button:not(:disabled):active { transform: scale(.97); }
-html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-controls button { transform: none !important; }
-@media (prefers-reduced-motion: reduce) { .focus-immersion button, .focus-immersive-controls button { transform: none !important; } }
+.focus-immersion button:not(:disabled):active { transform: scale(.97); }
+html.reduce-motion .focus-immersion button { transform: none !important; }
+@media (prefers-reduced-motion: reduce) { .focus-immersion button { transform: none !important; } }
 
 /* Goal Calendar: quiet calendar surfaces with finite, purposeful motion. */
 .kc-page, .kc-view { --kc-amber: 36 85% 44%; --kc-ease: cubic-bezier(.22,1,.36,1); }
@@ -1451,7 +1451,6 @@ html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-
 .kc-history-status { position: absolute; bottom: 7px; left: 16px; right: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; color: hsl(var(--muted-foreground)); }
 .kc-legend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 13px 0 2px; font-size: 9px; color: hsl(var(--muted-foreground)); }
 .kc-legend > span { display: inline-flex; align-items: center; gap: 5px; }
-.kc-legend-x { font-style: normal; font-size: 17px; line-height: 10px; color: hsl(var(--kc-amber)); }
 .kc-aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .kc-goal-overview { min-width: 0; border: 1px solid hsl(var(--kc-amber)/.22); border-radius: 19px; padding: 18px; background: linear-gradient(145deg,hsl(var(--kc-amber)/.05),transparent),hsl(var(--background)/.4); }
 .kc-goal-overview .kc-goal-pill { width: 100%; min-width: 0; }
@@ -1646,18 +1645,7 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 .workspace-calendar .rdp-button_previous,
 .workspace-calendar .rdp-button_next { flex-shrink: 0; z-index: 1; }
 
-.day-review-collapse[data-state="open"] { animation: day-review-expand 180ms ease-out; }
-.day-review-collapse[data-state="closed"] { animation: day-review-expand 150ms ease-in reverse; }
-@keyframes day-review-expand {
-  from { height: 0; opacity: .4; }
-  to { height: var(--radix-collapsible-content-height); opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .day-review-collapse[data-state] { animation: none; }
-}
-
 .end-day-panel { container-type: inline-size; }
-.day-review-column { container-type: inline-size; }
 .day-review-section-card {
   transition: background-color 180ms cubic-bezier(.2, .8, .2, 1), border-color 180ms cubic-bezier(.2, .8, .2, 1), box-shadow 180ms cubic-bezier(.2, .8, .2, 1);
 }
@@ -1766,15 +1754,7 @@ html:is(.reduce-motion, .performance-mode) .day-review-section-card { transition
   .day-review-bento:has(> :only-child) { columns: 1; }
   .day-review-bento:has(> :nth-child(2):last-child) { columns: 2; }
 }
-.day-review-collapse[data-state="open"] > * {
-  animation: day-review-content-in 200ms cubic-bezier(.22, 1, .36, 1);
-}
-@keyframes day-review-content-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-html:is(.reduce-motion, .performance-mode) .day-review-bento-item,
-html:is(.reduce-motion, .performance-mode) .day-review-collapse[data-state="open"] > * {
+html:is(.reduce-motion, .performance-mode) .day-review-bento-item {
   transition: none;
   transform: none;
   animation: none;
@@ -1782,8 +1762,7 @@ html:is(.reduce-motion, .performance-mode) .day-review-collapse[data-state="open
 html:is(.reduce-motion, .performance-mode) .day-review-bento-item:hover { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .day-review-section-card,
-  .day-review-bento-item,
-  .day-review-collapse[data-state="open"] > * {
+  .day-review-bento-item {
     transition: none;
     transform: none;
     animation: none;

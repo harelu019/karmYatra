@@ -185,7 +185,11 @@ export function HabitAnalyticsPanel({
 
       <Card title="Last 12 weeks">
         <div className="overflow-x-auto pb-1">
-          <div className="grid w-max grid-flow-col grid-rows-7 gap-[3px]">
+          <div
+            role="img"
+            aria-label={`Last 12 weeks completion heatmap for ${habit.name}`}
+            className="grid w-max grid-flow-col grid-rows-7 gap-[3px]"
+          >
             {heat.map((week, weekIndex) =>
               week.map((cell, dayIndex) =>
                 cell ? (

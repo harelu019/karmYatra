@@ -5,7 +5,7 @@ import { useLocation } from 'wouter';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
-import { getElapsedSeconds } from '@/utils/activeFocusSession';
+import { resolveTrayFocusState } from '@/utils/trayCountdown';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import {
   clearScheduledDesktopSnapshot,
@@ -61,31 +61,7 @@ export function DesktopBridge() {
   React.useEffect(() => {
     if (!isDesktopApp() || loading) return;
     const computeCountdown = () => {
-      const status = timer.chill ? 'chill' : timer.activeSession?.status === 'running'
-        ? 'running'
-        : timer.activeSession?.status === 'paused'
-          ? 'paused'
-          : 'idle';
-
-      let countdown: string | null = null;
-      if (timer.chill) {
-        const remaining = timer.chill.mode === 'countdown' && timer.chill.durationSeconds
-          ? Math.max(0, Math.ceil((timer.chill.startedAt + timer.chill.durationSeconds * 1000 - Date.now()) / 1000))
-          : Math.floor((Date.now() - timer.chill.startedAt) / 1000);
-        const mins = Math.floor(remaining / 60);
-        const secs = remaining % 60;
-        countdown = `Break ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      } else if (timer.activeSession) {
-        const session = timer.activeSession;
-        const elapsed = getElapsedSeconds(session, Date.now());
-        const seconds = session.phase === 'focus'
-          ? Math.round(elapsed)
-          : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        const prefix = session.phase === 'focus' ? 'Focus' : 'Break';
-        countdown = `${prefix} ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      }
+      const { status, countdown } = resolveTrayFocusState(timer.activeSession, timer.chill, Date.now());
       void invoke('update_tray_focus_state', { status, countdown }).catch(() => {});
     };
 

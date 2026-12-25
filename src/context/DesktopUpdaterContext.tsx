@@ -2,6 +2,7 @@ import * as React from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { isDesktopApp } from '@/lib/platform/runtime';
+import { getTauriOpenerBridge } from '@/lib/platform/tauriGlobals';
 import { saveDesktopWorkspaceSnapshot } from '@/lib/platform/desktopSnapshots';
 import { deviceStateStorage, flushDeviceState } from '@/lib/storage/deviceState';
 import { useAuth } from '@/context/AuthContext';
@@ -338,8 +339,9 @@ export function DesktopUpdaterProvider({ children }: { children: React.ReactNode
 
   const openReleasesPage = React.useCallback(async () => {
     try {
-      if (window.__TAURI__?.opener?.openUrl) {
-        await window.__TAURI__.opener.openUrl(GITHUB_RELEASES_URL);
+      const opener = getTauriOpenerBridge();
+      if (opener?.openUrl) {
+        await opener.openUrl(GITHUB_RELEASES_URL);
         return;
       }
     } catch {

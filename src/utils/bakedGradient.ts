@@ -14,14 +14,19 @@ export interface RadialBlobSpec {
 const textureCache = new Map<string, string>();
 let globalThemeRevision = 0;
 const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const notify = () => {
-    globalThemeRevision++;
-    textureCache.clear();
-    themeListeners.forEach((fn) => fn());
-  };
-  const observer = new MutationObserver((mutations) => {
+function notifyThemeChanged() {
+  globalThemeRevision++;
+  textureCache.clear();
+  themeListeners.forEach((fn) => fn());
+}
+
+function ensureThemeObserver() {
+  if (themeObserver || typeof window === 'undefined' || typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+    return;
+  }
+  themeObserver = new MutationObserver((mutations) => {
     for (const m of mutations) {
       if (
         m.type === 'attributes' &&
@@ -29,15 +34,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           m.attributeName === 'data-theme' ||
           m.attributeName === 'style')
       ) {
-        notify();
+        notifyThemeChanged();
         break;
       }
     }
   });
-  observer.observe(document.documentElement, {
+  themeObserver.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['class', 'data-theme', 'style'],
   });
+}
+
+function teardownThemeObserverIfIdle() {
+  if (themeListeners.size === 0 && themeObserver) {
+    themeObserver.disconnect();
+    themeObserver = null;
+  }
 }
 
 export function useThemePaletteRevision(): number {
@@ -45,8 +57,10 @@ export function useThemePaletteRevision(): number {
   useEffect(() => {
     const handler = () => setRevision(globalThemeRevision);
     themeListeners.add(handler);
+    ensureThemeObserver();
     return () => {
       themeListeners.delete(handler);
+      teardownThemeObserverIfIdle();
     };
   }, []);
   return revision;

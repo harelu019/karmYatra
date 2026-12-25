@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { createPortal } from "react-dom";
-import { CssPresence } from "@/components/ui/css-motion";
+import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
 import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { format, parseISO } from "date-fns";
 import {
@@ -359,52 +358,52 @@ export function BadgesDisplay() {
       )}
 
       {/* ── Trophy Details Overlay Modal ── */}
-      {typeof document !== 'undefined' ? createPortal(
-        <CssPresence open={Boolean(selectedTrophy)}>
-          {(state) =>
-            renderedTrophy && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-                {/* Backdrop */}
-                <div
-                  data-state={state}
-                  onClick={() => setSelectedTrophy(null)}
-                  className="ui-presence-fade fixed inset-0 bg-black/60 surface-tint"
-                />
-                {/* Modal Sheet */}
-                <div
-                  data-state={state}
-                  role="dialog" aria-modal="true" aria-label="Trophy details"
-                  className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[85vh] w-full max-w-md flex-col gap-5 overflow-y-auto rounded-2xl border border-border bg-popover p-6 shadow-2xl"
-                >
+      <ResponsivePopup.Root
+        open={Boolean(selectedTrophy)}
+        onOpenChange={(next) => {
+          if (!next) setSelectedTrophy(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/60 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-describedby={undefined}
+            className="z-50 items-end p-0 sm:items-center sm:p-5"
+          >
+            {renderedTrophy && (
+              <div className="ui-presence-surface app-popup-surface flex max-h-[85dvh] w-full max-w-md flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-popover p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-6">
                 {/* Header: Close button, Icon */}
-                <div className="flex items-start justify-between w-full">
+                <div className="flex w-full items-start justify-between">
                   <div
-                    className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shrink-0 ${
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-3xl ${
                       renderedTrophy.earned
                         ? TIER_COLORS[renderedTrophy.tier].bg
                         : "bg-muted text-muted-foreground/30"
                     }`}
                   >
-                    <span className={renderedTrophy.earned ? "" : "grayscale opacity-35"}>
+                    <span className={renderedTrophy.earned ? "" : "opacity-35 grayscale"}>
                       {renderedTrophy.emoji}
                     </span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setSelectedTrophy(null)}
-                    className="w-8 h-8 rounded-full flex items-center justify-center bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    aria-label="Close trophy details"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
 
                 {/* Title & Metadata */}
                 <div>
-                  <h2 className="text-xl font-extrabold text-foreground tracking-tight flex items-center gap-2">
+                  <ResponsivePopup.Title className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-foreground">
                     {renderedTrophy.name}
                     {renderedTrophy.earned && (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-500/10 shrink-0" />
+                      <CheckCircle2 className="h-5 w-5 shrink-0 fill-emerald-500/10 text-emerald-500" aria-hidden="true" />
                     )}
-                  </h2>
+                  </ResponsivePopup.Title>
                   <div className="flex flex-wrap items-center gap-2 mt-2">
                     <span
                       className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
@@ -482,13 +481,11 @@ export function BadgesDisplay() {
                   </div>
                 )}
 
-                </div>
               </div>
-            )
-          }
-        </CssPresence>,
-        document.body
-      ) : null}
+            )}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
       
     </div>
   );

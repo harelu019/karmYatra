@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
+import { CssCollapse } from '@/components/ui/css-motion';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import {
   Check,
   ChevronDown,
@@ -1071,41 +1071,30 @@ export function AnalysisPromptModal({
   externalTelemetry,
   onSavedAiResponse,
 }: AnalysisPromptModalProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <CssPresence open={isOpen}>
-      {(state) => (
-        <>
-          <div
-            data-state={state}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
-            onClick={onClose}
-          />
-
-          <div
-            data-state={state}
-            role="dialog"
-            aria-modal="true"
-            aria-label="AI Coaching Prompt Studio"
-            className="ui-presence-surface app-popup-surface fixed inset-2 z-50 flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86dvh] sm:w-[calc(100%-3rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2"
-          >
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border/70 px-4 py-4 sm:px-6 sm:py-5">
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-describedby={undefined}
+          className="z-50 items-end p-0 sm:items-center sm:p-5"
+        >
+          <div className="ui-presence-surface app-popup-surface flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-border/70 bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[86dvh] sm:rounded-2xl sm:pb-0">
+            <ResponsivePopup.Header className="flex items-start justify-between gap-4 border-b border-border/70 px-4 py-4 sm:px-6 sm:py-5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <Sparkles aria-hidden="true" className="h-4 w-4" />
                   </span>
-                  <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">AI Coaching Prompt</h2>
+                  <ResponsivePopup.Title className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+                    AI Coaching Prompt
+                  </ResponsivePopup.Title>
                 </div>
                 <p className="mt-2 max-w-3xl text-xs leading-relaxed text-muted-foreground sm:ml-11 sm:text-sm">
                   Build an evidence-based review, choose exactly what to share, then copy it to the AI service you prefer.
@@ -1117,11 +1106,11 @@ export function AnalysisPromptModal({
                 aria-label="Close studio"
                 className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scrollbar-thin sm:px-5 sm:py-4">
+            <ResponsivePopup.Body className="px-4 py-4 scrollbar-thin sm:px-5 sm:py-4">
               <CoachingStudioPanel
                 active={isOpen}
                 initialPreset={initialPreset}
@@ -1130,15 +1119,14 @@ export function AnalysisPromptModal({
                 externalTelemetry={externalTelemetry}
                 onSavedAiResponse={onSavedAiResponse}
               />
-            </div>
+            </ResponsivePopup.Body>
 
-            <div className="shrink-0 border-t border-border/70 bg-muted/10 px-4 py-3 text-center text-xs text-muted-foreground sm:px-6">
+            <ResponsivePopup.Footer className="border-t border-border/70 bg-muted/10 px-4 py-3 text-center text-xs text-muted-foreground sm:px-6">
               Nothing is sent automatically. Review the prompt, then choose when and where to copy it.
-            </div>
+            </ResponsivePopup.Footer>
           </div>
-        </>
-      )}
-    </CssPresence>,
-    document.body,
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
 }

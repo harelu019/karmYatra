@@ -245,8 +245,8 @@ test('Powerball drop line, Action Island layout/Drop/Pause state, keyboard reord
 
 test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon tone, shared slash search, and visible focus rings stay wired', () => {
   const journal = read('src/components/today/TodayJournalModal.tsx');
-  assert.match(journal, /today-journal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain/);
-  assert.match(journal, /shrink-0 flex items-start justify-between/);
+  assert.match(journal, /<ResponsivePopup\.Body[\s\S]*className="today-journal-scroll"/);
+  assert.match(journal, /<ResponsivePopup\.Header[\s\S]*flex items-start justify-between/);
   assert.doesNotMatch(journal, /fixed inset-0 z-\[100\] flex items-center justify-center overflow-y-auto/);
 
   const endDay = read('src/components/day/EndDayModal.tsx');

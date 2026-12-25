@@ -220,7 +220,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     if (intervalMinutes === 0) return;
     const intervalMs = intervalMinutes * 60 * 1000;
     const syncIfDue = () => {
-      if (!navigator.onLine || status === 'needs-reconnect') return;
+      if (document.visibilityState === 'hidden' || !navigator.onLine || status === 'needs-reconnect') return;
       const lastSyncedAt = Date.parse(googleCalendarConnection.lastSyncedAt ?? '');
       if (Number.isFinite(lastSyncedAt) && Date.now() - lastSyncedAt < intervalMs) return;
       void syncWithToken(accessToken).catch(() => {});

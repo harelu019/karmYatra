@@ -270,12 +270,11 @@ export function GlobalShortcuts() {
       });
     };
     const mutations = new MutationObserver(checkOrphanedFocus);
-    mutations.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden'],
-    });
+    if (main) {
+      mutations.observe(main, { childList: true, subtree: true });
+    } else {
+      mutations.observe(document.body, { childList: true });
+    }
     document.addEventListener('focusin', remember, true);
     return () => {
       document.removeEventListener('focusin', remember, true);

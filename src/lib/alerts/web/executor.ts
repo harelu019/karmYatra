@@ -3,6 +3,7 @@ import { quietHoursEnd } from '@/utils/taskReminders';
 import { getAppNotificationPermission, sendAppNotification, type AppNotificationOptions } from '@/lib/platform/notifications';
 import { replaceWebNotificationAlarms } from '@/lib/platform/notificationAlarms';
 import { AlertWebStore, type WebAlertRecord } from './store';
+import { computeNextWakePlan } from './wakeSchedule';
 import { webAlertAudio } from './audio';
 
 const LEASE = 8000;
@@ -224,17 +225,17 @@ export class WebAlertExecutor implements AlertExecutor {
   private async scheduleWake() {
     const rows = await this.store.list(this.namespace);
     if (this.disposed || this.revoked) return;
-    const now = this.now();
-    const pending = rows.filter(row => (row.status === 'armed' || row.status === 'planned') && row.input && this.accepts(row.input));
-    replaceWebNotificationAlarms(pending.filter(row => row.dueAt > now).map(row => ({ id: row.id, fireAt: row.dueAt })));
-    const next = Math.min(...pending.map(row => row.dueAt > now ? row.dueAt : now + 8000),
-      ...rows.flatMap(row => row.status === 'active' && row.nextBannerAt ? [Math.max(row.nextBannerAt, now + 50)] : []));
-    const recoverable = rows.some(row => row.status === 'active' && (row.audio === 'blocked' || row.input?.soundMode === 'alarm' || row.nextBannerAt));
-    if (!pending.length && !recoverable && this.channel) return;
-    const health = this.playing.size ? 4000 : 20000;
-    const delay = Math.max(50, Math.min(health, this.yieldUntil > now && Number.isFinite(this.yieldUntil) ?
-      this.yieldUntil - now : Number.isFinite(next) ? next - now : health));
-    this.timer = setTimeout(this.wake, delay);
+    const plan = computeNextWakePlan({
+      rows,
+      now: this.now(),
+      yieldUntil: this.yieldUntil,
+      isPlaying: this.playing.size > 0,
+      hasBroadcastChannel: Boolean(this.channel),
+      accepts: this.accepts,
+    });
+    replaceWebNotificationAlarms(plan.pendingAlarmInputs);
+    if (!plan.shouldScheduleTimer) return;
+    this.timer = setTimeout(this.wake, plan.delayMs);
   }
   async revoke(): Promise<void> { await this.initialized; this.revoked = true; this.reconciled = false; this.epoch++; this.audio.stop(); this.playing.clear(); this.chimeId = null; await this.store.revoke(this.namespace, this.now()); this.notify(); }
   dispose(): void {

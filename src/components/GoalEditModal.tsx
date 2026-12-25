@@ -1,9 +1,8 @@
-import { CssPresence } from '@/components/ui/css-motion';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { X, Star, Trash2, Save, Loader2, Layers } from 'lucide-react';
 import type {
   Goal,
@@ -99,14 +98,6 @@ export function GoalEditModal({
     candidate.id !== goal?.id && (candidate.status === 'active' || candidate.id === goal?.parentGoalId) &&
     (selectedTerm === 'short' && candidate.term === 'long') || candidate.id === goal?.parentGoalId
   );
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
 
   function validate(): string | null {
     if (!title.trim()) return 'Goal title is required.';
@@ -229,33 +220,31 @@ export function GoalEditModal({
 
   const todayISO = getLocalTodayId();
 
-  const modalNode = (
-    <CssPresence open={isOpen}>
-      {(presenceState) => (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-          <div
-            data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
-            onClick={onClose}
-          />
-
-          <div
-            data-state={presenceState}
-            role="dialog"
-            aria-modal="true"
-            aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
-            className="
-              ui-presence-surface app-popup-surface relative z-10 my-auto
-              w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
-              rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
-            "
-          >
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !saving && !archiving) onClose();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
+          aria-describedby={undefined}
+          onInteractOutside={(event) => {
+            if (saving || archiving) event.preventDefault();
+          }}
+          className="z-50 items-end p-0 sm:items-center sm:p-5"
+        >
+          <div className="ui-presence-surface app-popup-surface flex max-h-[92dvh] w-full max-w-[900px] flex-col overflow-hidden rounded-t-3xl border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[90dvh] sm:w-[min(94vw,900px)] sm:rounded-3xl sm:pb-0">
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
+            <ResponsivePopup.Header className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border">
               <div>
-                <h2 className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
+                <ResponsivePopup.Title className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
                   {isEditMode ? 'Edit Goal' : 'Add Goal'}
-                </h2>
+                </ResponsivePopup.Title>
                 <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
                   <Layers className="w-3 h-3 text-violet-400" />
                   <span>{selectedTerm === 'short' ? 'Short goal' : 'Long goal'}</span>
@@ -274,10 +263,11 @@ export function GoalEditModal({
               >
                 <X className="w-4 h-4" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="grid min-h-0 grid-cols-1 items-start gap-4 overflow-y-auto px-5 py-4 sm:grid-cols-2 sm:px-8 sm:pb-8">
+            <ResponsivePopup.Body>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 items-start gap-4 px-5 py-4 sm:grid-cols-2 sm:px-8 sm:pb-8">
 
               <div className="sm:col-span-2">
                 <CommitmentImageEditor key={goal?.id ?? "new-goal"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
@@ -594,11 +584,10 @@ export function GoalEditModal({
                 </button>
               </div>
             </form>
+            </ResponsivePopup.Body>
           </div>
-        </div>
-      )}
-    </CssPresence>
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;
 }

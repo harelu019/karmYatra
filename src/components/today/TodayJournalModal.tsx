@@ -1,7 +1,6 @@
 import { useDayCycle } from '@/hooks/useDayCycle';
 import * as React from "react";
-import { createPortal } from "react-dom";
-import { CssPresence } from "@/components/ui/css-motion";
+import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
 import { ArrowLeft, BookOpen, Check, CloudOff, LoaderCircle, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import type { ReflectionEntry } from "@/hooks/useReflections";
@@ -145,24 +144,6 @@ export function TodayJournalModal({
     onClose();
   }, [draft, flushAutoSave, onClose, readOnly]);
 
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || isApplyingMethod) return;
-      if (pendingMigration) {
-        setPendingMigration(null);
-        return;
-      }
-      if (viewMode === 'method') {
-        setViewMode('write');
-        return;
-      }
-      closeJournal();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, isApplyingMethod, closeJournal, viewMode, pendingMigration]);
-
   const applyMethod = async (payload: JournalMethodApplyPayload, confirmed = false) => {
     if (pendingReviews.some((review) => review.dateId === dateId && review.uid === user?.uid)) {
       toast.error('Wait for today’s pending day review to finish saving before changing its journal method.');
@@ -222,27 +203,43 @@ export function TodayJournalModal({
   const promptCountLabel =
     content.method.prompts.length === 1 ? '1 prompt' : `${content.method.prompts.length} prompts`;
 
-  const modalNode = (
-    <CssPresence open={isOpen}>
-      {(presenceState) => (
-        <div
-          data-state={presenceState}
-          className="ui-presence-fade fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/60 p-3 surface-tint sm:p-5"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isApplyingMethod) closeJournal();
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !isApplyingMethod) closeJournal();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[100] bg-black/60 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-labelledby="today-journal-title"
+          aria-describedby={undefined}
+          onKeyDown={handleKeyDown}
+          onEscapeKeyDown={(event) => {
+            if (isApplyingMethod) {
+              event.preventDefault();
+              return;
+            }
+            if (pendingMigration) {
+              event.preventDefault();
+              setPendingMigration(null);
+              return;
+            }
+            if (viewMode === 'method') {
+              event.preventDefault();
+              setViewMode('write');
+            }
           }}
+          onInteractOutside={(event) => {
+            if (isApplyingMethod) event.preventDefault();
+          }}
+          className="z-[100] items-end p-0 sm:items-center sm:p-5"
         >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="today-journal-title"
-            data-state={presenceState}
-            onKeyDown={handleKeyDown}
-            className="ui-presence-surface app-popup-surface today-journal-panel neu-panel w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
+          <section className="ui-presence-surface app-popup-surface today-journal-panel neu-panel flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-primary/25 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint sm:max-h-[90dvh] sm:rounded-3xl sm:pb-0">
             {/* Header */}
-            <div className="shrink-0 flex items-start justify-between gap-4 border-b border-border/60 px-5 py-4 sm:px-7 sm:py-5">
+            <ResponsivePopup.Header className="flex items-start justify-between gap-4 border-b border-border/60 px-5 py-4 sm:px-7 sm:py-5">
               <div className="flex items-start gap-3">
                 {viewMode === 'method' ? (
                   <button
@@ -273,9 +270,9 @@ export function TodayJournalModal({
                           ? 'Pre-day planning'
                           : 'A moment for today'}
                   </p>
-                  <h2 id="today-journal-title" className="mt-1 font-serif text-2xl font-semibold text-foreground">
+                  <ResponsivePopup.Title id="today-journal-title" className="mt-1 font-serif text-2xl font-semibold text-foreground">
                     {readOnly ? 'Closed day journal' : viewMode === 'method' ? 'Choose & customize method' : 'Today’s journal'}
-                  </h2>
+                  </ResponsivePopup.Title>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {readOnly
                       ? 'This day has been closed. Reopen the day if you want to edit this reflection.'
@@ -296,12 +293,12 @@ export function TodayJournalModal({
               >
                 <X className="h-4 w-4" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
             {/* Scrollable body — keeps header and footer reachable on small screens and long entries */}
-            <div
+            <ResponsivePopup.Body
               ref={scrollBodyRef}
-              className="today-journal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              className="today-journal-scroll"
             >
               {!readOnly && viewMode === 'method' ? (
                 <div key="method-view" className="ui-enter-surface p-4 sm:p-7">
@@ -413,11 +410,11 @@ export function TodayJournalModal({
                   )}
                 </div>
               )}
-            </div>
+            </ResponsivePopup.Body>
 
             {/* Pinned footer for write/read-only views (method editor provides its own Cancel/Apply footer) */}
             {(readOnly || viewMode !== 'method') && (
-              <div className="shrink-0 flex flex-col-reverse gap-3 border-t border-border/60 bg-background/85 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4">
+              <ResponsivePopup.Footer className="flex flex-col-reverse gap-3 border-t border-border/60 bg-background/85 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4">
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
                   {readOnly ? (
                     <span>Read-only · Closed day</span>
@@ -459,13 +456,11 @@ export function TodayJournalModal({
                     {readOnly ? 'Close' : 'Done'}
                   </button>
                 </div>
-              </div>
+              </ResponsivePopup.Footer>
             )}
           </section>
-        </div>
-      )}
-    </CssPresence>
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;
 }

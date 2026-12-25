@@ -6,12 +6,11 @@ import { toast } from '@/lib/toast';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useEffect, useRef, useState } from 'react';
-import { CssPresence } from '@/components/ui/css-motion';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { createPortal } from 'react-dom';
 import { DurationInput } from './DurationInput';
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
 import { HabitIcon } from './habits/HabitIcon';
@@ -206,50 +205,31 @@ export function HabitTrackingModal({
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
   const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
   const closeButton = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!isOpen) return;
-    const panelNode = panel.current;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButton.current?.focus({ preventScroll: true });
-    return () => {
-      if (opener?.isConnected && panelNode?.contains(document.activeElement)) opener.focus({ preventScroll: true });
-    };
-  }, [isOpen]);
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <CssPresence open={isOpen}>
-      {(presenceState) => (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-          <div
-            data-state={presenceState}
-            className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
-            onClick={onClose}
-          />
-          <div
-            ref={panel}
-            role="dialog"
-            onKeyDown={event => {
-              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
-              if (event.key !== 'Tab') return;
-              const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')];
-              const first = controls[0], last = controls[controls.length - 1];
-              if (event.shiftKey ? event.target === first : event.target === last) {
-                event.preventDefault();
-                (event.shiftKey ? last : first)?.focus();
-              }
-            }}
-            data-state={presenceState}
-            aria-modal="true"
-            aria-label={title}
-            className="ui-presence-surface app-popup-surface relative z-10 my-auto max-h-[86dvh] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-label={title}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            closeButton.current?.focus({ preventScroll: true });
+          }}
+          className="z-50 items-end p-0 sm:items-center sm:p-5"
+        >
+          <div className="ui-presence-surface app-popup-surface flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[86dvh] sm:rounded-2xl sm:pb-0">
+            <ResponsivePopup.Header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
               <div className="min-w-0">
-                <h2 className="truncate text-base font-bold text-foreground">{title}</h2>
+                <ResponsivePopup.Title className="truncate text-base font-bold text-foreground">{title}</ResponsivePopup.Title>
                 {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
               </div>
               <button
@@ -261,9 +241,9 @@ export function HabitTrackingModal({
               >
                 <X className="h-4 w-4" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
-            <div className="max-h-[calc(86dvh-73px)] overflow-y-auto overscroll-contain px-4 py-4">
+            <ResponsivePopup.Body className="px-4 py-4">
               {showNotesSection && (
                 <NotesSection notes={notes ?? ''} onUpdateNotes={onUpdateNotes!} />
               )}
@@ -418,11 +398,10 @@ export function HabitTrackingModal({
                   )}
                 </>
               )}
-            </div>
+            </ResponsivePopup.Body>
           </div>
-        </div>
-      )}
-    </CssPresence>,
-    document.body,
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
 }

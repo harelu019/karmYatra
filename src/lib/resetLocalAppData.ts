@@ -22,6 +22,7 @@ export interface EraseAllLocalDataDeps {
   deleteDesktopSnapshots: (uids: string[]) => Promise<void>;
   stopNativeAlerts: () => Promise<void>;
   terminateCloudDb?: () => Promise<void>;
+  closeAlertStores?: () => Promise<void>;
   unregisterServiceWorkers?: () => Promise<void>;
   clearLocalCache: () => void;
   clearWebStorage: () => void;
@@ -111,6 +112,15 @@ async function defaultTerminateCloudDb(): Promise<void> {
   }
 }
 
+async function defaultCloseAlertStores(): Promise<void> {
+  try {
+    const { closeAllAlertWebStores } = await import('@/lib/alerts/web/store');
+    await closeAllAlertWebStores();
+  } catch {
+    // Alert store may never have been initialized in this session.
+  }
+}
+
 function defaultReloadApp(): void {
   if (typeof window === 'undefined') return;
   if (isDesktopApp()) {
@@ -146,6 +156,7 @@ export async function eraseAllLocalAppDataWithDeps(deps: EraseAllLocalDataDeps):
   deps.clearLocalCache();
   deps.clearWebStorage();
 
+  await deps.closeAlertStores?.().catch(() => {});
   await deps.closeDatabase().catch(() => {});
   const discovered = await deps.listIndexedDatabases().catch(() => []);
   const blocked = await deps.deleteIndexedDatabases(buildDatabaseDeleteList(discovered)).catch(() => [] as string[]);
@@ -178,6 +189,7 @@ export async function eraseAllLocalAppData(options: {
       await invoke('stop_native_alerts');
     },
     terminateCloudDb: defaultTerminateCloudDb,
+    closeAlertStores: defaultCloseAlertStores,
     unregisterServiceWorkers: defaultUnregisterServiceWorkers,
     clearLocalCache: () => {
       localCache.clearAllCache();

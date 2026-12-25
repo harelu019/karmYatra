@@ -1,7 +1,6 @@
 import { DateField } from '@/components/ui/date-field';
-import { CssPresence } from '@/components/ui/css-motion';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
@@ -171,44 +170,53 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
 
   const isArchived = Boolean(habit.archivedAt);
 
-  const editorOverlay = (
+  return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-        <div
-          className="ui-enter-fade fixed inset-0 bg-black/70 surface-tint"
-          onClick={onCancel}
-        />
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Edit ${habit.name}`}
-          className="ui-enter-surface app-popup-surface relative z-10 my-auto max-h-[88dvh] w-full max-w-md flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-          {/* Sticky Header */}
-          <div className="shrink-0 flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 bg-popover">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Edit Habit</p>
-              <h2 className="truncate text-base font-bold text-foreground">{habit.name}</h2>
-              {isSystemHabit(habit) && (
-                <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
-                  Built-in day-timing habit · Auto-logged · Archive only
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="Close editor"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      <ResponsivePopup.Root
+        open
+        onOpenChange={(open) => {
+          if (!open && !pendingTargetChange) onCancel();
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-enter-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-label={`Edit ${habit.name}`}
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (pendingTargetChange) {
+                event.preventDefault();
+                setPendingTargetChange(null);
+              }
+            }}
+            className="z-50 items-end p-0 sm:items-center sm:p-5"
+          >
+            <div className="ui-enter-surface app-popup-surface flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[88dvh] sm:rounded-2xl sm:pb-0">
+              <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                {/* Sticky Header */}
+                <ResponsivePopup.Header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 bg-popover">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Edit Habit</p>
+                    <ResponsivePopup.Title className="truncate text-base font-bold text-foreground">{habit.name}</ResponsivePopup.Title>
+                    {isSystemHabit(habit) && (
+                      <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+                        Built-in day-timing habit · Auto-logged · Archive only
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    aria-label="Close editor"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </ResponsivePopup.Header>
 
-          {/* Scrollable Middle Body */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+                {/* Scrollable Middle Body */}
+                <ResponsivePopup.Body className="px-4 py-4 space-y-4">
           {/* Name */}
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Name</label>
@@ -398,10 +406,10 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             </div>
           </label>
 
-          </div>
+                </ResponsivePopup.Body>
 
-          {/* Sticky Footer */}
-          <div className="shrink-0 border-t border-border/50 px-4 py-3 bg-popover/95 flex flex-col gap-2">
+                {/* Sticky Footer */}
+                <ResponsivePopup.Footer className="border-t border-border/50 px-4 py-3 bg-popover/95 flex flex-col gap-2">
             <div className="flex gap-2">
               <button
                 type="submit"
@@ -453,28 +461,32 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 </button>
               </div>
             )}
-          </div>
-        </form>
-        </div>
-      </div>
+                </ResponsivePopup.Footer>
+              </form>
+            </div>
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
 
-      <CssPresence open={Boolean(pendingTargetChange)}>
-        {(state) => (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-            <div
-              data-state={state}
-              className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
-            />
-            <div
-              data-state={state}
-              role="alertdialog"
-              aria-modal="true"
-              aria-label="Choose how to apply the new target to existing backlog"
-              className="ui-presence-surface app-popup-surface relative z-10 my-auto w-full max-w-sm rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-            >
+      <ResponsivePopup.Root
+        open={Boolean(pendingTargetChange)}
+        onOpenChange={(open) => {
+          if (!open && !saving) setPendingTargetChange(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/70 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            role="alertdialog"
+            aria-label="Choose how to apply the new target to existing backlog"
+            aria-describedby={undefined}
+            className="z-[60] p-3 sm:p-5"
+          >
+            <div className="ui-presence-surface app-popup-surface my-auto w-full max-w-sm rounded-2xl border border-border bg-popover p-4 shadow-2xl">
               <div className="mb-3 flex items-center gap-2">
                 <History className="h-4 w-4 text-primary" />
-                <p className="text-sm font-bold text-foreground">Target changed — update backlog?</p>
+                <ResponsivePopup.Title className="text-sm font-bold text-foreground">Target changed — update backlog?</ResponsivePopup.Title>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
                 You changed the min/max target for this habit while backlog tracking is on.
@@ -513,11 +525,9 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 </button>
               </div>
             </div>
-          </div>
-        )}
-      </CssPresence>
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
     </>
   );
-
-  return typeof document !== 'undefined' ? createPortal(editorOverlay, document.body) : null;
 }

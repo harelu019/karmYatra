@@ -37,9 +37,20 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 function done(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error ?? new Error('Alert transaction aborted')); });
 }
+const activeAlertStores = new Set<AlertWebStore>();
+
+/** Close every live AlertWebStore connection so IndexedDB deletion is not blocked during local erase. */
+export async function closeAllAlertWebStores(): Promise<void> {
+  const stores = Array.from(activeAlertStores);
+  activeAlertStores.clear();
+  await Promise.all(stores.map((store) => store.close().catch(() => {})));
+}
+
 export class AlertWebStore {
   private db: Promise<IDBDatabase>;
+  private closed = false;
   constructor(name = DB_NAME, factory: IDBFactory = indexedDB) {
+    activeAlertStores.add(this);
     this.db = new Promise((resolve, reject) => {
       const open = factory.open(name, 2);
       open.onupgradeneeded = event => {
@@ -47,12 +58,24 @@ export class AlertWebStore {
         if (event.oldVersion === 0) open.result.createObjectStore(META);
         records.createIndex('namespace', 'namespace');
       };
-      open.onsuccess = () => { open.result.onversionchange = () => open.result.close(); resolve(open.result); };
-      open.onerror = () => reject(open.error);
-      open.onblocked = () => reject(new Error('Alert database upgrade blocked'));
+      open.onsuccess = () => {
+        open.result.onversionchange = () => {
+          this.closed = true;
+          activeAlertStores.delete(this);
+          open.result.close();
+        };
+        resolve(open.result);
+      };
+      open.onerror = () => { activeAlertStores.delete(this); reject(open.error); };
+      open.onblocked = () => { activeAlertStores.delete(this); reject(new Error('Alert database upgrade blocked')); };
     });
   }
-  async close() { (await this.db).close(); }
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    activeAlertStores.delete(this);
+    (await this.db).close();
+  }
   async get(namespace: string, id: string): Promise<WebAlertRecord | undefined> {
     const tx = (await this.db).transaction(STORE, 'readonly');
     return request(tx.objectStore(STORE).get(key(namespace, id)));

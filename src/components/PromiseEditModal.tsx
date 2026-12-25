@@ -1,10 +1,9 @@
-import { CssPresence } from '@/components/ui/css-motion';
 import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import { DateField } from '@/components/ui/date-field';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import type { PromiseUpdate } from '../hooks/usePromises';
@@ -69,14 +68,6 @@ export function PromiseEditModal({
       setImagesBusy(false);
     }
   }, [promise, isOpen]);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !confirmDeleteOpen) onClose();
-    };
-    if (isOpen) document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, confirmDeleteOpen, onClose]);
 
   function validate(): string | null {
     if (!title.trim()) return 'Promise title is required.';
@@ -180,41 +171,45 @@ export function PromiseEditModal({
 
   return (
     <>
-      {typeof document !== 'undefined' && createPortal(
-        <CssPresence open={isOpen}>
-          {(presenceState) => (
-            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-              {/* Backdrop */}
-              <div
-                data-state={presenceState}
-                className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
-                onClick={onClose}
-              />
-
-              {/* Modal content */}
-              <div
-                data-state={presenceState}
-                role="dialog"
-                aria-modal="true"
-                aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
-                className="
-                  ui-presence-surface app-popup-surface relative z-10 my-auto
-                  w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
-                  rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
-                "
-              >
+      <ResponsivePopup.Root
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next && !confirmDeleteOpen && !saving && !deleting) onClose();
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (confirmDeleteOpen || saving || deleting) event.preventDefault();
+            }}
+            onInteractOutside={(event) => {
+              if (confirmDeleteOpen || saving || deleting) event.preventDefault();
+            }}
+            className="z-50 items-end p-0 sm:items-center sm:p-5"
+          >
+            {/* Modal content */}
+            <div className="ui-presence-surface app-popup-surface flex max-h-[90dvh] w-full max-w-[900px] flex-col overflow-hidden rounded-t-3xl border border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl sm:w-[min(94vw,900px)] sm:rounded-3xl sm:pb-0">
               {/* Header */}
-              <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
-                <h2 className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
+              <ResponsivePopup.Header className="flex items-center justify-between border-b border-border px-5 pb-4 pt-5 sm:px-8 sm:pt-8">
+                <ResponsivePopup.Title className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
                   {isEditMode ? 'Edit Promise' : 'New Promise'}
-                </h2>
-                <button type="button" onClick={onClose} aria-label="Close modal" className="shrink-0 rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
-                  <X className="w-4 h-4" />
+                </ResponsivePopup.Title>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={saving || deleting}
+                  aria-label="Close modal"
+                  className="shrink-0 rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
-              </div>
+              </ResponsivePopup.Header>
 
               {/* Form */}
-              <form onSubmit={handleSubmit} className="grid min-h-0 grid-cols-1 items-start gap-4 overflow-y-auto p-5 sm:grid-cols-2 sm:px-8 sm:pb-8">
+              <form onSubmit={handleSubmit} className="responsive-popup-body grid grid-cols-1 items-start gap-4 p-5 sm:grid-cols-2 sm:px-8 sm:pb-8">
                 {error && (
                   <div className="sm:col-span-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs font-semibold rounded-xl">
                     {error}
@@ -365,12 +360,10 @@ export function PromiseEditModal({
                   </button>
                 </div>
               </form>
-              </div>
             </div>
-          )}
-        </CssPresence>,
-        document.body
-      )}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}

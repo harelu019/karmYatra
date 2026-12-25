@@ -111,7 +111,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     () => (task ? allTasks.filter((item) => !item.deletedAt && item.parentTaskId === task.id) : []),
     [allTasks, task],
   );
-  const subtasks = currentTask?.subtasks ?? [];
+  const subtasks = useMemo(() => currentTask?.subtasks ?? [], [currentTask?.subtasks]);
   const { categories } = useCategories();
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();

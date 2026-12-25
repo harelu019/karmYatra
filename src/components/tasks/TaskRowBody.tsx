@@ -9,7 +9,8 @@ import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
 import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
 import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
-import type { SegmentTask } from '@/types/tasks';
+import type { SegmentTask, TaskSubtask } from '@/types/tasks';
+const EMPTY_CHECKLIST: TaskSubtask[] = [];
 import type { Category } from '@/types/categories';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 
@@ -81,7 +82,7 @@ export function TaskRowBody({
   const notesId = useId();
   const subtasksId = useId();
 
-  const checklistItems = task.subtasks ?? [];
+  const checklistItems = task.subtasks ?? EMPTY_CHECKLIST;
   const subtaskSnapshot = { linkedChildren: childTasks, checklistItems };
   const latestSubtaskSnapshot = useRef(subtaskSnapshot);
   latestSubtaskSnapshot.current = subtaskSnapshot;

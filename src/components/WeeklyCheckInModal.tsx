@@ -1,7 +1,6 @@
-import { createPortal } from 'react-dom';
-import { CssPresence } from '@/components/ui/css-motion';
 import { useState, useEffect } from 'react';
 import { X, Star, Loader2 } from 'lucide-react';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import type { Goal, CheckInEntry, GoalHealth } from '../types/goals';
 
 interface WeeklyCheckInModalProps {
@@ -59,14 +58,6 @@ export function WeeklyCheckInModal({
     }
   }, [isOpen, goals]);
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
   async function handleSave() {
     const checkIns: CheckInEntry[] = goals.map((g) => ({
       goalId: g.id,
@@ -84,51 +75,50 @@ export function WeeklyCheckInModal({
     day: 'numeric',
   });
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <CssPresence open={isOpen}>
-      {(state) => (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-          <div
-            data-state={state}
-            className="ui-presence-fade fixed inset-0 bg-black/70 surface-tint"
-            onClick={onClose}
-          />
-
-          <div
-            data-state={state}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Daily Checkup"
-            className="ui-presence-surface app-popup-surface relative z-10 my-auto flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] shadow-2xl"
-          >
+  return (
+    <ResponsivePopup.Root
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next && !saving) onClose();
+      }}
+    >
+      <ResponsivePopup.Portal>
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+        <ResponsivePopup.Content
+          popupLayout="stage"
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (saving) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (saving) event.preventDefault();
+          }}
+          className="z-50 items-end p-0 sm:items-center sm:p-5"
+        >
+          <div className="ui-presence-surface app-popup-surface flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl sm:pb-0">
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
+            <ResponsivePopup.Header className="flex items-center justify-between border-b border-[hsl(var(--border))] px-5 pb-4 pt-5">
               <div>
-                <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
+                <ResponsivePopup.Title className="text-base font-semibold text-[hsl(var(--foreground))]">
                   Daily Checkup
-                </h2>
-                <p className="text-xs text-[hsl(var(--muted-foreground))] mt-0.5">
+                </ResponsivePopup.Title>
+                <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">
                   {dayLabel}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={onClose}
+                disabled={saving}
                 aria-label="Close"
-                className="
-                  w-8 h-8 flex items-center justify-center rounded-lg
-                  text-[hsl(var(--muted-foreground))]
-                  hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]
-                  transition-colors
-                "
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))] disabled:opacity-50"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
-            </div>
+            </ResponsivePopup.Header>
 
             {/* Goal list */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+            <ResponsivePopup.Body className="space-y-5 px-5 py-4">
               {goals.length === 0 ? (
                 <p className="text-sm text-center text-[hsl(var(--muted-foreground))] py-8">
                   No active goals to check in on.
@@ -202,22 +192,15 @@ export function WeeklyCheckInModal({
                   </div>
                 ))
               )}
-            </div>
+            </ResponsivePopup.Body>
 
             {/* Footer */}
-            <div className="flex gap-2 px-5 pb-5 pt-3 border-t border-[hsl(var(--border))] shrink-0">
+            <ResponsivePopup.Footer className="flex gap-2 border-t border-[hsl(var(--border))] px-5 pb-5 pt-3">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="
-                  flex-1 py-3 rounded-xl text-sm font-medium
-                  border border-[hsl(var(--border))]
-                  text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]
-                  hover:bg-[hsl(var(--muted))]
-                  disabled:opacity-50 disabled:cursor-not-allowed
-                  transition-colors
-                "
+                className="flex-1 rounded-xl border border-[hsl(var(--border))] py-3 text-sm font-medium text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Skip
               </button>
@@ -225,24 +208,17 @@ export function WeeklyCheckInModal({
                 type="button"
                 onClick={handleSave}
                 disabled={saving || goals.length === 0}
-                className="
-                  flex-[2] py-3 rounded-xl text-sm font-medium
-                  bg-violet-600 hover:bg-violet-500 text-white
-                  flex items-center justify-center gap-2
-                  disabled:opacity-50 disabled:cursor-not-allowed
-                  transition-colors
-                "
+                className="flex flex-[2] items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-medium text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : null}
                 Save Checkup
               </button>
-            </div>
+            </ResponsivePopup.Footer>
           </div>
-        </div>
-      )}
-    </CssPresence>,
-    document.body
+        </ResponsivePopup.Content>
+      </ResponsivePopup.Portal>
+    </ResponsivePopup.Root>
   );
 }

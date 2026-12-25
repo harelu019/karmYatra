@@ -1,8 +1,8 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { CssPresence } from "@/components/ui/css-motion";
+import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
 import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { addDays, format, startOfWeek, subMonths } from "date-fns";
 import {
@@ -350,7 +350,7 @@ function ScoreRing({ percent }: { percent: number }) {
 
   return (
     <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 100 100" className="h-24 w-24 -rotate-90">
+      <svg viewBox="0 0 100 100" role="img" aria-label={`Habit score ${clamped}%`} className="h-24 w-24 -rotate-90">
         <circle
           cx="50"
           cy="50"
@@ -403,6 +403,8 @@ function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
       <div>
         <svg
           viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label={last ? `Habit score trend ending at ${Math.round(last.value)}%` : 'Habit score trend'}
           className="h-24 w-full overflow-visible"
         >
           {[0, 20, 40, 60, 80, 100].map((tick) => {
@@ -483,7 +485,7 @@ export function LoopHabitTracker({
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
-  const activityAnchor = new Date(`${todayId}T12:00:00`);
+  const activityAnchor = useMemo(() => new Date(`${todayId}T12:00:00`), [todayId]);
   const [dayCount, setDayCount] = useState(45);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(null);
@@ -511,7 +513,7 @@ export function LoopHabitTracker({
   const dates = useMemo(
     () =>
       Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index, activityAnchor)),
-    [dayCount, todayId],
+    [dayCount, activityAnchor],
   );
   const dateMetadata = useMemo(
     () =>
@@ -529,23 +531,31 @@ export function LoopHabitTracker({
   );
   const monthDates = useMemo(
     () => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
-    [todayId],
+    [activityAnchor],
   );
   const previousMonthDates = useMemo(
     () =>
       Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30, activityAnchor)),
-    [todayId],
+    [activityAnchor],
   );
   const yearDates = useMemo(
     () => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
-    [todayId],
+    [activityAnchor],
   );
-  const selectedHabitStats = renderedSelectedHabit
-    ? renderedSelectedHabit.trackStreaks === false ? null : getHabitStreakStats(renderedSelectedHabit, historyLogs)
-    : null;
-  const selectedHabitWeeklyStatus = renderedSelectedHabit
-    ? getWeeklyTargetStatus(renderedSelectedHabit, historyLogs)
-    : "not_applicable";
+  const selectedHabitStats = useMemo(
+    () =>
+      renderedSelectedHabit
+        ? renderedSelectedHabit.trackStreaks === false ? null : getHabitStreakStats(renderedSelectedHabit, historyLogs)
+        : null,
+    [renderedSelectedHabit, historyLogs],
+  );
+  const selectedHabitWeeklyStatus = useMemo(
+    () =>
+      renderedSelectedHabit
+        ? getWeeklyTargetStatus(renderedSelectedHabit, historyLogs)
+        : "not_applicable",
+    [renderedSelectedHabit, historyLogs],
+  );
 
   const scoreSeries = useMemo(
     () =>
@@ -1159,28 +1169,29 @@ export function LoopHabitTracker({
         </div>
       </div>
 
-      {typeof document !== 'undefined' && createPortal(
-        <CssPresence open={Boolean(numericEditor && numericEditorState)}>
-          {(state) => renderedNumericEditor && numericEditorState ? (
-            <div
-              data-state={state}
-              className="ui-presence-fade fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 surface-tint"
-              onClick={() => setNumericEditor(null)}
-            >
-              <div
-                data-state={state}
-                role="dialog" aria-modal="true" aria-label="Edit habit progress"
-                className="ui-presence-surface app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-                onClick={(event) => event.stopPropagation()}
-              >
+      <ResponsivePopup.Root
+        open={Boolean(numericEditor && numericEditorState)}
+        onOpenChange={(next) => {
+          if (!next) setNumericEditor(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/60 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-describedby={undefined}
+            className="z-[60] items-center p-3 sm:p-5"
+          >
+            {renderedNumericEditor && numericEditorState ? (
+              <div className="ui-presence-surface app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl">
               <div className="mb-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
                     {renderedNumericEditor.habit.type === 'time_based' ? 'Focus-time habit' : 'Numerical habit'}
                   </p>
-                  <h3 className="truncate text-lg font-bold text-foreground">
+                  <ResponsivePopup.Title className="truncate text-lg font-bold text-foreground">
                     {renderedNumericEditor.habit.name}
-                  </h3>
+                  </ResponsivePopup.Title>
                   <p className="text-xs font-semibold text-muted-foreground">
                     {renderedNumericEditor.date}
                     {renderedNumericEditor.habit.type === 'time_based'
@@ -1276,35 +1287,41 @@ export function LoopHabitTracker({
                 </div>
               </div>
               </div>
-            </div>
-          ) : null}
-        </CssPresence>,
-          document.body,
-        )}
+            ) : null}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
 
-      {typeof document !== "undefined" && createPortal(<CssPresence open={Boolean(selectedHabit)}>
-        {(state) => renderedSelectedHabit ? (
-          <div
-            data-state={state}
-            className="ui-presence-fade fixed inset-0 z-50 bg-black/65 surface-tint"
-            onClick={() => setSelectedHabit(null)}
+      <ResponsivePopup.Root
+        open={Boolean(selectedHabit)}
+        onOpenChange={(next) => {
+          if (!next && !overrideEditor) setSelectedHabit(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/65 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="drawer"
+            aria-label="Habit analytics"
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (overrideEditor) event.preventDefault();
+            }}
+            onInteractOutside={(event) => {
+              if (overrideEditor) event.preventDefault();
+            }}
+            className="ui-presence-slide-right app-popup-surface z-50 border-l border-border bg-popover shadow-2xl"
           >
-            <aside
-              data-state={state}
-              data-responsive-popup-content=""
-              data-responsive-popup-layout="drawer"
-              role="dialog" aria-modal="true" aria-label="Habit analytics"
-              className="responsive-popup-content ui-presence-slide-right app-popup-surface ml-auto flex h-full flex-col overflow-hidden border-l border-border bg-popover shadow-2xl"
-              onClick={(event) => event.stopPropagation()}
-            >
-            <div data-responsive-popup-header="" className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
+            {renderedSelectedHabit ? (
+              <aside className="flex h-full flex-col overflow-hidden">
+            <ResponsivePopup.Header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Analytics
                 </p>
-                <h2 className="truncate text-lg font-bold text-foreground">
+                <ResponsivePopup.Title className="truncate text-lg font-bold text-foreground">
                   {renderedSelectedHabit.name}
-                </h2>
+                </ResponsivePopup.Title>
                 {renderedSelectedHabit.type !== "checkmark" && (
                   <p className="text-xs font-semibold text-muted-foreground">
                     {getHabitTargetLabel(renderedSelectedHabit)}
@@ -1365,7 +1382,7 @@ export function LoopHabitTracker({
                   <X className="h-4 w-4" />
                 </button>
               </div>
-            </div>
+            </ResponsivePopup.Header>
 
             <div data-responsive-popup-body="" className="responsive-popup-body space-y-4 px-4 py-4">
               {confirmingDelete && (
@@ -1631,34 +1648,36 @@ export function LoopHabitTracker({
               </section>
 
             </div>
-          </aside>
-        </div>
-        ) : null}
-      </CssPresence>, document.body)}
+              </aside>
+            ) : null}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
 
-      {typeof document !== 'undefined' ? createPortal(
-        <CssPresence open={Boolean(overrideEditor)}>
-          {(state) => renderedOverrideEditor ? (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain p-3 sm:p-5">
-              <div
-                data-state={state}
-                className="ui-presence-fade fixed inset-0 bg-black/55 surface-tint"
-                onClick={() => setOverrideEditor(null)}
-              />
-              <div
-                data-state={state}
-                role="dialog" aria-modal="true" aria-label="Habit override"
-                className="ui-presence-surface app-popup-surface relative z-10 my-auto w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-                onClick={(event) => event.stopPropagation()}
-              >
+      <ResponsivePopup.Root
+        open={Boolean(overrideEditor)}
+        onOpenChange={(next) => {
+          if (!next) setOverrideEditor(null);
+        }}
+      >
+        <ResponsivePopup.Portal>
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/55 surface-tint" />
+          <ResponsivePopup.Content
+            popupLayout="stage"
+            aria-label="Habit override"
+            aria-describedby={undefined}
+            className="z-[60] items-center p-3 sm:p-5"
+          >
+            {renderedOverrideEditor ? (
+              <div className="ui-presence-surface app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl">
                 <div className="mb-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
                       Override
                     </p>
-                    <h3 className="truncate text-sm font-bold text-foreground">
+                    <ResponsivePopup.Title className="truncate text-sm font-bold text-foreground">
                       {renderedOverrideEditor.habit.name}
-                    </h3>
+                    </ResponsivePopup.Title>
                     <p className="text-xs font-semibold text-muted-foreground">
                       {renderedOverrideEditor.date}
                     </p>
@@ -1821,11 +1840,10 @@ export function LoopHabitTracker({
                   </div>
                 )}
               </div>
-            </div>
-          ) : null}
-        </CssPresence>,
-        document.body
-      ) : null}
+            ) : null}
+          </ResponsivePopup.Content>
+        </ResponsivePopup.Portal>
+      </ResponsivePopup.Root>
     </section>
   );
 }

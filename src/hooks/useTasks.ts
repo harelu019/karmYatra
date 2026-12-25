@@ -948,9 +948,16 @@ function useTasksState(): UseTasksReturn {
     if (policy === 'off' || refreshing || loading) return;
     let stopped = false;
     let running = false;
+    let lastCheckedAt = 0;
+    const CLEAN_INTERVAL_MS = 60 * 60 * 1000;
     const clean = async () => {
-      if (running || activeUid.current !== uid || (uid !== LOCAL_WORKSPACE_UID && (!navigator.onLine || getFirestoreNetworkPaused()))) return;
+      if (running || document.visibilityState === 'hidden' || activeUid.current !== uid || (uid !== LOCAL_WORKSPACE_UID && (!navigator.onLine || getFirestoreNetworkPaused()))) return;
+      if (!latestTasks.current.some(task => Boolean(task.deletedAt && !task.purged))) {
+        lastCheckedAt = Date.now();
+        return;
+      }
       running = true;
+      lastCheckedAt = Date.now();
       try {
         const now = new Date();
         const cutoff = (policy === 'week' ? subWeeks(now, 1) : subMonths(now, policy === 'month' ? 1 : 3)).getTime();
@@ -963,9 +970,19 @@ function useTasksState(): UseTasksReturn {
         running = false;
       }
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheckedAt >= CLEAN_INTERVAL_MS) {
+        void clean();
+      }
+    };
     void clean();
-    const interval = window.setInterval(() => void clean(), 60 * 60 * 1000);
-    return () => { stopped = true; window.clearInterval(interval); };
+    const interval = window.setInterval(() => void clean(), CLEAN_INTERVAL_MS);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loading, refreshing, settings.trashRetention, permanentlyDeleteTask, uid]);
 
   const assignTaskToTodaySegment = (taskId: string, segmentId: string, segmentName: string) =>
