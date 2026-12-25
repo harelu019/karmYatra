@@ -68,7 +68,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const returnFocusElement = React.useRef<HTMLElement | null>(null);
   const createTaskTrigger = React.useRef<HTMLElement | null>(null);
   const progress = useTaskFocusProgress();
-  const { allTasks, getTaskById, setTaskStatus, addTask } = useTasks();
+  const { allTasks, getTaskById, setTaskStatus, addTask, addTaskWithSubtasks } = useTasks();
   const { savedHabits } = useHabits();
   const { goals } = useGoals();
   const { getFocusSecondsForTask } = useFocusSessions();
@@ -631,6 +631,11 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
                         <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground tabular-nums">
+                          {item.parentTaskId && (
+                            <span className="font-semibold text-primary/90 mr-1.5">
+                              Subtask of {getTaskById(item.parentTaskId)?.title || 'parent'} ·
+                            </span>
+                          )}
                           {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
                         </span>
                       </span>
@@ -878,16 +883,29 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         </Dialog.Header>
         <Dialog.Body className="space-y-4">
           <Dialog.Description className="text-xs text-muted-foreground">Create a task and add it directly to your focus queue.</Dialog.Description>
-        <SmartCaptureInput captureScope="focus-task" autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {
-          const created = await addTask(input);
-          if (created) {
-            const target = focusTaskTarget(created);
-            const saved = await timer.appendFocusQueueTask(target);
-            if (saved === 'full') toast.warning('Task created. Remove an item from the full Focus queue to add it.');
-            else if (saved !== 'queued') toast.warning('Task created. Reopen the Focus queue to add it.');
-          }
-          setCreating(false);
-        }} />
+        <SmartCaptureInput captureScope="focus-task" autoFocus defaultDateId={today} onClose={() => setCreating(false)}
+          onAddTask={async input => {
+            const created = await addTask(input);
+            if (created) {
+              const target = focusTaskTarget(created);
+              const saved = await timer.appendFocusQueueTask(target);
+              if (saved === 'full') toast.warning('Task created. Remove an item from the full Focus queue to add it.');
+              else if (saved !== 'queued') toast.warning('Task created. Reopen the Focus queue to add it.');
+            }
+            setCreating(false);
+          }}
+          onAddTaskWithSubtasks={async (parent, subtasks) => {
+            const created = await addTaskWithSubtasks(parent, subtasks);
+            if (created?.parent) {
+              const target = focusTaskTarget(created.parent);
+              const saved = await timer.appendFocusQueueTask(target);
+              if (saved === 'full') toast.warning('Task created. Remove an item from the full Focus queue to add it.');
+              else if (saved !== 'queued') toast.warning('Task created. Reopen the Focus queue to add it.');
+            }
+            setCreating(false);
+            return created;
+          }}
+        />
         </Dialog.Body>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>

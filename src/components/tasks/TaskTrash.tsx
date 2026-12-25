@@ -1,4 +1,4 @@
-import { getTaskSeriesId } from '@/utils/taskRecurrence';
+import { getTaskSeriesId, isActivelyRepeatingTask } from '@/utils/taskRecurrence';
 import { useMemo, useState } from 'react';
 import { useTasks } from '@/hooks/useTasks';
 import { Button } from '@/components/ui/button';
@@ -59,7 +59,7 @@ export function TaskTrash({ open, onOpenChange }: { open: boolean; onOpenChange:
         </ul>}
       {selected && <div className="rounded-xl border border-destructive/40 p-4" role="group" aria-label="Confirm permanent deletion">
         <p className="mb-3 text-sm">Permanently delete <strong>{selected.title}</strong> and its linked task history?</p>
-        {(selected.recurrence || selected.recurrenceRules) && getTaskSeriesId(selected) === selected.id && <p className="mb-3 text-xs text-muted-foreground">This is the original task for a repeat series. Its future occurrences that have yet to be created will stop.</p>}
+        {isActivelyRepeatingTask(selected) && getTaskSeriesId(selected) === selected.id && <p className="mb-3 text-xs text-muted-foreground">This is the original task for a repeat series. Its future occurrences that have yet to be created will stop.</p>}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => setSelected(null)}>Cancel</Button>
           <Button variant="destructive" disabled={busy} onClick={() => void change(selected, true)}>{busy ? 'Deleting…' : 'Delete forever'}</Button>

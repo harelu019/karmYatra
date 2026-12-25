@@ -8,6 +8,7 @@ import * as React from 'react';
 import { TaskRowBody } from '@/components/tasks/TaskRowBody';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
+import type { TaskExitKind } from '@/lib/taskExitTransition';
 
 interface TodayTaskItemProps {
   task: SegmentTask;
@@ -34,6 +35,7 @@ interface TodayTaskItemProps {
   listInstance?: string;
   isDraggable?: boolean;
   isDragging?: boolean;
+  exiting?: TaskExitKind;
 }
 
 export function TodayTaskItem({
@@ -61,12 +63,13 @@ export function TodayTaskItem({
   listInstance,
   isDraggable = true,
   isDragging = false,
+  exiting,
 }: TodayTaskItemProps) {
   const { settings } = useSettings();
   const rowId = listInstance ? `${listInstance}-${task.id}` : task.id;
   const settling = completion.isCompleting(task.id);
   const isCompleted = (task.status === 'finished' && !completion.isReopening(task.id)) || settling;
-  const canDrag = !selecting && isDraggable && task.status !== 'finished';
+  const canDrag = !selecting && !exiting && isDraggable && task.status !== 'finished';
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -95,7 +98,7 @@ export function TodayTaskItem({
       recordedMinutes={recordedMinutes}
       todayPriority={todayPriority}
       completed={isCompleted}
-      disabled={completion.isSaving(task.id)}
+      disabled={completion.isSaving(task.id) || Boolean(exiting)}
       selecting={selecting}
       childTasks={childTasks}
       childFocusMinutes={childFocusMinutes}
@@ -194,6 +197,8 @@ export function TodayTaskItem({
         style={{ overflow: 'visible' }}
         id={rowId}
         data-task-reorder-row={task.id}
+        data-task-exiting={exiting || undefined}
+        data-subtask-pick-source-row={subtaskPickSource || undefined}
         data-reorder-label={task.title}
         data-completing={settling}
       >
@@ -207,6 +212,8 @@ export function TodayTaskItem({
     <StaticRow
       className="ui-enter-surface"
       data-completing={settling}
+      data-task-exiting={exiting || undefined}
+      data-subtask-pick-source-row={subtaskPickSource || undefined}
       id={rowId}
     >
       {row}

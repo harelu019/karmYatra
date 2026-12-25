@@ -61,10 +61,63 @@ export function getRecurrenceOccurrenceId(seriesId: string, dateId: string): str
 
 export const formatDateId = toLocalDateId;
 export const getTaskSeriesId = (task: SegmentTask): string => task.recurrenceSeriesId || task.recurrence?.parentSeriesId || task.id;
-export function getOccurrenceDate(task: SegmentTask): string {
+export function getOccurrenceDate(task: Pick<SegmentTask, 'id' | 'dateId' | 'recurrenceDateId'>): string {
   if (task.recurrenceDateId) return task.recurrenceDateId;
   const suffix = task.id.slice(-10);
   return task.id.startsWith('rec_') && dateIdPattern.test(suffix) ? suffix : task.dateId;
+}
+
+/**
+ * True when a task belongs to or retains metadata for a recurring series
+ * (including ended rules or detached occurrences whose slot still matters for history).
+ */
+export function isPartOfRecurrenceSeries(
+  task: Pick<SegmentTask, 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules'>,
+): boolean {
+  return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length);
+}
+
+/**
+ * Resolves a task's true active recurrence rule, preferring `recurrenceRules` over any
+ * stale legacy `task.recurrence` field and treating detached/inbox tasks as non-repeating.
+ */
+export function getEffectiveTaskRecurrence(
+  task: Pick<
+    SegmentTask,
+    'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'
+  >,
+): TaskRecurrence | undefined {
+  if (task.isInbox || task.dateId === 'inbox') return undefined;
+  if (task.recurrenceException) return task.recurrence ?? undefined;
+  if (task.recurrenceRules) {
+    const sorted = task.recurrenceRules
+      .filter((item) => Number.isFinite(calendarNumber(item.fromDate)))
+      .sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+    if (!sorted.length) return undefined;
+    const slot = getOccurrenceDate(task);
+    const slotRule = sorted[effectiveRuleIndex(sorted, slot)];
+    if (!slotRule?.rule) return undefined;
+    // If a pending series root was ended from a cutover date on or before its current dateId, treat it as stopped.
+    if (task.status === 'pending' && task.dateId && Number.isFinite(calendarNumber(task.dateId))) {
+      const currentRule = sorted[effectiveRuleIndex(sorted, task.dateId)];
+      if (currentRule && currentRule.rule === null && currentRule.fromDate <= task.dateId) return undefined;
+    }
+    return {
+      ...slotRule.rule,
+      parentSeriesId: task.recurrenceSeriesId ?? task.recurrence?.parentSeriesId ?? task.id,
+    };
+  }
+  return task.recurrence ?? undefined;
+}
+
+/** Canonical UI and behavioral predicate: true only while this task actively repeats. */
+export function isActivelyRepeatingTask(
+  task: Pick<
+    SegmentTask,
+    'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'
+  >,
+): boolean {
+  return Boolean(getEffectiveTaskRecurrence(task));
 }
 
 /** The first occurrence is the anchor, including when it falls outside the selected weekdays. */
@@ -196,7 +249,7 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
     const ruleSource = root.recurrence || root.recurrenceRules ? root
       : items.find((task) => !task.recurrenceException && (task.recurrence || task.recurrenceRules)) ?? root;
     const pendingByDate = new Map<string, SegmentTask[]>();
-    const occupied = new Set<string>();
+    const occupied = new Set<string>(root.recurrencePurgedDates ?? []);
     const movedDates = new Set<string>();
     for (const task of items) {
       occupied.add(getOccurrenceDate(task));
@@ -206,7 +259,7 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
         occupied.add(task.dateId);
         movedDates.add(task.dateId);
       }
-      if (task.status === 'pending' && !task.deletedAt) append(pendingByDate, task.dateId, task);
+      if (task.status === 'pending' && !task.deletedAt && !task.purged) append(pendingByDate, task.dateId, task);
     }
     for (const pending of pendingByDate.values()) pending.sort(comparePending);
     const policy = {
@@ -232,10 +285,17 @@ function matchesRule(change: RecurrenceRuleChange | undefined, dateId: string): 
 }
 
 function savedPendingTask(task: SegmentTask, policy: SeriesPolicy, todayId: string): SegmentTask | undefined {
+  if (task.purged) return undefined;
   const slot = getOccurrenceDate(task);
   const change = effectiveChange(policy, slot);
   if (!change || !policy.root.recurrenceRules || task.dateId < (change.preserveBeforeDate ?? todayId)
-      || task.recurrenceException || isMoved(task)) return task;
+      || task.recurrenceException || isMoved(task)) {
+    // Scrub stale copied recurrence if an ended rule applies and this is not a standalone exception rule.
+    if (change?.rule === null && !task.recurrenceException && task.recurrence) {
+      return { ...task, recurrence: undefined };
+    }
+    return task;
+  }
   if (slot !== (change.anchorDate ?? change.fromDate) && !matchesRule(change, slot)) return undefined;
   return { ...task, recurrence: change.rule ? { ...change.rule, parentSeriesId: policy.id } : undefined };
 }

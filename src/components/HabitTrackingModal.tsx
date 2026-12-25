@@ -1,5 +1,6 @@
 import type { TaskStatus } from '@/types/tasks';
 import type { BlockTrackingTask } from '@/utils/blockTrackingTasks';
+import { collectTaskHierarchy } from '@/utils/taskLists';
 import { useCategories } from '@/hooks/useCategories';
 import { validScheduleColor } from '@/components/schedule/calendarColors';
 import { toast } from '@/lib/toast';
@@ -144,18 +145,28 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
     catch (error) { toast.error(error instanceof Error ? error.message : 'Could not update this task.'); }
     finally { inFlight.current.delete(id); setSaving(new Set(inFlight.current)); }
   }
-  return <section aria-label="Block tasks" className="mb-4 space-y-2 rounded-2xl border border-border bg-background/30 p-3">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="text-xs font-bold uppercase tracking-wider">Tasks</h3>
-      <span className="text-xs text-muted-foreground">{tasks.filter(({ task }) => task.status === 'finished').length} / {tasks.length} done</span>
-    </div>
-    {!tasks.length && <p className="text-xs text-muted-foreground">Link a task or schedule it during this block to see it here.</p>}
-    {tasks.map(({ task, reason }) => {
-      const done = task.status === 'finished';
-      const dropped = task.status === 'dropped';
-      const color = validScheduleColor(categories.find(category => category.id === task.categoryId)?.color);
-      return <div key={task.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card p-2.5">
-        <button type="button" role="checkbox" aria-checked={done}
+  const taskList = tasks.map((entry) => entry.task);
+  const entryById = new Map(tasks.map((entry) => [entry.task.id, entry]));
+  const hierarchy = collectTaskHierarchy(taskList);
+  const rootEntries = tasks.filter(
+    ({ task }) => !task.parentTaskId || !entryById.has(task.parentTaskId),
+  );
+
+  const renderChecklistRow = (entry: BlockTrackingTask, isChild = false) => {
+    const { task, reason } = entry;
+    const done = task.status === 'finished';
+    const dropped = task.status === 'dropped';
+    const color = validScheduleColor(categories.find(category => category.id === task.categoryId)?.color);
+    return (
+      <div
+        className={`flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card ${
+          isChild ? 'p-2 text-xs' : 'p-2.5'
+        }`}
+      >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done}
           aria-label={`${done ? 'Reopen' : dropped ? 'Restore' : 'Complete'} ${task.title}`}
           disabled={saving.has(task.id)}
           onClick={(e) => {
@@ -166,9 +177,16 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
             }
             void update(task.id, willFinish ? 'finished' : 'pending');
           }}
-          className="completion-checkbox task-completion-checkbox size-6 shrink-0 disabled:opacity-50"><Check aria-hidden="true" /></button>
+          className={`completion-checkbox task-completion-checkbox shrink-0 disabled:opacity-50 ${
+            isChild ? 'size-5' : 'size-6'
+          }`}
+        >
+          <Check aria-hidden="true" />
+        </button>
         <div className="min-w-0 flex-1">
-          <p className={`break-words text-sm font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</p>
+          <p className={`break-words font-medium ${isChild ? 'text-xs' : 'text-sm'} ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+            {task.title}
+          </p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
             {color && <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />}
             {reason === 'linked' ? 'Linked' : 'Scheduled overlap'}
@@ -176,7 +194,35 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
             {dropped ? ' · Dropped' : ''}
           </p>
         </div>
-      </div>;
+      </div>
+    );
+  };
+
+  return <section aria-label="Block tasks" className="mb-4 space-y-2 rounded-2xl border border-border bg-background/30 p-3">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-xs font-bold uppercase tracking-wider">Tasks</h3>
+      <span className="text-xs text-muted-foreground">{tasks.filter(({ task }) => task.status === 'finished').length} / {tasks.length} done</span>
+    </div>
+    {!tasks.length && <p className="text-xs text-muted-foreground">Link a task or schedule it during this block to see it here.</p>}
+    {rootEntries.map((entry) => {
+      const childTasks = hierarchy.childrenByParentId.get(entry.task.id) ?? [];
+      if (childTasks.length === 0) {
+        return <div key={entry.task.id}>{renderChecklistRow(entry, false)}</div>;
+      }
+      return (
+        <div key={entry.task.id} className="space-y-1.5">
+          {renderChecklistRow(entry, false)}
+          <div
+            aria-label={`Subtasks for ${entry.task.title}`}
+            className="ml-4 space-y-1.5 border-l-2 border-border/60 pl-2.5"
+          >
+            {childTasks.map((child) => {
+              const childEntry = entryById.get(child.id) ?? { task: child, reason: 'linked' as const };
+              return <div key={child.id}>{renderChecklistRow(childEntry, true)}</div>;
+            })}
+          </div>
+        </div>
+      );
     })}
   </section>;
 }

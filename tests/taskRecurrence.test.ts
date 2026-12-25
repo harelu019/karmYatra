@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  findMissingRecurringOccurrencesForToday, getNextRecurringOccurrence, getRecurrenceOccurrenceId,
-  getRecurringSeriesHistory, getRecurringSeriesPreview, getRecurringSeriesSummaries,
+  findMissingRecurringOccurrencesForToday, getEffectiveTaskRecurrence, getNextRecurringOccurrence, getRecurrenceOccurrenceId,
+  getRecurringSeriesHistory, getRecurringSeriesPreview, getRecurringSeriesSummaries, isActivelyRepeatingTask,
   previewRecurringSeriesChange, projectRecurringTasks, recurrenceIndex, replaceRecurringSeriesRules,
 } from '../src/utils/taskRecurrence';
 import { validateBackup } from '../src/utils/backupValidation';
@@ -282,4 +282,30 @@ test('entire-series rewrites preserve historical cancellations and keep the orig
   const restored = validateBackup(backup).segmentTasks as unknown as SegmentTask[];
   assert.deepEqual(restored[0].recurrenceRules, edited.recurrenceRules);
   assert.deepEqual(getRecurringSeriesPreview(restored, root.id, today).map(({ task }) => task.dateId), ['2026-11-12', '2026-11-14', '2026-11-15']);
+});
+
+test('effective recurrence treats stopped series and detached inbox copies as non-repeating while purging suppresses projections', () => {
+  const stoppedRoot: SegmentTask = {
+    ...root,
+    status: 'pending',
+    recurrence: { type: 'daily' },
+    recurrenceRules: [
+      { fromDate: '2026-11-02', rule: { type: 'daily' } },
+      { fromDate: '2026-11-04', rule: null, preserveBeforeDate: '2026-11-04' },
+    ],
+  };
+  const stoppedOnStart: SegmentTask = {
+    ...stoppedRoot,
+    dateId: '2026-11-04',
+  };
+  assert.equal(getEffectiveTaskRecurrence(stoppedOnStart), undefined);
+  assert.equal(isActivelyRepeatingTask(stoppedOnStart), false);
+  assert.equal(isActivelyRepeatingTask({ ...root, isInbox: true }), false);
+
+  const rootWithPurgedDates: SegmentTask = {
+    ...root,
+    recurrencePurgedDates: ['2026-11-05'],
+  };
+  const projected = projectRecurringTasks([rootWithPurgedDates], ['2026-11-04', '2026-11-05', '2026-11-06'], '2026-11-04');
+  assert.deepEqual(projected.map((t) => t.dateId), ['2026-11-04', '2026-11-06']);
 });

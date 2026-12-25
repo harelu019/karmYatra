@@ -603,3 +603,51 @@ test('account task and related block changes roll back together if any local wri
   assert.equal((await readAccountOutbox(uid)).length, before);
   activateAccountSync(database, null);
 });
+
+test('clearing repeats with series scope converts series to normal one-time task and supports undo', async () => {
+  const root = task('clear-whole-series', { dateId: todayId, recurrence: { type: 'daily' }, status: 'pending' });
+  const tomorrowCopy = task(getRecurrenceOccurrenceId(root.id, nextDay), {
+    dateId: nextDay,
+    recurrenceDateId: nextDay,
+    recurrenceSeriesId: root.id,
+    recurrence: { type: 'daily', parentSeriesId: root.id },
+    status: 'pending',
+  });
+  const pastDone = task(getRecurrenceOccurrenceId(root.id, '2026-11-10'), {
+    dateId: '2026-11-10',
+    recurrenceDateId: '2026-11-10',
+    recurrenceSeriesId: root.id,
+    recurrence: { type: 'daily', parentSeriesId: root.id },
+    status: 'finished',
+    completedAt: '2026-11-10T12:00:00Z',
+  });
+  await create([root, tomorrowCopy, pastDone]);
+
+  const commands = context([root, tomorrowCopy, pastDone]);
+  const action = await commitRecurringSeriesChange(commands, root.id, null, 'series', { taskId: root.id, scope: 'series' });
+
+  const rootAfter = await snapshot(root.id);
+  const tomorrowAfter = await snapshot(tomorrowCopy.id);
+  const pastAfter = await snapshot(pastDone.id);
+
+  assert.equal(rootAfter?.recurrence, undefined);
+  assert.equal(rootAfter?.recurrenceSeriesId, undefined);
+  assert.equal(rootAfter?.recurrenceRules, undefined);
+  assert.equal(rootAfter?.deletedAt, undefined);
+  assert.ok(tomorrowAfter?.deletedAt);
+  assert.equal(tomorrowAfter?.recurrence, undefined);
+  assert.equal(pastAfter?.status, 'finished');
+  assert.equal(pastAfter?.deletedAt, undefined);
+  assert.equal(pastAfter?.recurrence, undefined);
+
+  const projected = projectRecurringTasks([
+    { ...rootAfter, id: root.id } as SegmentTask,
+    { ...tomorrowAfter, id: tomorrowCopy.id } as SegmentTask,
+    { ...pastAfter, id: pastDone.id } as SegmentTask,
+  ], [todayId, nextDay, followingDay], todayId);
+  assert.deepEqual(projected.map((t) => t.id), [root.id]);
+
+  await replayTaskChanges(commands, action);
+  assert.equal((await snapshot(root.id))?.recurrence?.type, 'daily');
+  assert.equal((await snapshot(tomorrowCopy.id))?.deletedAt, undefined);
+});

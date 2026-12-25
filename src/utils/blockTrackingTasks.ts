@@ -64,6 +64,28 @@ export function blockTrackingTasks(
     });
   }
 
+  // Surface unlinked same-day subtasks alongside their linked parent task so subtasks
+  // stay grouped inside block tracking even when created after linking the parent.
+  const linkedParentIds = new Set(
+    Array.from(byId.values())
+      .filter(({ item }) => item.reason === 'linked')
+      .map(({ item }) => item.task.id),
+  );
+  if (linkedParentIds.size > 0) {
+    for (const task of tasks) {
+      if (!task || task.deletedAt || task.isInbox || task.status === 'dropped') continue;
+      if (byId.has(task.id)) continue;
+      if (!task.parentTaskId || !linkedParentIds.has(task.parentTaskId)) continue;
+      if (task.segmentId && task.segmentId !== segment.id) continue;
+      if (task.dateId !== dateId) continue;
+      const baseStart = task.scheduledTime ? blockMinutes(task.scheduledTime) : Number.POSITIVE_INFINITY;
+      byId.set(task.id, {
+        item: { task, reason: 'linked' },
+        sortMinutes: Number.isFinite(baseStart) ? baseStart : Number.POSITIVE_INFINITY,
+      });
+    }
+  }
+
   return Array.from(byId.values())
     .sort((a, b) => {
       const aDone = a.item.task.status === 'finished' ? 1 : 0;

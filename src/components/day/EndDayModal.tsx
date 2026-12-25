@@ -43,7 +43,7 @@ import { DayReviewSection } from "./DayReviewSection";
 import { DayReviewHabits } from "./DayReviewHabits";
 import { DayReviewChallenges } from "./DayReviewChallenges";
 import { DayReviewGoals, DayReviewPromises } from "./DayReviewCommitments";
-import { shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
+import { collectTaskHierarchy, shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
 import { getOccurrenceDate, getTaskSeriesId } from "@/utils/taskRecurrence";
 import { type DayReviewSection as DayReviewSectionKey } from "@/utils/dayReviewSections";
 import { captureFocusQueueSnapshot } from "@/utils/focusQueueLifecycle";
@@ -383,6 +383,16 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     [orderedDayTasks],
   );
   const tasksFlip = useFlipList<HTMLDivElement>(taskFlipKey);
+  const todayTasksById = useMemo(() => new Map(todayTasks.map((task) => [task.id, task])), [todayTasks]);
+  const todayHierarchy = useMemo(() => collectTaskHierarchy(todayTasks), [todayTasks]);
+  const rootPendingTasks = useMemo(
+    () => pendingTasks.filter((task) => !task.parentTaskId || !todayTasksById.has(task.parentTaskId)),
+    [pendingTasks, todayTasksById],
+  );
+  const rootCompletedTasks = useMemo(
+    () => completedTasks.filter((task) => !task.parentTaskId || !todayTasksById.has(task.parentTaskId)),
+    [completedTasks, todayTasksById],
+  );
 
   const [triageActions, setTriageActions] = useState<Record<string, TaskTriageAction>>({});
   const savedKeptTaskIds = useMemo(() => new Set(targetDayRecord?.keptTaskIds ?? []), [targetDayRecord?.keptTaskIds]);
@@ -410,6 +420,18 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     [tomorrowRows],
   );
   const tomorrowFlip = useFlipList<HTMLUListElement>(tomorrowFlipKey);
+  const tomorrowRowMap = useMemo(
+    () => new Map(tomorrowRows.map((entry) => [entry.task.id, entry])),
+    [tomorrowRows],
+  );
+  const tomorrowHierarchy = useMemo(
+    () => collectTaskHierarchy(tomorrowRows.map((entry) => entry.task)),
+    [tomorrowRows],
+  );
+  const rootTomorrowRows = useMemo(
+    () => tomorrowRows.filter(({ task }) => !task.parentTaskId || !tomorrowRowMap.has(task.parentTaskId)),
+    [tomorrowRows, tomorrowRowMap],
+  );
 
   const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
   const tomorrowPriorityCandidates = useMemo(() => {
@@ -425,6 +447,18 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     tomorrowFlip.captureSnapshot();
     triageEdited.current = true;
     setTriageActions(update);
+  };
+
+  const setTaskAndChildrenTriage = (taskId: string, action: TaskTriageAction) => {
+    const pendingChildren = (todayHierarchy.childrenByParentId.get(taskId) ?? [])
+      .filter((child) => child.status === "pending");
+    updateTriage((previous) => {
+      const next = { ...previous, [taskId]: action };
+      for (const child of pendingChildren) {
+        next[child.id] = action;
+      }
+      return next;
+    });
   };
 
   useEffect(() => {
@@ -1048,9 +1082,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             const collision =
               collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
             const keepBoth = seriesKeepingBoth.has(seriesId);
+            const linkedChildren = (todayHierarchy.childrenByParentId.get(task.id) ?? [])
+              .filter((child) => child.status === "pending" || child.status === "finished");
 
             // Pending cards rely on their semantic wash + active triage button; only completed cards keep a Done badge.
-            const hasDetail = Boolean(task.estimatedMinutes || visualCompleted);
+            const hasDetail = Boolean(task.estimatedMinutes || visualCompleted || linkedChildren.length > 0);
 
             return (
               <DayReviewItem
@@ -1066,6 +1102,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 detail={
                   hasDetail ? (
                     <span className="inline-flex items-center gap-1.5">
+                      {linkedChildren.length > 0 && (
+                        <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-foreground/80">
+                          {linkedChildren.filter((c) => c.status === "finished").length}/{linkedChildren.length} sub
+                        </span>
+                      )}
                       {task.estimatedMinutes ? (
                         <span className="font-mono tabular-nums">~{task.estimatedMinutes}m</span>
                       ) : null}
@@ -1123,7 +1164,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         <TriageButton
                           tone="keep"
                           selected={currentAction === "keep"}
-                          onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "keep" }))}
+                          onClick={() => setTaskAndChildrenTriage(task.id, "keep")}
                         >
                           <Calendar aria-hidden="true" className="size-3.5" />
                           Keep on this date
@@ -1131,12 +1172,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         <TriageButton
                           tone="carry"
                           selected={carriesTask(currentAction)}
-                          onClick={() =>
-                            updateTriage((previous) => ({
-                              ...previous,
-                              [task.id]: keepBoth ? "carry-both" : "carry",
-                            }))
-                          }
+                          onClick={() => setTaskAndChildrenTriage(task.id, keepBoth ? "carry-both" : "carry")}
                         >
                           <Sun aria-hidden="true" className="size-3.5" />
                           Tomorrow
@@ -1144,7 +1180,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         <TriageButton
                           tone="drop"
                           selected={currentAction === "drop"}
-                          onClick={() => updateTriage((previous) => ({ ...previous, [task.id]: "drop" }))}
+                          onClick={() => setTaskAndChildrenTriage(task.id, "drop")}
                         >
                           <XCircle aria-hidden="true" className="size-3.5" />
                           Drop
@@ -1180,17 +1216,123 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                     </div>
                   )
                 }
-              />
+              >
+                {linkedChildren.length > 0 && (
+                  <ul
+                    aria-label={`Subtasks for ${task.title}`}
+                    className="mt-2.5 space-y-2 border-l-2 border-border/60 pl-3"
+                  >
+                    {linkedChildren.map((child) => {
+                      const childCompleted = child.status === "finished";
+                      const childCompleting = completion.isCompleting(child.id);
+                      const childReopening = completion.isReopening(child.id);
+                      const childVisualCompleted = (childCompleted && !childReopening) || childCompleting;
+                      const childAction = effectiveTriage[child.id] ?? "carry";
+                      const childCategory = allCategories.find((c) => c.id === child.categoryId);
+                      return (
+                        <li
+                          key={child.id}
+                          className={cn(
+                            "rounded-xl border border-border/60 bg-background/45 p-2.5 text-xs transition-colors",
+                            childVisualCompleted && "opacity-75",
+                          )}
+                        >
+                          <div className="flex min-w-0 items-start gap-2">
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={childVisualCompleted}
+                              aria-label={childVisualCompleted ? `Reopen ${child.title}` : `Complete ${child.title}`}
+                              aria-disabled={completion.isSaving(child.id) || tasksLoading || Boolean(tasksError)}
+                              className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-5 shrink-0 aria-disabled:opacity-60"
+                              onClick={(event) => {
+                                if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(child.id)) return;
+                                const nextStatus = childCompleted ? "pending" : "finished";
+                                completion.toggleCompletion(child.id, childCompleted, event.currentTarget, async () => {
+                                  tasksFlip.captureSnapshot();
+                                  tomorrowFlip.captureSnapshot();
+                                  await setTaskStatus(child.id, nextStatus);
+                                });
+                              }}
+                            >
+                              <Check aria-hidden="true" />
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span
+                                  className={cn(
+                                    "flex min-w-0 items-center gap-1.5 font-medium text-foreground break-words",
+                                    childVisualCompleted && "line-through text-muted-foreground",
+                                  )}
+                                >
+                                  {childCategory && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="size-1.5 shrink-0 rounded-full"
+                                      style={{ backgroundColor: childCategory.color }}
+                                    />
+                                  )}
+                                  <span className="break-words">{child.title}</span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                                  {child.estimatedMinutes ? `~${child.estimatedMinutes}m` : null}
+                                  {childVisualCompleted && (
+                                    <span className={cn("rounded border px-1 py-0.5 text-[10px] font-semibold", DONE_BADGE_CLASS)}>
+                                      Done
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              {!childVisualCompleted && (
+                                <div
+                                  role="group"
+                                  aria-label={`Subtask decision for ${child.title}`}
+                                  className="mt-2 flex flex-wrap gap-1"
+                                >
+                                  <TriageButton
+                                    tone="keep"
+                                    selected={childAction === "keep"}
+                                    onClick={() => updateTriage((previous) => ({ ...previous, [child.id]: "keep" }))}
+                                  >
+                                    <Calendar aria-hidden="true" className="size-3" />
+                                    Keep
+                                  </TriageButton>
+                                  <TriageButton
+                                    tone="carry"
+                                    selected={carriesTask(childAction)}
+                                    onClick={() => updateTriage((previous) => ({ ...previous, [child.id]: "carry" }))}
+                                  >
+                                    <Sun aria-hidden="true" className="size-3" />
+                                    Tomorrow
+                                  </TriageButton>
+                                  <TriageButton
+                                    tone="drop"
+                                    selected={childAction === "drop"}
+                                    onClick={() => updateTriage((previous) => ({ ...previous, [child.id]: "drop" }))}
+                                  >
+                                    <XCircle aria-hidden="true" className="size-3" />
+                                    Drop
+                                  </TriageButton>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </DayReviewItem>
             );
           };
 
           // Two sibling masonry grids share one FLIP container so CSS columns pack tightly while pending↔completed moves stay animated.
           return (
             <div ref={tasksFlip.containerRef} className="space-y-3">
-              {pendingTasks.length > 0 && (
-                <DayReviewGrid>{pendingTasks.map(renderReviewTaskCard)}</DayReviewGrid>
+              {rootPendingTasks.length > 0 && (
+                <DayReviewGrid>{rootPendingTasks.map(renderReviewTaskCard)}</DayReviewGrid>
               )}
-              {pendingTasks.length > 0 && completedTasks.length > 0 && (
+              {rootPendingTasks.length > 0 && rootCompletedTasks.length > 0 && (
                 <div className="flex items-center gap-2.5 pt-1" role="separator" aria-label="Completed tasks">
                   <span className="h-px flex-1 bg-border/60" />
                   <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground tabular-nums">
@@ -1199,8 +1341,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   <span className="h-px flex-1 bg-border/60" />
                 </div>
               )}
-              {completedTasks.length > 0 && (
-                <DayReviewGrid>{completedTasks.map(renderReviewTaskCard)}</DayReviewGrid>
+              {rootCompletedTasks.length > 0 && (
+                <DayReviewGrid>{rootCompletedTasks.map(renderReviewTaskCard)}</DayReviewGrid>
               )}
             </div>
           );
@@ -1326,27 +1468,197 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         open={expandedSections.tomorrow ?? false}
         onOpenChange={(open) => setSectionOpen("tomorrow", open)}
       >
-        {tomorrowRows.length ? (
+        {rootTomorrowRows.length ? (
           <DayReviewGrid ref={tomorrowFlip.containerRef}>
-            {tomorrowRows.map(({ task, carry }) => (
-              <DayReviewItem
-                key={task.id}
-                title={task.title}
-                notes={task.notes}
-                triage={carry ? "carry" : undefined}
-                flipId={task.id}
-                flipGroup={carry ? "carried" : "planned"}
-                detail={
-                  carry ? (
-                    <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                      Carry forward
+            {rootTomorrowRows.map(({ task, carry }) => {
+              const linkedChildren = tomorrowHierarchy.childrenByParentId.get(task.id) ?? [];
+              const completed = task.status === "finished";
+              const isCompleting = completion.isCompleting(task.id);
+              const isReopening = completion.isReopening(task.id);
+              const visualCompleted = (completed && !isReopening) || isCompleting;
+              const category = allCategories.find((c) => c.id === task.categoryId);
+              const parentRefTitle = task.parentTaskId ? todayTasksById.get(task.parentTaskId)?.title : undefined;
+              return (
+                <DayReviewItem
+                  key={task.id}
+                  title={task.title}
+                  notes={task.notes}
+                  completed={visualCompleted}
+                  completing={isCompleting}
+                  reopening={isReopening}
+                  triage={carry ? "carry" : undefined}
+                  flipId={task.id}
+                  flipGroup={carry ? "carried" : "planned"}
+                  marker={
+                    <>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={visualCompleted}
+                        aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                        aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
+                        className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
+                        onClick={(event) => {
+                          if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
+                          const nextStatus = completed ? "pending" : "finished";
+                          completion.toggleCompletion(task.id, completed, event.currentTarget, async () => {
+                            tasksFlip.captureSnapshot();
+                            tomorrowFlip.captureSnapshot();
+                            await setTaskStatus(task.id, nextStatus);
+                          });
+                        }}
+                      >
+                        <Check aria-hidden="true" />
+                      </button>
+                      {category && (
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 self-center rounded-full"
+                          style={{ backgroundColor: category.color }}
+                        />
+                      )}
+                    </>
+                  }
+                  detail={
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      {parentRefTitle && (
+                        <span className="rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          Subtask of “{parentRefTitle}”
+                        </span>
+                      )}
+                      {linkedChildren.length > 0 && (
+                        <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-foreground/80">
+                          {linkedChildren.length} sub
+                        </span>
+                      )}
+                      {carry ? (
+                        <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                          Carry forward
+                        </span>
+                      ) : task.scheduledTime ? (
+                        <span>{formatTaskTime(task.scheduledTime)}</span>
+                      ) : null}
                     </span>
-                  ) : task.scheduledTime ? (
-                    formatTaskTime(task.scheduledTime)
-                  ) : undefined
-                }
-              />
-            ))}
+                  }
+                  actions={
+                    !visualCompleted && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <TriageButton
+                          tone="drop"
+                          selected={false}
+                          onClick={() => {
+                            if (carry) {
+                              setTaskAndChildrenTriage(task.id, "drop");
+                            } else {
+                              tomorrowFlip.captureSnapshot();
+                              void setTaskStatus(task.id, "dropped").catch((error) => {
+                                toast.error(error instanceof Error ? error.message : "Could not drop this task.");
+                              });
+                            }
+                          }}
+                        >
+                          <XCircle aria-hidden="true" className="size-3.5" />
+                          Drop
+                        </TriageButton>
+                      </div>
+                    )
+                  }
+                >
+                  {linkedChildren.length > 0 && (
+                    <ul
+                      aria-label={`Subtasks for ${task.title}`}
+                      className="mt-2.5 space-y-2 border-l-2 border-border/60 pl-3"
+                    >
+                      {linkedChildren.map((child) => {
+                        const childEntry = tomorrowRowMap.get(child.id);
+                        const childCarry = Boolean(childEntry?.carry);
+                        const childCompleted = child.status === "finished";
+                        const childCompleting = completion.isCompleting(child.id);
+                        const childReopening = completion.isReopening(child.id);
+                        const childVisualCompleted = (childCompleted && !childReopening) || childCompleting;
+                        const childCategory = allCategories.find((c) => c.id === child.categoryId);
+                        return (
+                          <li
+                            key={child.id}
+                            className="rounded-xl border border-border/60 bg-background/45 p-2.5 text-xs"
+                          >
+                            <div className="flex min-w-0 items-start gap-2">
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={childVisualCompleted}
+                                aria-label={childVisualCompleted ? `Reopen ${child.title}` : `Complete ${child.title}`}
+                                aria-disabled={completion.isSaving(child.id) || tasksLoading || Boolean(tasksError)}
+                                className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-5 shrink-0 aria-disabled:opacity-60"
+                                onClick={(event) => {
+                                  if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(child.id)) return;
+                                  const nextStatus = childCompleted ? "pending" : "finished";
+                                  completion.toggleCompletion(child.id, childCompleted, event.currentTarget, async () => {
+                                    tasksFlip.captureSnapshot();
+                                    tomorrowFlip.captureSnapshot();
+                                    await setTaskStatus(child.id, nextStatus);
+                                  });
+                                }}
+                              >
+                                <Check aria-hidden="true" />
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "flex min-w-0 items-center gap-1.5 font-medium text-foreground break-words",
+                                      childVisualCompleted && "line-through text-muted-foreground",
+                                    )}
+                                  >
+                                    {childCategory && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="size-1.5 shrink-0 rounded-full"
+                                        style={{ backgroundColor: childCategory.color }}
+                                      />
+                                    )}
+                                    <span className="break-words">{child.title}</span>
+                                  </span>
+                                  <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                                    {childCarry && (
+                                      <span className="rounded border border-sky-500/30 bg-sky-500/12 px-1 py-0.5 font-sans text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                        Carry forward
+                                      </span>
+                                    )}
+                                    {child.estimatedMinutes ? `~${child.estimatedMinutes}m` : null}
+                                  </span>
+                                </div>
+                                {!childVisualCompleted && (
+                                  <div className="mt-1.5 flex flex-wrap gap-1">
+                                    <TriageButton
+                                      tone="drop"
+                                      selected={false}
+                                      onClick={() => {
+                                        if (childCarry) {
+                                          updateTriage((previous) => ({ ...previous, [child.id]: "drop" }));
+                                        } else {
+                                          tomorrowFlip.captureSnapshot();
+                                          void setTaskStatus(child.id, "dropped").catch((error) => {
+                                            toast.error(error instanceof Error ? error.message : "Could not drop this subtask.");
+                                          });
+                                        }
+                                      }}
+                                    >
+                                      <XCircle aria-hidden="true" className="size-3" />
+                                      Drop
+                                    </TriageButton>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </DayReviewItem>
+              );
+            })}
           </DayReviewGrid>
         ) : (
           <p className="text-xs text-muted-foreground">No tasks planned for tomorrow.</p>

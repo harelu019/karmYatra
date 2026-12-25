@@ -1,6 +1,6 @@
 // Composes the Today workspace from the day's tasks, routines, focus, and review controls.
 
-import { requestFocusedDelete } from '@/components/FocusedDelete';
+import { requestFocusedDelete, type FocusedDeleteCommitDetail } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
 import { resolveHomeDayPresentation } from '@/utils/dayLifecycle';
 import { isTypingTarget, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
@@ -54,6 +54,8 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
+import { useTaskExitTransition } from '@/hooks/useTaskExitTransition';
+import { computeAdjacentTaskFocusCandidates } from '@/lib/taskExitTransition';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -92,6 +94,7 @@ import { isClockPassedForDate } from '@/utils/dayScheduleTiming';
 import { getTaskSeriesId } from '@/utils/taskRecurrence';
 import {
   collectTaskHierarchy,
+  countActiveLinkedChildren,
   formatTaskDate,
   invertTaskSelectionStep,
   isRepeatingTask,
@@ -99,6 +102,7 @@ import {
   TASK_SELECTION_LIMIT,
   toggleSingleTaskSelection,
   visibleTaskSelection,
+  type ParentTrashChildStrategy,
 } from '@/utils/taskLists';
 
 function formatMinutesToHours(mins: number): string {
@@ -127,6 +131,7 @@ export default function HomePage() {
   const now = new Date(useWallClock());
   const { settings } = useSettings();
   const showKeyboardHints = useShortcutHints(settings);
+  const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
   const [earlyStartUnlocked, setEarlyStartUnlocked] = useState(false);
   useEffect(() => {
     setEarlyStartUnlocked(false);
@@ -187,6 +192,7 @@ export default function HomePage() {
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const inspectingOpenerRef = useRef<HTMLElement | null>(null);
   const lastInspectedTaskIdRef = useRef('');
+  const inspectAdjacentIdsRef = useRef<string[]>([]);
   const cancelInspectFocusRestoreRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { cancelInspectFocusRestoreRef.current?.(); }, []);
   const handleInspectTask = useCallback((task: SegmentTask) => {
@@ -197,6 +203,7 @@ export default function HomePage() {
       ? active.closest<HTMLElement>('[data-task-open]')
       : (homeRef.current?.querySelector<HTMLElement>(`[data-task-open][data-task-id="${CSS.escape(task.id)}"]`) ?? null);
     lastInspectedTaskIdRef.current = task.id;
+    inspectAdjacentIdsRef.current = [];
     setInspectingTask(task);
   }, []);
   const restoreInspectFocus = useCallback(() => {
@@ -206,6 +213,9 @@ export default function HomePage() {
       getOpener: () => inspectingOpenerRef.current,
       getRoot: () => homeRef.current,
       taskId,
+      getAdjacentIds: () => inspectAdjacentIdsRef.current,
+      fallback: () => homeRef.current?.querySelector<HTMLElement>('[data-keyboard-primary]') ?? null,
+      preventScroll: true,
       onSettled: () => {
         inspectingOpenerRef.current = null;
         cancelInspectFocusRestoreRef.current = null;
@@ -463,6 +473,7 @@ export default function HomePage() {
   }, [currentBlock, pendingBlockTasks, completedBlockTasks, filteredActiveTasks, showCompleted, filteredCompletedTasks]);
 
   const visibleIdSet = useMemo(() => new Set(visibleTaskIdsOrder), [visibleTaskIdsOrder]);
+  const exitTransition = useTaskExitTransition({ orderedVisibleIds: visibleTaskIdsOrder, reduceMotion, rootRef: homeRef });
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIdSet), [selected, visibleIdSet]);
   const selecting = !isNotStartedView && !isTodayClosedView && (bulkMode || visibleSelection.size > 0);
   const selectedIds = useMemo(() => [...visibleSelection], [visibleSelection]);
@@ -522,7 +533,7 @@ export default function HomePage() {
     setBulkExpanded(false);
     setSelected(new Set());
     if (restoreFocus && document.activeElement?.closest('.tasks-bulk-drawer')) {
-      homeRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]')?.focus({ preventScroll: true });
+      homeRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]:not([data-task-exiting])')?.focus({ preventScroll: true });
     }
   }, []);
 
@@ -663,7 +674,7 @@ export default function HomePage() {
 
   const moveReplacesOccurrence = React.useCallback((ids: string[], dateId: string) => {
     const moving = ids.map((id) => taskApi.getTaskById(id)).filter((task): task is SegmentTask => Boolean(task));
-    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
+    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && isRepeatingTask(task)).map(getTaskSeriesId));
     return series.size > 0 && taskApi.getTasksForDates([dateId]).some((task) => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)));
   }, [taskApi]);
 
@@ -698,6 +709,28 @@ export default function HomePage() {
       setMoveConfirmation(dateId);
       return;
     }
+    if (dateId !== todayId) {
+      const idSet = new Set(ids);
+      const firstParentId = ids.length === 1 ? taskApi.getTaskById(ids[0])?.parentTaskId : undefined;
+      setBulkModalError('');
+      setBulkModal(null);
+      closeSelection(false);
+      if (inspectingTask && idSet.has(inspectingTask.id)) setInspectingTask(null);
+      try {
+        const done = await exitTransition.animateAndCommit(
+          ids,
+          'moving',
+          async () => {
+            await (ids.length === 1 ? taskApi.moveTaskDate(ids[0], dateId) : taskApi.bulkMoveDate(ids, dateId));
+          },
+          { parentTaskId: firstParentId },
+        );
+        if (done) toast.success(`Moved to ${formatTaskDate(dateId)}.`);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'The change could not be saved.');
+      }
+      return;
+    }
     setBulkModalError('');
     setBulkModalBusy(true);
     const done = await runBulkWrite(
@@ -712,21 +745,41 @@ export default function HomePage() {
     }
   }
 
-  async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete') {
+  async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete', childStrategy?: ParentTrashChildStrategy) {
     const ids = action === 'delete' && bulkModal?.kind === 'trash' ? bulkModal.ids : selectedIds;
     if (!ids.length) return;
-    if (action === 'delete') setBulkModalBusy(true);
+    if (action === 'delete') {
+      const idSet = new Set(ids);
+      const inspectorBelongsToDeleted = Boolean(
+        inspectingTask && (
+          idSet.has(inspectingTask.id)
+          || (childStrategy === 'cascade' && inspectingTask.parentTaskId && idSet.has(inspectingTask.parentTaskId))
+        ),
+      );
+      const firstParentId = ids.length === 1 ? taskApi.getTaskById(ids[0])?.parentTaskId : undefined;
+      setBulkModalError('');
+      setBulkModal(null);
+      closeSelection(false);
+      if (inspectorBelongsToDeleted) setInspectingTask(null);
+      try {
+        const done = await exitTransition.animateAndCommit(
+          ids,
+          'deleting',
+          () => taskApi.bulkDelete(ids, childStrategy ? { childStrategy } : undefined),
+          { parentTaskId: firstParentId },
+        );
+        if (done) toast.success('Moved to Trash.');
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'The change could not be saved.');
+      }
+      return;
+    }
     const done = await runBulkWrite(
-      () => (action === 'delete'
-        ? taskApi.bulkDelete(ids)
-        : taskApi.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending')),
-      action === 'delete' ? setBulkModalError : undefined,
+      () => taskApi.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending'),
     );
-    if (action === 'delete') setBulkModalBusy(false);
     if (!done) return;
-    if (action === 'delete') setBulkModal(null);
     closeSelection(false);
-    toast.success(action === 'delete' ? 'Moved to Trash.' : action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
+    toast.success(action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
   }
 
   async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
@@ -869,7 +922,6 @@ export default function HomePage() {
   };
 
   const isAnyTodayTimerRunning = focusSummary.status === 'running' || breakSummary.status === 'running';
-  const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
 
   // Sync immediately when returning to the Today tab or when timer state changes.
   useEffect(() => {
@@ -967,7 +1019,54 @@ export default function HomePage() {
     newCategoryTarget,
     closeNewCategoryModal,
     handleSelectNewCategory,
-  } = usePowerballTaskActions({ fallbackDateId: todayId });
+  } = usePowerballTaskActions({
+    fallbackDateId: todayId,
+    onMoveToTomorrow: async (taskId, _tomorrowId, commitMove) => {
+      const parentId = taskApi.getTaskById(taskId)?.parentTaskId;
+      await exitTransition.animateAndCommit([taskId], 'moving', commitMove, {
+        parentTaskId: parentId,
+        onBeforeAnimate: () => {
+          if (inspectingTask?.id === taskId) setInspectingTask(null);
+        },
+      });
+    },
+  });
+
+  useEffect(() => {
+    const node = homeRef.current;
+    if (!node) return;
+    const onFocusedDeleteCommit = (event: Event) => {
+      if (!onTodayTab || node.closest('[inert], [data-route-inactive]')) return;
+      const detail = (event as CustomEvent<FocusedDeleteCommitDetail>).detail;
+      if (!detail?.taskId) return;
+      event.preventDefault();
+      const { taskId, childStrategy } = detail;
+      const targetTask = taskApi.getTaskById(taskId);
+      const inspectorBelongsToDeleted = Boolean(
+        inspectingTask && (
+          inspectingTask.id === taskId
+          || (childStrategy === 'cascade' && inspectingTask.parentTaskId === taskId)
+        ),
+      );
+      void exitTransition.animateAndCommit(
+        [taskId],
+        'deleting',
+        () => taskApi.deleteTask(taskId, childStrategy ? { childStrategy } : undefined),
+        {
+          parentTaskId: targetTask?.parentTaskId,
+          onBeforeAnimate: () => {
+            if (inspectorBelongsToDeleted) setInspectingTask(null);
+          },
+        },
+      ).then((ok) => {
+        if (ok) toast.success('Moved to Trash.');
+      }).catch((error) => {
+        toast.error(error instanceof Error ? error.message : 'Could not delete this task.');
+      });
+    };
+    node.addEventListener('karmyatra:focused-delete-commit', onFocusedDeleteCommit);
+    return () => node.removeEventListener('karmyatra:focused-delete-commit', onFocusedDeleteCommit);
+  }, [exitTransition, inspectingTask, onTodayTab, taskApi]);
 
   const handleNestAsSubtask = useCallback(async (childId: string, parentId: string) => {
     try {
@@ -1486,7 +1585,7 @@ export default function HomePage() {
 
             <div className="space-y-6" data-keyboard-primary tabIndex={-1}>
             {subtaskPick && (
-              <div role="status" aria-live="polite" className="tasks-subtask-pick-bar">
+              <div role="status" aria-live="polite" tabIndex={-1} data-subtask-pick-bar className="tasks-subtask-pick-bar">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
                     Pick parent for “{subtaskPick.title}”
@@ -1531,6 +1630,7 @@ export default function HomePage() {
                       selecting={selecting}
                       selected={visibleSelection.has(task.id)}
                       onSelect={toggleSelected}
+                      exiting={exitTransition.getExitingKind(task.id)}
                       isDragging={blockReorder.activeId === task.id} />
                   ))}
                 </ul>
@@ -1573,6 +1673,7 @@ export default function HomePage() {
                     selecting={selecting}
                     selected={visibleSelection.has(task.id)}
                     onSelect={toggleSelected}
+                    exiting={exitTransition.getExitingKind(task.id)}
                     isDragging={taskReorder.activeId === task.id} />
                 ))}
               </ul>
@@ -1621,6 +1722,7 @@ export default function HomePage() {
                           selecting={selecting}
                           selected={visibleSelection.has(task.id)}
                           onSelect={toggleSelected}
+                          exiting={exitTransition.getExitingKind(task.id)}
                           isDraggable={false}
                         />
                       );
@@ -1755,6 +1857,47 @@ export default function HomePage() {
         isOpen={Boolean(inspectingTask)}
         onClose={() => setInspectingTask(null)}
         onRestoreFocus={restoreInspectFocus}
+        onDeleteTask={async (deletedTask, childStrategy) => {
+          inspectAdjacentIdsRef.current = computeAdjacentTaskFocusCandidates(
+            visibleTaskIdsOrder,
+            new Set([deletedTask.id]),
+            deletedTask.parentTaskId,
+          );
+          try {
+            const done = await exitTransition.animateAndCommit(
+              [deletedTask.id],
+              'deleting',
+              () => taskApi.deleteTask(deletedTask.id, childStrategy ? { childStrategy } : undefined),
+              { parentTaskId: deletedTask.parentTaskId },
+            );
+            if (done) toast.success('Moved to Trash.');
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Could not delete this task.');
+          }
+        }}
+        onMoveTaskDate={async (movedTask, dateId) => {
+          if (dateId === todayId) {
+            await taskApi.moveTaskDate(movedTask.id, dateId);
+            return;
+          }
+          inspectAdjacentIdsRef.current = computeAdjacentTaskFocusCandidates(
+            visibleTaskIdsOrder,
+            new Set([movedTask.id]),
+            movedTask.parentTaskId,
+          );
+          setInspectingTask(null);
+          try {
+            const done = await exitTransition.animateAndCommit(
+              [movedTask.id],
+              'moving',
+              () => taskApi.moveTaskDate(movedTask.id, dateId),
+              { parentTaskId: movedTask.parentTaskId },
+            );
+            if (done) toast.success(`Moved to ${formatTaskDate(dateId)}.`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Could not reschedule task.');
+          }
+        }}
       />
 
       <StartDayModal
@@ -1819,50 +1962,77 @@ export default function HomePage() {
       </CssPresence>
 
       <Dialog open={Boolean(bulkModal)} onOpenChange={(open) => { if (!open && !bulkModalBusy) setBulkModal(null); }}>
-        {bulkModal && (
-          <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{bulkModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
-              <DialogDescription>
-                {bulkModal.kind === 'move'
-                  ? 'Choose a planned day. Start times and deadlines are preserved.'
-                  : `You can restore ${bulkModal.ids.length === 1 ? 'this task' : `these ${bulkModal.ids.length} tasks`} from Data & Storage.`}
-              </DialogDescription>
-            </DialogHeader>
-            {bulkModalError && <p role="alert" className="text-sm text-destructive">{bulkModalError}</p>}
-            {bulkModalBusy && bulkSlowWrites > 0 && (
-              <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>
-            )}
-            {bulkModal.kind === 'move' && (
-              moveConfirmation ? (
-                <>
-                  <p role="status" className="text-sm">
-                    This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.
-                  </p>
-                  <DialogFooter>
-                    <Button variant="outline" disabled={bulkModalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
-                    <Button disabled={bulkModalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
-                  </DialogFooter>
-                </>
-              ) : (
-                <TaskDateOptions
-                  todayId={todayId}
-                  initialDateId={todayId}
-                  allowUnscheduled={!bulkModal.ids.some((id) => { const item = taskApi.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
-                  submitLabel="Move tasks"
-                  disabled={bulkModalBusy}
-                  onSelect={(date) => void moveSelection(date)}
-                />
-              )
-            )}
-            {bulkModal.kind === 'trash' && (
-              <DialogFooter>
-                <Button variant="outline" disabled={bulkModalBusy} onClick={() => setBulkModal(null)}>Cancel</Button>
-                <Button variant="destructive" disabled={bulkModalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
-              </DialogFooter>
-            )}
-          </DialogContent>
-        )}
+        {bulkModal && (() => {
+          const trashLinkedChildren = bulkModal.kind === 'trash'
+            ? countActiveLinkedChildren(taskApi.allTasks, bulkModal.ids)
+            : 0;
+          const plural = bulkModal.kind === 'trash' && bulkModal.ids.length > 1;
+          return (
+            <DialogContent
+              className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
+              onCloseAutoFocus={(event) => {
+                if (exitTransition.isAnyExiting || exitTransition.lastAdjacentRef.current.length) {
+                  event.preventDefault();
+                  exitTransition.restoreFocusToCandidates(exitTransition.lastAdjacentRef.current);
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>{bulkModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
+                <DialogDescription>
+                  {bulkModal.kind === 'move'
+                    ? 'Choose a planned day. Start times and deadlines are preserved.'
+                    : trashLinkedChildren > 0
+                      ? `${plural ? 'These selected tasks have' : 'This task has'} ${trashLinkedChildren} linked ${trashLinkedChildren === 1 ? 'subtask' : 'subtasks'}. Move them to Trash too or keep them as standalone tasks?`
+                      : `You can restore ${bulkModal.ids.length === 1 ? 'this task' : `these ${bulkModal.ids.length} tasks`} from Data & Storage.`}
+                </DialogDescription>
+              </DialogHeader>
+              {bulkModalError && <p role="alert" className="text-sm text-destructive">{bulkModalError}</p>}
+              {bulkModalBusy && bulkSlowWrites > 0 && (
+                <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>
+              )}
+              {bulkModal.kind === 'move' && (
+                moveConfirmation ? (
+                  <>
+                    <p role="status" className="text-sm">
+                      This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.
+                    </p>
+                    <DialogFooter>
+                      <Button variant="outline" disabled={bulkModalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
+                      <Button disabled={bulkModalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
+                    </DialogFooter>
+                  </>
+                ) : (
+                  <TaskDateOptions
+                    todayId={todayId}
+                    initialDateId={todayId}
+                    allowUnscheduled={!bulkModal.ids.some((id) => { const item = taskApi.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
+                    submitLabel="Move tasks"
+                    disabled={bulkModalBusy}
+                    onSelect={(date) => void moveSelection(date)}
+                  />
+                )
+              )}
+              {bulkModal.kind === 'trash' && (
+                <DialogFooter className="flex-wrap gap-2">
+                  <Button variant="outline" disabled={bulkModalBusy} onClick={() => setBulkModal(null)}>Cancel</Button>
+                  {trashLinkedChildren > 0 ? (
+                    <>
+                      <Button variant="outline" disabled={bulkModalBusy} onClick={() => void applyBulk('delete', 'orphan')}>
+                        {plural ? 'Delete selected only' : 'Delete task only'}
+                      </Button>
+                      <Button variant="destructive" disabled={bulkModalBusy} onClick={() => void applyBulk('delete', 'cascade')}>
+                        {plural ? 'Delete tasks & subtasks' : 'Delete task & subtasks'}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="destructive" disabled={bulkModalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
+                  )}
+                </DialogFooter>
+              )}
+            </DialogContent>
+          );
+        })()}
       </Dialog>
 
       <PowerballActionIsland

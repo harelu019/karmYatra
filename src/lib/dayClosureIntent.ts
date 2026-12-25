@@ -1,7 +1,7 @@
 import type { SegmentTask } from '../types/tasks';
 import type { DaySummarySnapshot, SavedFocusQueueSnapshot } from '../types/dayCycle';
 import type { FocusSession } from '../types/focus';
-import { captureBaselineFieldChanges, getOccurrenceDate, getTaskSeriesId } from '../utils/taskRecurrence';
+import { captureBaselineFieldChanges, getOccurrenceDate, getTaskSeriesId, isActivelyRepeatingTask, isPartOfRecurrenceSeries } from '../utils/taskRecurrence';
 
 export type TaskTriageAction = 'carry' | 'carry-both' | 'drop' | 'keep';
 export const carriesTask = (action: TaskTriageAction = 'carry') => action === 'carry' || action === 'carry-both';
@@ -58,11 +58,11 @@ export function taskTriagePatch(task: SegmentTask, action: TaskTriageAction, tom
   if (action === 'keep') return {};
   if (action === 'drop') return { status: 'dropped', updatedAt: now };
   const occurrenceDate = getOccurrenceDate(task);
-  const isRepeatingTask = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const isRepeatingTask = isPartOfRecurrenceSeries(task);
   const fromDate = task.dateId || occurrenceDate;
   const originalDateId = task.originalDateId || (isRepeatingTask ? occurrenceDate : fromDate);
   const moveHistory = [...(task.moveHistory ?? []), { from: fromDate, to: tomorrowId, at: now, reason: 'day_closure' as const }].slice(-15);
-  const rootSchedule = (task.recurrence || task.recurrenceRules) && getTaskSeriesId(task) === task.id && task.scheduledTime
+  const rootSchedule = isActivelyRepeatingTask(task) && getTaskSeriesId(task) === task.id && task.scheduledTime
     ? captureBaselineFieldChanges(task, occurrenceDate, ['scheduledTime']) : undefined;
   return {
     dateId: tomorrowId, isInbox: false, segmentId: '', segmentName: '', scheduledTime: null, updatedAt: now,

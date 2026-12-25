@@ -38,6 +38,15 @@ export interface RecurrenceFieldChange {
   deadlineIsAbsolute?: boolean;
 }
 
+export interface TaskTemplateSubtask {
+  title: string;
+  estimatedMinutes?: number;
+  categoryId?: string;
+  priority?: TaskPriority;
+  subtasks?: TaskSubtask[];
+  notes?: string;
+}
+
 export interface TaskTemplate {
   id: string;
   title: string;
@@ -45,6 +54,7 @@ export interface TaskTemplate {
   categoryId?: string;
   priority?: TaskPriority;
   subtasks?: TaskSubtask[];
+  linkedSubtasks?: TaskTemplateSubtask[];
   notes?: string;
   createdAt: string;
 }
@@ -108,6 +118,8 @@ export interface SegmentTask {
   recurrenceFieldOverrides?: (keyof SegmentTask)[];
   recurrenceRules?: RecurrenceRuleChange[];
   recurrenceFieldChanges?: RecurrenceFieldChange[];
+  /** Slot dates (yyyy-MM-dd) permanently purged from this active series so projections never recreate them after hot-window eviction. */
+  recurrencePurgedDates?: string[];
   deletedAt?: string;
   purged?: boolean;
   lastTaskMutationId?: string;

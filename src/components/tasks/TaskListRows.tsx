@@ -13,9 +13,10 @@ import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import type { Category } from '@/types/categories';
 import type { SegmentTask } from '@/types/tasks';
 import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
+import type { TaskExitKind } from '@/lib/taskExitTransition';
 import { TaskRowBody } from './TaskRowBody';
 import { ReorderInstructions } from './ReorderInstructions';
-import { getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { getEffectiveTaskRecurrence, getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
 import { useWallClock } from '@/hooks/useWallClock';
 import { formatTaskDate, formatTaskTime, isUnscheduledTask, taskTimestamp, type TaskListEntry, type TaskListSection } from '@/utils/taskLists';
@@ -33,6 +34,7 @@ export interface TaskRowProps {
   selecting: boolean;
   inspecting: boolean;
   pending?: TaskRowAction;
+  exiting?: TaskExitKind;
   showDate: boolean;
   showCompletedAt: boolean;
   moveUp?: boolean;
@@ -61,6 +63,7 @@ const TaskRow = memo(function TaskRow({
   inspecting,
   todayPriority = false,
   pending,
+  exiting,
   showDate,
   showCompletedAt,
   moveUp,
@@ -88,7 +91,8 @@ const TaskRow = memo(function TaskRow({
   const reopening = pending === 'reopen';
   const complete = !reopening && (task.status === 'finished' || pending === 'complete');
   const dropped = !reopening && task.status === 'dropped';
-  const repeat = task.recurrence ? getRecurrenceLabel(task.recurrence) : task.recurrenceSeriesId ? 'Recurring' : '';
+  const activeRecurrence = getEffectiveTaskRecurrence(task);
+  const repeat = activeRecurrence ? getRecurrenceLabel(activeRecurrence) : '';
   const finishedAt = taskTimestamp(task.completedAt);
   const hasScheduledWindow = task.status === 'pending' && !task.deletedAt && !task.isInbox && Boolean(task.scheduledTime);
   const clockNow = useWallClock(30_000, hasScheduledWindow);
@@ -103,7 +107,7 @@ const TaskRow = memo(function TaskRow({
         if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;
         if (selecting) onSelect(task.id, event.shiftKey);
       }}
-      data-finishing={pending === 'complete' || undefined} data-completing={pending === 'complete' || undefined} aria-busy={Boolean(pending)}>
+      data-finishing={pending === 'complete' || undefined} data-completing={pending === 'complete' || undefined} aria-busy={Boolean(pending || exiting)}>
       <TaskRowBody
         task={task}
         category={category}
@@ -111,7 +115,7 @@ const TaskRow = memo(function TaskRow({
         recordedMinutes={focusSeconds / 60}
         completed={complete}
         todayPriority={todayPriority}
-        disabled={Boolean(pending)}
+        disabled={Boolean(pending || exiting)}
         selecting={selecting}
         childTasks={childTasks}
         childFocusMinutes={childFocusMinutes}
@@ -121,7 +125,7 @@ const TaskRow = memo(function TaskRow({
         onToggleChecklistItem={onToggleChecklistItem ? (subId) => onToggleChecklistItem(task.id, subId) : undefined}
         onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
-        checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending)} data-selection-toggle
+        checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending || exiting)} data-selection-toggle
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
             onSelect(task.id, event.shiftKey);
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
@@ -162,7 +166,7 @@ const TaskRow = memo(function TaskRow({
             type="button"
             variant="ghost"
             size="icon"
-            disabled={Boolean(pending)}
+            disabled={Boolean(pending || exiting)}
             aria-label={`Plan ${task.title} for today`}
             title="Plan for Today"
             onClick={(event) => {
@@ -176,7 +180,7 @@ const TaskRow = memo(function TaskRow({
         {menuMounted ? (
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
-              <Button ref={menuTrigger} data-keyboard-item-menu variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+              <Button ref={menuTrigger} data-keyboard-item-menu variant="ghost" size="icon" disabled={Boolean(pending || exiting)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onCloseAutoFocus={event => {
                 if (openingDialog.current) event.preventDefault();
@@ -204,7 +208,7 @@ const TaskRow = memo(function TaskRow({
             data-keyboard-item-menu
             variant="ghost"
             size="icon"
-            disabled={Boolean(pending)}
+            disabled={Boolean(pending || exiting)}
             aria-haspopup="menu"
             aria-expanded={false}
             aria-label={`Actions for ${task.title}`}
@@ -306,6 +310,8 @@ function PowerballRows({
             key={row.id}
             style={{ overflow: 'visible' }}
             data-task-reorder-row={row.id}
+            data-task-exiting={row.exiting || undefined}
+            data-subtask-pick-source-row={row.subtaskPickSource || undefined}
             data-reorder-label={row.entry.task.title}
           >
             <TaskRow
@@ -353,7 +359,7 @@ export function TaskSection({ section, rows, collapsed, manual, subtaskPickMode,
   const displayRows = manual || interactivePowerball ? renderedRows : renderedRows.slice(0, progressiveLimit);
   const list = interactivePowerball && powerball
     ? <PowerballRows rows={renderedRows} manual={manual} onReorder={onReorder} scope={scope} powerball={powerball} subtaskPickMode={subtaskPickMode} />
-    : <ul data-subtask-pick-mode={subtaskPickMode ? 'true' : undefined} className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
+    : <ul data-subtask-pick-mode={subtaskPickMode ? 'true' : undefined} className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id} data-task-exiting={row.exiting || undefined} data-subtask-pick-source-row={row.subtaskPickSource || undefined}><TaskRow {...row} /></li>)}</ul>;
   const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
     <Button variant="ghost" size="sm" disabled={!paging.offset} onClick={() => paging.onChange(paging.offset - paging.size)} aria-label={'Previous ' + section.title.toLowerCase() + ' tasks'}>Previous</Button>

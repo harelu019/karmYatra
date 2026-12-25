@@ -27,7 +27,7 @@ export function GlobalQuickAddModal({
   initialText,
   onCreated,
 }: GlobalQuickAddModalProps) {
-  const { addTask } = useTasks();
+  const { addTask, addTaskWithSubtasks } = useTasks();
   const { settings } = useSettings();
   const opener = React.useRef<HTMLElement | null>(null);
   const wasOpen = React.useRef(false);
@@ -41,6 +41,22 @@ export function GlobalQuickAddModal({
       const created = await addTask(task);
       if (created) onCreated?.(created);
       toast.success("Task created");
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to create task");
+      throw e;
+    }
+  };
+
+  const handleAddTaskWithSubtasks = async (parent: NewSegmentTask, subtasks: readonly NewSegmentTask[]) => {
+    try {
+      const created = await addTaskWithSubtasks(parent, subtasks);
+      if (created?.parent) onCreated?.(created.parent);
+      toast.success(
+        subtasks.length
+          ? `Task created with ${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'}`
+          : "Task created",
+      );
+      return created;
     } catch (e: any) {
       toast.error(e?.message || "Failed to create task");
       throw e;
@@ -66,7 +82,7 @@ export function GlobalQuickAddModal({
                 Quick Task Capture
               </Dialog.Title>
               <Dialog.Description id="quick-task-description" className="text-xs text-muted-foreground">
-                Capture tasks with natural typed grammar (@today @14:30 ~45m #work !1)
+                Capture tasks and inline [subtasks] with natural typed grammar (@today @14:30 ~45m #work !1)
               </Dialog.Description>
             </div>
           </div>
@@ -90,13 +106,14 @@ export function GlobalQuickAddModal({
             defaultSegmentId={defaultSegmentId}
             defaultScheduledTime={defaultScheduledTime}
             onAddTask={handleAddTask}
+            onAddTaskWithSubtasks={handleAddTaskWithSubtasks}
             onClose={onClose}
             closeOnSuccess={false}
           />
           <div className="text-[11px] text-muted-foreground/80 leading-relaxed px-1">
             Tip: Type{" "}
             <code className="text-primary font-mono bg-muted/60 px-1 py-0.5 rounded">
-              Prepare slides //check metrics// @today @14:30 ~1h #work !1
+              Prepare slides [Export charts ~20m !1] //check metrics// @today ~1h #work
             </code>{" "}
             or edit the seeded tokens directly. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
           </div>

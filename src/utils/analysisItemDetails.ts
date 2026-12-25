@@ -14,7 +14,7 @@ import { formatVarianceLabel } from './dayScheduleTiming';
 import { getHabitsScheduledForDate, getHistoricalHabitsForDateWithMeta, type HabitLibraryRecords } from './habitLibrary';
 import { getHabitTargetBounds, getHabitTargetLabel } from './habitTargets';
 import { parseLocalDateId } from './localDate';
-import { taskTimestamp } from './taskLists';
+import { collectTaskHierarchy, compareTaskManualOrder, taskTimestamp } from './taskLists';
 
 export interface DailyScheduleDocSummary {
   segments: TimeSegment[];
@@ -108,6 +108,7 @@ export function buildAnalysisItemDetails({
   // Keep daily picks separate from P1/P2/P3: a user can choose any task as a
   // day-start priority, and the closure snapshot is the reliable daily total.
   const priorityTasks = new Map(tasks.map(task => [task.id, task]));
+  const activeHierarchy = collectTaskHierarchy(tasks.filter((task) => !task.deletedAt));
   const focusSecondsByTaskAndDay = new Map<string, number>();
   for (const record of dayRecords) {
     if (!inRange(record.dateId)) continue;
@@ -135,10 +136,11 @@ export function buildAnalysisItemDetails({
     .sort((a, b) => a.dateId.localeCompare(b.dateId))
     .flatMap(record => {
       const priorities = [...new Set(record.topPriorities ?? [])];
+      const prioritySet = new Set(priorities);
       const snapshot = record.summarySnapshot;
-      const rows = priorities.map(priorityId => {
+      const rows = priorities.flatMap(priorityId => {
         const task = priorityTasks.get(priorityId) ?? tasks.find(candidate => candidate.title === priorityId);
-        if (!task) return `  - ${quoted(priorityId)} · task record unavailable`;
+        if (!task) return [`  - ${quoted(priorityId)} · task record unavailable`];
 
         // Current task state can change after closure. Show its completion date
         // alongside the saved daily aggregate instead of claiming false history.
@@ -154,7 +156,24 @@ export function buildAnalysisItemDetails({
         const tracked = trackedSeconds > 0
           ? ` · Focus-tracked ${formatDurationSeconds(Math.round(trackedSeconds))}`
           : ' · Focus-tracked time not recorded';
-        return `  - ${quoted(task.title)} · ${outcome}${estimate}${recorded}${tracked}`;
+        const parentLine = `  - ${quoted(task.title)} · ${outcome}${estimate}${recorded}${tracked}`;
+        const childLines = (activeHierarchy.childrenByParentId.get(task.id) ?? [])
+          .filter((child) => !prioritySet.has(child.id))
+          .map((child) => {
+            const childDoneOn = child.status === 'finished' ? dateOf(child.completedAt, dayBoundaryHour) : undefined;
+            const childOutcome = child.status === 'finished'
+              ? `currently finished${childDoneOn ? ` on ${childDoneOn}` : ''}`
+              : `currently ${child.status}`;
+            const childEstimate = child.estimatedMinutes && child.estimatedMinutes > 0
+              ? ` · estimate ${child.estimatedMinutes} min` : '';
+            const childRecorded = child.actualMinutes && child.actualMinutes > 0
+              ? ` · manually recorded actual ${child.actualMinutes} min` : '';
+            const childTrackedSeconds = focusSecondsByTaskAndDay.get(`${record.dateId}:${child.id}`) ?? 0;
+            const childTracked = childTrackedSeconds > 0
+              ? ` · Focus-tracked ${formatDurationSeconds(Math.round(childTrackedSeconds))}` : '';
+            return `    - [subtask] ${quoted(child.title)} · ${childOutcome}${childEstimate}${childRecorded}${childTracked}`;
+          });
+        return [parentLine, ...childLines];
       });
       const closure = snapshot
         ? ` · closure snapshot ${snapshot.topPrioritiesCompleted}/${snapshot.topPrioritiesTotal} completed`
@@ -162,28 +181,50 @@ export function buildAnalysisItemDetails({
       return [`- ${record.dateId} · ${priorities.length} day-start priority task${priorities.length === 1 ? '' : 's'}${closure}`, ...rows];
     });
 
-  const taskLines = tasks.filter(task => inRange(task.dateId) && !task.deletedAt && !task.isInbox)
-    .sort((a, b) => a.dateId.localeCompare(b.dateId))
-    .map(task => {
-      const completedOn = task.status === 'finished' ? dateOf(task.completedAt, dayBoundaryHour) : undefined;
-      const goal = task.goalId ? goalsById.get(task.goalId) : undefined;
-      const category = task.categoryId ? categoryNames.get(task.categoryId) : undefined;
-      const checklist = task.subtasks?.length
-        ? ` · checklist ${task.subtasks.filter(item => item.completed).length}/${task.subtasks.length}` : '';
-      const notes = includeNotes && task.notes?.trim() ? ` · notes ${quoted(task.notes)}` : '';
-      const moveNote = includeWholeTruth && (task.rescheduleCount ?? 0) > 0
-        ? ` · rescheduled ${task.rescheduleCount}×${task.originalDateId && task.originalDateId !== task.dateId ? ` (originally ${task.originalDateId})` : ''}`
-        : '';
-      const outcome = task.status === 'pending' && task.dateId < todayId ? 'pending, past planned day' : task.status;
-      return `- ${task.dateId} · ${quoted(task.title)} · ${outcome}` +
-        (completedOn ? ` · completed ${completedOn}` : '') +
-        (task.dueDate ? ` · due ${task.dueDate}` : '') +
-        (task.priority ? ` · P${task.priority}` : '') +
-        (task.estimatedMinutes ? ` · estimate ${task.estimatedMinutes} min` : '') +
-        (task.actualMinutes ? ` · recorded ${task.actualMinutes} min` : '') +
-        (category ? ` · category ${quoted(category)}` : '') +
-        (goal ? ` · goal ${quoted(goal.title)}` : '') + moveNote + checklist + notes;
-    });
+  const inRangeTasks = tasks
+    .filter(task => inRange(task.dateId) && !task.deletedAt && !task.isInbox)
+    .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
+  const inRangeIds = new Set(inRangeTasks.map((task) => task.id));
+  const inRangeHierarchy = collectTaskHierarchy(inRangeTasks);
+
+  const formatTaskLine = (task: SegmentTask, options: { asSubtaskOfParent?: SegmentTask } = {}) => {
+    const completedOn = task.status === 'finished' ? dateOf(task.completedAt, dayBoundaryHour) : undefined;
+    const goal = task.goalId ? goalsById.get(task.goalId) : undefined;
+    const category = task.categoryId ? categoryNames.get(task.categoryId) : undefined;
+    const checklist = task.subtasks?.length
+      ? ` · checklist ${task.subtasks.filter(item => item.completed).length}/${task.subtasks.length}` : '';
+    const notes = includeNotes && task.notes?.trim() ? ` · notes ${quoted(task.notes)}` : '';
+    const moveNote = includeWholeTruth && (task.rescheduleCount ?? 0) > 0
+      ? ` · rescheduled ${task.rescheduleCount}×${task.originalDateId && task.originalDateId !== task.dateId ? ` (originally ${task.originalDateId})` : ''}`
+      : '';
+    const outcome = task.status === 'pending' && task.dateId < todayId ? 'pending, past planned day' : task.status;
+    const orphanParent = !options.asSubtaskOfParent && task.parentTaskId
+      ? priorityTasks.get(task.parentTaskId)
+      : undefined;
+    const parentContext = orphanParent && !orphanParent.deletedAt
+      ? ` · subtask of ${quoted(orphanParent.title)}`
+      : '';
+    const prefix = options.asSubtaskOfParent
+      ? `  - [subtask]${task.dateId !== options.asSubtaskOfParent.dateId ? ` ${task.dateId} ·` : ''} `
+      : `- ${task.dateId} · `;
+    return `${prefix}${quoted(task.title)} · ${outcome}` +
+      (completedOn ? ` · completed ${completedOn}` : '') +
+      (task.dueDate ? ` · due ${task.dueDate}` : '') +
+      (task.priority ? ` · P${task.priority}` : '') +
+      (task.estimatedMinutes ? ` · estimate ${task.estimatedMinutes} min` : '') +
+      (task.actualMinutes ? ` · recorded ${task.actualMinutes} min` : '') +
+      (category ? ` · category ${quoted(category)}` : '') +
+      (goal ? ` · goal ${quoted(goal.title)}` : '') + parentContext + moveNote + checklist + notes;
+  };
+
+  const taskLines = inRangeTasks.flatMap((task) => {
+    // Linked subtasks nest directly under their parent when the parent is in this window.
+    if (task.parentTaskId && inRangeIds.has(task.parentTaskId)) return [];
+    const parentLine = formatTaskLine(task);
+    const childLines = (inRangeHierarchy.childrenByParentId.get(task.id) ?? [])
+      .map((child) => formatTaskLine(child, { asSubtaskOfParent: task }));
+    return [parentLine, ...childLines];
+  });
 
   const trashedTaskLines = includeWholeTruth
     ? trashedTasks

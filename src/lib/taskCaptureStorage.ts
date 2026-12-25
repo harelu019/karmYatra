@@ -147,7 +147,11 @@ export function readCaptureDraft(key: string): CaptureDraft | null {
 
 export function readCaptureDefaults(uid: string): CaptureFields {
   try {
-    return parseCaptureFields(JSON.parse(localStorage.getItem(captureDefaultsKey(uid)) || '{}')) ?? {};
+    const parsed = parseCaptureFields(JSON.parse(localStorage.getItem(captureDefaultsKey(uid)) || '{}'));
+    if (!parsed) return {};
+    // Scrub any previously persisted recurrence default so new tasks never silently start as repeating.
+    const { recurrence: _recurrence, ...defaults } = parsed;
+    return defaults;
   } catch {
     return {};
   }
@@ -160,6 +164,7 @@ export function reusableCaptureFields(value: unknown): CaptureFields {
     dateId: typeof input.dateId === 'string' && DATE_ID_RE.test(input.dateId) ? input.dateId : undefined,
   });
   if (!result) return {};
-  const { notes: _notes, ...defaults } = result;
+  // Notes and recurrence belong only to the current task and must never bleed into future task defaults.
+  const { notes: _notes, recurrence: _recurrence, ...defaults } = result;
   return defaults;
 }

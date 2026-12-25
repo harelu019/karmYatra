@@ -9,6 +9,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
 import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
 import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
+import { getEffectiveTaskRecurrence, getRecurrenceLabel } from '@/utils/taskRecurrence';
 import type { SegmentTask, TaskSubtask } from '@/types/tasks';
 const EMPTY_CHECKLIST: TaskSubtask[] = [];
 import type { Category } from '@/types/categories';
@@ -220,7 +221,7 @@ export function TaskRowBody({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <span className="hidden w-4 items-center justify-center sm:flex" title={task.recurrence || task.recurrenceSeriesId ? 'Recurring task' : undefined}>{(task.recurrence || task.recurrenceSeriesId) && <Repeat className="h-3.5 w-3.5 text-primary/80" />}</span>
+          <span className="hidden w-4 items-center justify-center sm:flex" title={(() => { const rec = getEffectiveTaskRecurrence(task); return rec ? getRecurrenceLabel(rec) : undefined; })()}>{getEffectiveTaskRecurrence(task) && <Repeat className="h-3.5 w-3.5 text-primary/80" />}</span>
           {hasSubtasks && (
             <button
               type="button"
@@ -417,12 +418,18 @@ export function TaskRowBody({
               )}
 
               {checklistItems.length > 0 && (
-                <ul className="space-y-1" aria-label={`Checklist for ${task.title}`}>
+                <ul className="space-y-1.5" aria-label={`Checklist for ${task.title}`}>
                   {checklistItems.map((item) => (
                     <li
                       key={item.id}
-                      className="flex min-h-[2.5rem] items-center gap-2.5 rounded-lg border border-border/40 bg-background/50 px-2.5 py-1.5"
+                      className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/35"
+                      >
+                        <GripVertical className="size-3.5 opacity-40" />
+                      </span>
                       {onToggleChecklistItem ? (
                         <button
                           type="button"
@@ -434,33 +441,24 @@ export function TaskRowBody({
                             toggleSubtask({ kind: 'checklist', id: item.id }, !item.completed,
                               () => onToggleChecklistItem(item.id), event.currentTarget);
                           }}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                          className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0"
                         >
-                          <span
-                            aria-hidden="true"
-                            data-checked={item.completed}
-                            className="task-completion-checkbox size-5 shrink-0"
-                          >
-                            <Check />
-                          </span>
-                          <span className={`min-w-0 break-words text-xs sm:text-sm ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                            {item.title}
-                          </span>
+                          <Check aria-hidden="true" />
                         </button>
                       ) : (
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            data-checked={item.completed}
-                            className="task-completion-checkbox size-5 shrink-0"
-                          >
-                            <Check />
-                          </span>
-                          <span className={`min-w-0 break-words text-xs sm:text-sm ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                            {item.title}
-                          </span>
-                        </div>
+                        <span
+                          aria-hidden="true"
+                          data-checked={item.completed}
+                          className="task-completion-checkbox size-6 shrink-0"
+                        >
+                          <Check />
+                        </span>
                       )}
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className={`text-left text-xs sm:text-sm font-medium leading-snug break-words ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                          {item.title}
+                        </span>
+                      </div>
                     </li>
                   ))}
                 </ul>

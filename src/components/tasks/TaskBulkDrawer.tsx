@@ -16,7 +16,7 @@ import type { RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import { parseLocalDateId } from '@/utils/localDate';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import { formatTaskDate, formatTaskTime } from '@/utils/taskLists';
-import { getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { getEffectiveTaskRecurrence, getRecurrenceLabel, isActivelyRepeatingTask } from '@/utils/taskRecurrence';
 import { taskValuesEqual } from '@/utils/taskRecovery';
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import './task-lists.css';
@@ -108,7 +108,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const staged = fieldKeys.filter((key) => key in draft);
-  const repeatSelection = tasks.some((task) => task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task));
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
   const busy = saving || !ready;
   const hasMoveOverlap = draft.dateId && draft.dateId !== 'inbox' ? moveReplacesOccurrence(draft.dateId) : false;
@@ -117,8 +117,10 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   function existing(key: Field, task: SegmentTask): BulkTaskEdits[Field] {
     if (key === 'reminderEnabled') return taskReminderEnabled(task);
     if (key === 'reminderMinutesBefore') return task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore;
-    if (key === 'recurrence' && task.recurrence) {
-      const { parentSeriesId, occurrenceCount, ...rule } = task.recurrence;
+    if (key === 'recurrence') {
+      const effective = getEffectiveTaskRecurrence(task);
+      if (!effective) return undefined;
+      const { parentSeriesId, occurrenceCount, ...rule } = effective;
       return rule;
     }
     return task[key] || undefined;
@@ -334,7 +336,10 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
       </CssCollapse>
       {present && repeatOpen && <RecurrencePickerModal isOpen
         initialRecurrence={typeof value === 'object' ? value as SegmentTask['recurrence'] : null}
-        onSave={(rule) => stage('recurrence', rule ?? null)} onClose={() => setRepeatOpen(false)} />}
+        onSave={(rule) => {
+          stage('recurrence', rule ?? null);
+          if (!rule && repeatSelection && !scope) setScope('series');
+        }} onClose={() => setRepeatOpen(false)} />}
     </div>
   </section>;
 

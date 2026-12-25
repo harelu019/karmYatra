@@ -10,6 +10,12 @@ on:
         description: 'Release tag to publish (defaults to v<package.json version>)'
         required: false
         type: string
+  workflow_call:
+    inputs:
+      tag_name:
+        description: 'Release tag to publish (defaults to v<package.json version>)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -61,7 +67,7 @@ jobs:
       - name: Reconcile root-only lockfile version drift
         run: node scripts/version-sync.mjs --sync-lockfiles
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm ci
       - name: Verify updater signing key, password, and public key match
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -112,7 +118,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Reconcile root-only lockfile version drift
         run: node scripts/version-sync.mjs --sync-lockfiles
-      - run: npm ci || npm install
+      - run: npm ci
       - run: node scripts/ensure-native-deps.mjs
       - run: npm run build:tauri
       - run: npm run test:native

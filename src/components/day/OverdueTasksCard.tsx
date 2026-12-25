@@ -15,6 +15,7 @@ import { useCategories } from '../../hooks/useCategories';
 import { useActivityDay } from '../../hooks/useActivityDay';
 import { useOptionalDayCycle } from '../../hooks/useDayCycle';
 import { OverdueReviewModal } from '../modals/OverdueReviewModal';
+import { isActivelyRepeatingTask } from '../../utils/taskRecurrence';
 import { toast } from '@/lib/toast';
 
 export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: ReadonlySet<string>; categoryId?: string | null } = {}) {
@@ -133,7 +134,7 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
                           <span style={{ color: cat.color }}>{cat.name}</span>
                         </>
                       )}
-                      {task.recurrence && (
+                      {isActivelyRepeatingTask(task) && (
                         <span className="text-purple-400 flex items-center gap-0.5">
                           <Repeat className="w-2.5 h-2.5" /> Recur
                         </span>

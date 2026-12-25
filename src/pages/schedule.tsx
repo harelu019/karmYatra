@@ -4,7 +4,8 @@ import { recurringBlockSuggestions } from '@/utils/recurringBlockSuggestions';
 import { createPortal } from 'react-dom';
 import { TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
 import { focusKeyboardElement, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
-import { indexTaskSearch, matchesTaskSearch } from '@/utils/taskLists';
+import { collectTaskHierarchy, indexTaskSearch, matchesTaskSearch } from '@/utils/taskLists';
+import { isActivelyRepeatingTask } from '@/utils/taskRecurrence';
 import { DailyBlockAccent, dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -209,7 +210,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     setChillOpener(anchor);
     setAssigningUntracked({ from: band.from, to: band.to, dateId });
   };
-  const { allTasks, storedTasks, getTaskById, getTasksForDates, addTask, editTask, toggleTaskStatus, setTaskStatus, applyRecurringBlockSuggestion } = useTasks();
+  const { allTasks, storedTasks, getTaskById, getTasksForDates, addTask, addTaskWithSubtasks, editTask, toggleTaskStatus, setTaskStatus, applyRecurringBlockSuggestion } = useTasks();
   const { categories } = useCategories();
   const { settings, updateSetting } = useSettings();
   const showShortcutHints = useShortcutHints(settings);
@@ -793,7 +794,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         </span>}
         <span className="min-w-0 flex-1">
           <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-focused-delete-task={task.id} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:text-primary focus-visible:outline-none ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
-          {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
+          {isActivelyRepeatingTask(task) && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
               {task.priority && <span className="font-mono">P{task.priority}</span>}
@@ -1323,6 +1324,11 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             defaultScheduledTime={taskSeed.time} onAddTask={async values => {
               await addTask(values);
               setTaskSeed(null);
+            }}
+            onAddTaskWithSubtasks={async (parent, subtasks) => {
+              const created = await addTaskWithSubtasks(parent, subtasks);
+              setTaskSeed(null);
+              return created;
             }} />}
         </DialogContent>
       </Dialog>

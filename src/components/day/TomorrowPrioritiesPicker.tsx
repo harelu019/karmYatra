@@ -7,6 +7,7 @@ import { formatTaskDate, formatTaskTime } from '@/utils/taskLists';
 import {
   classifyStartDayPriority,
   filterPriorityTasksByTitleAndCategory,
+  orderPriorityTasksWithSubtasks,
   START_DAY_RECOMMENDED_PRIORITIES,
 } from '@/utils/startDayPriorities';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
@@ -54,6 +55,10 @@ export function TomorrowPrioritiesPicker({
     [categories],
   );
 
+  const tasksById = React.useMemo(
+    () => new Map(tasks.map((task) => [task.id, task])),
+    [tasks],
+  );
   const filteredTasks = React.useMemo(
     () =>
       filterPriorityTasksByTitleAndCategory(
@@ -62,6 +67,10 @@ export function TomorrowPrioritiesPicker({
         (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
       ),
     [tasks, searchQuery, categoryById],
+  );
+  const orderedRows = React.useMemo(
+    () => orderPriorityTasksWithSubtasks(filteredTasks),
+    [filteredTasks],
   );
   const isFiltered = searchQuery.trim().length > 0;
 
@@ -161,7 +170,7 @@ export function TomorrowPrioritiesPicker({
             </div>
           ) : (
             <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-              {filteredTasks.map((task) => {
+              {orderedRows.map(({ task, depth, childCount }) => {
                 const { isSelected, isOverLimit: rowOverLimit, index } = classifyStartDayPriority(
                   selectedPriorities,
                   task.id,
@@ -169,78 +178,100 @@ export function TomorrowPrioritiesPicker({
                 );
             const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
             const isCarried = Boolean(carriedTaskIds?.has(task.id));
+            const orphanParentTitle = depth === 0 && task.parentTaskId
+              ? tasksById.get(task.parentTaskId)?.title
+              : undefined;
             return (
-              <button
+              <div
                 key={task.id}
-                type="button"
-                disabled={saving}
-                aria-pressed={isSelected}
-                onClick={() => void onTogglePriority(task.id)}
-                className={`neu-control flex min-h-10 w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
-                  rowOverLimit
-                    ? 'border-rose-500/55 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
-                    : isSelected
-                      ? 'border-primary/60 bg-primary/10 text-primary font-medium'
-                      : 'border-border/60 bg-background/55 text-foreground hover:bg-muted/50'
-                }`}
+                className={depth === 1 ? 'ml-2 border-l-2 border-border/60 pl-3' : undefined}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  {category && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  aria-pressed={isSelected}
+                  onClick={() => void onTogglePriority(task.id)}
+                  className={`neu-control flex min-h-10 w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
+                    rowOverLimit
+                      ? 'border-rose-500/55 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
+                      : isSelected
+                        ? 'border-primary/60 bg-primary/10 text-primary font-medium'
+                        : 'border-border/60 bg-background/55 text-foreground hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    {category && (
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: category.color }}
+                      />
+                    )}
+                    <span className="truncate">{task.title}</span>
+                    {depth === 1 && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        Subtask
+                      </span>
+                    )}
+                    {orphanParentTitle && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        Subtask of “{orphanParentTitle}”
+                      </span>
+                    )}
+                    {childCount > 0 && (
+                      <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-muted-foreground">
+                        {childCount} sub
+                      </span>
+                    )}
+                    {isCarried && (
+                      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                        Carry forward
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {task.scheduledTime && (
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {formatTaskTime(task.scheduledTime)}
+                      </span>
+                    )}
+                    {typeof task.estimatedMinutes === 'number' && task.estimatedMinutes > 0 && (
+                      <span
+                        className={`font-mono text-[10px] tabular-nums ${
+                          rowOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'
+                        }`}
+                      >
+                        ~{task.estimatedMinutes}m
+                      </span>
+                    )}
+                    {isSelected && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                          rowOverLimit
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-primary text-primary-foreground'
+                        }`}
+                      >
+                        <Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                        #{index + 1}
+                      </span>
+                    )}
                     <span
                       aria-hidden="true"
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: category.color }}
-                    />
-                  )}
-                  <span className="truncate">{task.title}</span>
-                  {isCarried && (
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                      Carry forward
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {task.scheduledTime && (
-                    <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                      {formatTaskTime(task.scheduledTime)}
-                    </span>
-                  )}
-                  {typeof task.estimatedMinutes === 'number' && task.estimatedMinutes > 0 && (
-                    <span
-                      className={`font-mono text-[10px] tabular-nums ${
-                        rowOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'
-                      }`}
-                    >
-                      ~{task.estimatedMinutes}m
-                    </span>
-                  )}
-                  {isSelected && (
-                    <span
-                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                      className={`flex h-4 w-4 items-center justify-center rounded-md border transition-colors ${
                         rowOverLimit
-                          ? 'bg-rose-500 text-white'
-                          : 'bg-primary text-primary-foreground'
+                          ? 'border-rose-500 bg-rose-500 text-white'
+                          : isSelected
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border bg-card'
                       }`}
                     >
-                      <Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                      #{index + 1}
+                      {isSelected && <CheckCircle2 className="h-3 w-3" />}
                     </span>
-                  )}
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-4 w-4 items-center justify-center rounded-md border transition-colors ${
-                      rowOverLimit
-                        ? 'border-rose-500 bg-rose-500 text-white'
-                        : isSelected
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-card'
-                    }`}
-                  >
-                    {isSelected && <CheckCircle2 className="h-3 w-3" />}
-                  </span>
-                </div>
-              </button>
+                  </div>
+                </button>
+              </div>
             );
               })}
             </div>

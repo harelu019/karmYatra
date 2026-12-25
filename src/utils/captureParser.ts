@@ -1,14 +1,33 @@
 import { TaskPriority, TaskRecurrence } from '../types/tasks';
 import { formatDateId } from './taskRecurrence';
 
+export type CaptureTokenType =
+  | 'date'
+  | 'time'
+  | 'duration'
+  | 'category'
+  | 'segment'
+  | 'priority'
+  | 'recurrence'
+  | 'note'
+  | 'subtask';
+
 export interface ParsedCaptureToken {
-  type: 'date' | 'time' | 'duration' | 'category' | 'segment' | 'priority' | 'recurrence' | 'note';
+  type: CaptureTokenType;
   raw: string;
   start: number;
   end: number;
   value: any;
   label: string;
   warning?: string;
+}
+
+export interface ParsedCaptureSubtask extends ParsedCaptureResult {
+  raw: string;
+  start: number;
+  end: number;
+  closed: boolean;
+  hasNestedBrackets?: boolean;
 }
 
 export interface ParsedCaptureResult {
@@ -25,6 +44,7 @@ export interface ParsedCaptureResult {
   priority?: TaskPriority;
   recurrence?: TaskRecurrence;
   notes?: string;
+  subtasks: ParsedCaptureSubtask[];
   tokens: ParsedCaptureToken[];
   warnings: string[];
 }
@@ -33,6 +53,8 @@ export interface ParseOptions {
   referenceDate?: Date;
   availableCategories?: { id: string; name: string }[];
   availableSegments?: { id: string; name: string }[];
+  /** Internal recursion guard: subtasks cannot define nested subtasks. */
+  allowSubtasks?: boolean;
 }
 
 /**
@@ -295,6 +317,86 @@ function findClosingNoteDelimiter(text: string, contentStart: number): number {
   return -1;
 }
 
+interface SubtaskSpan {
+  start: number;
+  end: number;
+  contentStart: number;
+  contentEnd: number;
+  closed: boolean;
+  hasNestedBrackets: boolean;
+}
+
+/**
+ * Scans top-level `[...]` subtask spans while ignoring `\[` / `\]` escapes
+ * and brackets inside parent `// note //` blocks.
+ */
+function extractSubtaskSpans(rawInput: string): SubtaskSpan[] {
+  const spans: SubtaskSpan[] = [];
+  for (let i = 0; i < rawInput.length; i++) {
+    const ch = rawInput[i];
+    if (ch === '\\' && i + 1 < rawInput.length) {
+      i += 1;
+      continue;
+    }
+    if ((i === 0 || /\s/.test(rawInput[i - 1])) && ch === '/' && rawInput[i + 1] === '/') {
+      const noteClose = findClosingNoteDelimiter(rawInput, i + 2);
+      if (noteClose === -1) break;
+      i = noteClose + 1;
+      continue;
+    }
+    if (ch === '[') {
+      const start = i;
+      let nestedDepth = 0;
+      let hasNestedBrackets = false;
+      let closed = false;
+      let closeEnd = rawInput.length;
+      for (let j = i + 1; j < rawInput.length; j++) {
+        const innerCh = rawInput[j];
+        if (innerCh === '\\' && j + 1 < rawInput.length) {
+          j += 1;
+          continue;
+        }
+        if ((j === i + 1 || /\s/.test(rawInput[j - 1])) && innerCh === '/' && rawInput[j + 1] === '/') {
+          const noteClose = findClosingNoteDelimiter(rawInput, j + 2);
+          if (noteClose !== -1) {
+            j = noteClose + 1;
+            continue;
+          }
+        }
+        if (innerCh === '[') {
+          nestedDepth += 1;
+          hasNestedBrackets = true;
+          continue;
+        }
+        if (innerCh === ']') {
+          if (nestedDepth > 0) {
+            nestedDepth -= 1;
+            continue;
+          }
+          closed = true;
+          closeEnd = j + 1;
+          break;
+        }
+      }
+      spans.push({
+        start,
+        end: closeEnd,
+        contentStart: start + 1,
+        contentEnd: closed ? closeEnd - 1 : rawInput.length,
+        closed,
+        hasNestedBrackets,
+      });
+      if (!closed) break;
+      i = closeEnd - 1;
+    }
+  }
+  return spans;
+}
+
+function unescapeCaptureText(text: string): string {
+  return text.replace(/\\([@~#>!^[\]])/g, '$1');
+}
+
 /**
  * Main Smart Capture Parser
  * Pure, forgiving, non-destructive.
@@ -302,11 +404,55 @@ function findClosingNoteDelimiter(text: string, contentStart: number): number {
 export function parseSmartCapture(rawInput: string, options: ParseOptions = {}): ParsedCaptureResult {
   const tokens: ParsedCaptureToken[] = [];
   const warnings: string[] = [];
+  const subtasks: ParsedCaptureSubtask[] = [];
   const refDate = options.referenceDate || new Date();
+
+  let maskedText = rawInput;
+
+  // Extract inline `[...]` subtasks first (unless inside a subtask parse, since subtasks cannot nest subtasks).
+  if (options.allowSubtasks !== false) {
+    const spans = extractSubtaskSpans(rawInput);
+    for (const span of spans) {
+      const innerRaw = rawInput.slice(span.contentStart, span.contentEnd);
+      const parsedInner = parseSmartCapture(innerRaw, { ...options, allowSubtasks: false });
+      const nestedWarning = span.hasNestedBrackets
+        ? 'Subtasks cannot contain nested [subtasks] for now; brackets kept as text.'
+        : undefined;
+      const emptyWarning = !parsedInner.title ? 'Add a subtask title inside [ ].' : undefined;
+      const unclosedWarning = !span.closed ? 'Add ] to close this subtask.' : undefined;
+      const combinedWarning = nestedWarning ?? emptyWarning ?? unclosedWarning;
+      if (nestedWarning) warnings.push(nestedWarning);
+      else if (emptyWarning) warnings.push(emptyWarning);
+      const subtaskEntry: ParsedCaptureSubtask = {
+        ...parsedInner,
+        raw: rawInput.slice(span.start, span.end),
+        start: span.start,
+        end: span.end,
+        closed: span.closed,
+        hasNestedBrackets: span.hasNestedBrackets || undefined,
+        warnings: combinedWarning
+          ? [...new Set([...parsedInner.warnings, combinedWarning])]
+          : parsedInner.warnings,
+      };
+      subtasks.push(subtaskEntry);
+      tokens.push({
+        type: 'subtask',
+        raw: subtaskEntry.raw,
+        start: span.start,
+        end: span.end,
+        value: subtaskEntry,
+        label: parsedInner.title || 'Untitled subtask',
+        ...(combinedWarning ? { warning: combinedWarning } : {}),
+      });
+      maskedText =
+        maskedText.slice(0, span.start)
+        + ' '.repeat(span.end - span.start)
+        + maskedText.slice(span.end);
+    }
+  }
 
   // Extract // note // blocks (or unclosed trailing // note) by masking their spans with spaces
   // so remaining tokens keep exact [start, end) indices relative to rawInput.
-  let maskedText = rawInput;
   const noteChunks: string[] = [];
   while (true) {
     const match = maskedText.match(/(?<!\S)\/\//);
@@ -334,8 +480,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
   }
   const notes: string | undefined = noteChunks.length > 0 ? noteChunks.filter(Boolean).join('\n') : undefined;
 
-  // Split words while respecting escaped characters (\@, \~, \#, \>, \!, \^)
-  // We match tokens that start with an unescaped symbol
+  // Split words while respecting escaped characters (\@, \~, \#, \>, \!, \^, \[, \])
   const words = maskedText.split(/(\s+)/);
   const remainingTitleWords: string[] = [];
 
@@ -360,9 +505,9 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
       continue;
     }
 
-    // Check for escaped symbol (e.g. \@tag -> @tag in title)
-    if (/^\\[@~#>!^]/.test(word)) {
-      remainingTitleWords.push(word.slice(1));
+    // Check for escaped leading symbol (e.g. \@tag -> @tag, \[foo -> [foo)
+    if (/^\\[@~#>!^[\]]/.test(word)) {
+      remainingTitleWords.push(unescapeCaptureText(word));
       continue;
     }
 
@@ -526,9 +671,9 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
       }
     }
 
-    // Non-token or unrecognised token -> keep in title
+    // Non-token or unrecognised token -> keep in title (with escaped brackets restored)
     if (/^[@~>!^].+/.test(word)) warnings.push(`“${word}” is not a recognized shortcut and will stay in the title.`);
-    remainingTitleWords.push(word);
+    remainingTitleWords.push(unescapeCaptureText(word));
   }
 
   // Clean up title spacing
@@ -549,6 +694,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
     priority,
     recurrence,
     notes,
+    subtasks,
     tokens,
     warnings,
   };

@@ -1,5 +1,6 @@
 // Provides the task inbox and list views, with priority cues shared with Today.
 
+import type { FocusedDeleteCommitDetail } from '@/components/FocusedDelete';
 import { TaskTrash } from '@/components/tasks/TaskTrash';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,6 +31,8 @@ import { useRecordedMinutesByTaskId, useTaskFocusProgress } from '@/hooks/useTas
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { scheduleTaskFocusRestore } from '@/utils/workspaceKeyboardFocus';
 import { useTasks } from '@/hooks/useTasks';
+import { useTaskExitTransition } from '@/hooks/useTaskExitTransition';
+import { computeAdjacentTaskFocusCandidates, willTaskExitCurrentTasksView } from '@/lib/taskExitTransition';
 import { useSettings } from '@/context/SettingsContext';
 import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { fireConfettiAtElement, playCompletionChime, prefersReducedMotion } from '@/lib/confetti';
@@ -51,10 +54,11 @@ import {
 } from '@/utils/workspaceKeyboardFocus';
 import {
   collectTaskHierarchy,
+  countActiveLinkedChildren,
   formatTaskDate, indexTaskSearch, invertTaskSelectionStep, isRepeatingTask, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
   overdueTaskReason, parseTaskListRoute, placeTaskStatusOverlays, selectTaskRange, shiftTaskDate, taskDateWindow, taskListHref,
   toggleSingleTaskSelection, TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
-  type TaskListRoute, type TaskStatusOverlay,
+  type ParentTrashChildStrategy, type TaskListRoute, type TaskStatusOverlay,
 } from '@/utils/taskLists';
 import { getTaskSeriesId } from '@/utils/taskRecurrence';
 import '@/components/tasks/task-lists.css';
@@ -228,6 +232,9 @@ export default function TasksPage() {
     });
   }, [sections, collapsed, offset, sectionOffset, sectionsPageIndependently]);
   const visibleIds = useMemo(() => new Set(visible.flatMap((section) => section.entries.map(({ task }) => task.id))), [visible]);
+  const orderedVisibleIds = useMemo(() => [...visibleIds], [visibleIds]);
+  const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
+  const exitTransition = useTaskExitTransition({ orderedVisibleIds, reduceMotion, rootRef: tasksRef });
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIds), [selected, visibleIds]);
   const isRecurringView = route.view === 'recurring';
   const isGridView = route.view === 'grid';
@@ -240,8 +247,8 @@ export default function TasksPage() {
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
   const presentation = useMemo(() => placeTaskStatusOverlays(visible, statusOverlays, collapsed), [collapsed, statusOverlays, visible]);
 
-  const current = useRef({ route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections });
-  current.current = { route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections };
+  const current = useRef({ route, tasks, todayId, visibleIds, orderedVisibleIds, displayedDate, dateWindow, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections });
+  current.current = { route, tasks, todayId, visibleIds, orderedVisibleIds, displayedDate, dateWindow, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections };
 
   useEffect(() => {
     selectionAnchor.current = undefined;
@@ -317,6 +324,7 @@ export default function TasksPage() {
   }, [updateRoute]);
 
   const lastInspectedId = useRef('');
+  const lastInspectedAdjacentIds = useRef<string[]>([]);
   const cancelRestoreFocusRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { cancelRestoreFocusRef.current?.(); }, []);
   const inspectRow = useCallback((id: string, source: HTMLButtonElement) => {
@@ -324,6 +332,11 @@ export default function TasksPage() {
     cancelRestoreFocusRef.current = null;
     openerRef.current = source;
     lastInspectedId.current = id;
+    lastInspectedAdjacentIds.current = computeAdjacentTaskFocusCandidates(
+      current.current.orderedVisibleIds,
+      new Set([id]),
+      current.current.tasks.getTaskById(id)?.parentTaskId,
+    );
     updateRoute({ taskId: id });
   }, [updateRoute]);
 
@@ -334,13 +347,19 @@ export default function TasksPage() {
       getOpener: () => openerRef.current,
       getRoot: () => tasksRef.current,
       taskId: fallbackId,
-      fallback: () => titleRef.current,
+      getAdjacentIds: () => (
+        exitTransition.lastAdjacentRef.current.length
+          ? exitTransition.lastAdjacentRef.current
+          : lastInspectedAdjacentIds.current
+      ),
+      fallback: () => tasksRef.current?.querySelector<HTMLElement>('[data-keyboard-primary]') ?? null,
+      preventScroll: true,
       onSettled: () => {
         openerRef.current = null;
         cancelRestoreFocusRef.current = null;
       },
     });
-  }, []);
+  }, [exitTransition.lastAdjacentRef]);
 
   const closeInspector = useCallback(() => updateRoute({ taskId: '' }, true), [updateRoute]);
   const toggleSection = useCallback((id: string) => {
@@ -419,7 +438,11 @@ export default function TasksPage() {
     selectionAnchor.current = undefined;
     setBulkMode(false);
     setSelected(new Set());
-    if (restore) titleRef.current?.focus({ preventScroll: true });
+    if (restore) {
+      const firstRow = tasksRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]:not([data-task-exiting])');
+      if (firstRow) focusKeyboardElement(firstRow, { preventScroll: true });
+      else tasksRef.current?.querySelector<HTMLElement>('[data-keyboard-primary]')?.focus({ preventScroll: true });
+    }
   }, []);
 
   const toggleBulkMode = useCallback(() => {
@@ -590,7 +613,66 @@ export default function TasksPage() {
   } = usePowerballTaskActions({
     fallbackDateId: displayedDate || todayId,
     onNotice: setNotice,
+    onMoveToTomorrow: async (taskId, tomorrowId, commitMove) => {
+      const { route: activeRoute, displayedDate: viewDate, todayId: activeTodayId, dateWindow: activeWindow, tasks: api } = current.current;
+      const shouldExit = willTaskExitCurrentTasksView({
+        targetDateId: tomorrowId,
+        view: activeRoute.view,
+        scope: activeRoute.scope,
+        displayedDate: viewDate,
+        todayId: activeTodayId,
+        dateWindow: activeWindow,
+      });
+      if (!shouldExit) {
+        await commitMove();
+        return;
+      }
+      const parentId = api.getTaskById(taskId)?.parentTaskId;
+      await exitTransition.animateAndCommit([taskId], 'moving', commitMove, {
+        parentTaskId: parentId,
+        onBeforeAnimate: () => {
+          if (activeRoute.taskId === taskId) closeInspector();
+        },
+      });
+    },
   });
+
+  useEffect(() => {
+    const node = tasksRef.current;
+    if (!node) return;
+    const onFocusedDeleteCommit = (event: Event) => {
+      if (!onTasksTab || node.closest('[inert], [data-route-inactive]')) return;
+      const detail = (event as CustomEvent<FocusedDeleteCommitDetail>).detail;
+      if (!detail?.taskId) return;
+      event.preventDefault();
+      const { taskId, childStrategy } = detail;
+      const { route: activeRoute, tasks: api } = current.current;
+      const targetTask = api.getTaskById(taskId);
+      const inspectorBelongsToDeleted = Boolean(
+        activeRoute.taskId && (
+          activeRoute.taskId === taskId
+          || (childStrategy === 'cascade' && api.getTaskById(activeRoute.taskId)?.parentTaskId === taskId)
+        ),
+      );
+      void exitTransition.animateAndCommit(
+        [taskId],
+        'deleting',
+        () => api.deleteTask(taskId, childStrategy ? { childStrategy } : undefined),
+        {
+          parentTaskId: targetTask?.parentTaskId,
+          onBeforeAnimate: () => {
+            if (inspectorBelongsToDeleted) closeInspector();
+          },
+        },
+      ).then((ok) => {
+        if (ok) setNotice('Moved to Trash.');
+      }).catch((error) => {
+        toast.error(errorMessage(error));
+      });
+    };
+    node.addEventListener('karmyatra:focused-delete-commit', onFocusedDeleteCommit);
+    return () => node.removeEventListener('karmyatra:focused-delete-commit', onFocusedDeleteCommit);
+  }, [closeInspector, exitTransition, onTasksTab]);
 
   const handleNestAsSubtask = useCallback(async (childId: string, parentId: string) => {
     await run([childId], 'earlier', async () => {
@@ -712,9 +794,18 @@ export default function TasksPage() {
 
   const restoreTaskActionFocus = useCallback((id: string) => {
     if (document.activeElement !== document.body) return;
-    const title = document.querySelector<HTMLButtonElement>(`[data-task-title="${CSS.escape(id)}"]`);
-    (title ?? titleRef.current)?.focus({ preventScroll: true });
-  }, []);
+    const title = tasksRef.current?.querySelector<HTMLButtonElement>(`[data-task-title="${CSS.escape(id)}"]:not([data-task-exiting] *)`);
+    if (title && !title.closest('[data-task-exiting]')) {
+      title.focus({ preventScroll: true });
+      return;
+    }
+    const candidates = computeAdjacentTaskFocusCandidates(
+      current.current.orderedVisibleIds,
+      new Set([id]),
+      current.current.tasks.getTaskById(id)?.parentTaskId,
+    );
+    exitTransition.restoreFocusToCandidates(candidates);
+  }, [exitTransition]);
 
   const animateStatusChange = useCallback((id: string, action: StatusAction) => {
     const { visible: rows, settings: preferences } = current.current;
@@ -759,6 +850,31 @@ export default function TasksPage() {
     const { tasks: api, todayId: currentTodayId, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
     if (actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
     if (action === 'reschedule-today') {
+      const { route: activeRoute, displayedDate: viewDate, dateWindow: activeWindow } = current.current;
+      const shouldExit = willTaskExitCurrentTasksView({
+        targetDateId: currentTodayId,
+        view: activeRoute.view,
+        scope: activeRoute.scope,
+        displayedDate: viewDate,
+        todayId: currentTodayId,
+        dateWindow: activeWindow,
+      });
+      if (shouldExit) {
+        void exitTransition.animateAndCommit(
+          [id],
+          'moving',
+          () => api.moveTaskDate(id, currentTodayId),
+          {
+            parentTaskId: api.getTaskById(id)?.parentTaskId,
+            onBeforeAnimate: () => {
+              if (activeRoute.taskId === id) closeInspector();
+            },
+          },
+        ).then((ok) => {
+          if (ok) setNotice('Task planned for Today.');
+        }).catch((error) => toast.error(errorMessage(error)));
+        return;
+      }
       void run([id], action, async () => {
         await api.moveTaskDate(id, currentTodayId);
         setNotice('Task planned for Today.');
@@ -830,7 +946,7 @@ export default function TasksPage() {
 
   const moveReplacesOccurrence = useCallback((ids: string[], dateId: string) => {
     const moving = ids.map(tasks.getTaskById).filter((task): task is SegmentTask => Boolean(task));
-    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
+    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && isRepeatingTask(task)).map(getTaskSeriesId));
     return series.size > 0 && tasks.getTasksForDates([dateId]).some((task) => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)));
   }, [tasks]);
 
@@ -849,6 +965,37 @@ export default function TasksPage() {
       setMoveConfirmation(dateId);
       return;
     }
+    const { route: activeRoute, displayedDate: viewDate, todayId: activeTodayId, dateWindow: activeWindow } = current.current;
+    const willExit = willTaskExitCurrentTasksView({
+      targetDateId: dateId,
+      view: activeRoute.view,
+      scope: activeRoute.scope,
+      displayedDate: viewDate,
+      todayId: activeTodayId,
+      dateWindow: activeWindow,
+    });
+    if (willExit) {
+      setModalError('');
+      openModal(null);
+      setBulkMode(false);
+      setSelected(new Set());
+      if (activeRoute.taskId && ids.includes(activeRoute.taskId)) closeInspector();
+      const firstParentId = ids.length === 1 ? tasks.getTaskById(ids[0])?.parentTaskId : undefined;
+      try {
+        const done = await exitTransition.animateAndCommit(
+          ids,
+          'moving',
+          async () => {
+            await (ids.length === 1 ? tasks.moveTaskDate(ids[0], dateId) : tasks.bulkMoveDate(ids, dateId));
+          },
+          { parentTaskId: firstParentId },
+        );
+        if (done) setNotice('Moved to ' + formatTaskDate(dateId) + '.');
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+      return;
+    }
     setModalError('');
     setModalBusy(true);
     const done = await run(ids, 'reschedule', () => ids.length === 1 ? tasks.moveTaskDate(ids[0], dateId) : tasks.bulkMoveDate(ids, dateId), setModalError);
@@ -859,26 +1006,52 @@ export default function TasksPage() {
       setSelected(new Set());
       setNotice('Moved to ' + formatTaskDate(dateId) + '.');
     }
-  }, [modal, moveReplacesOccurrence, openModal, run, tasks]);
+  }, [closeInspector, exitTransition, modal, moveReplacesOccurrence, openModal, run, tasks]);
 
-  async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete') {
+  async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete', childStrategy?: ParentTrashChildStrategy) {
     const ids = action === 'delete' && modal?.kind === 'trash' ? modal.ids : [...visibleSelection];
     if (!ids.length || filtering) return;
     if (modal?.kind === 'trash' && modal.fromSelection && ids.some((id) => !visibleIds.has(id))) {
       setModalError('Your displayed selection changed. Close this dialog and select the tasks again.');
       return;
     }
-    if (action === 'delete') setModalBusy(true);
-    const done = await run(ids, action, () => action === 'delete'
-      ? tasks.bulkDelete(ids)
-      : tasks.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending'),
-    action === 'delete' ? setModalError : toast.error);
-    if (action === 'delete') setModalBusy(false);
+    if (action === 'delete') {
+      const idSet = new Set(ids);
+      const inspectorBelongsToDeleted = Boolean(
+        route.taskId && (
+          idSet.has(route.taskId)
+          || (childStrategy === 'cascade' && (() => {
+            const inspected = tasks.getTaskById(route.taskId);
+            return Boolean(inspected?.parentTaskId && idSet.has(inspected.parentTaskId));
+          })())
+        ),
+      );
+      const firstParentId = ids.length === 1 ? tasks.getTaskById(ids[0])?.parentTaskId : undefined;
+      setModalError('');
+      openModal(null);
+      setBulkMode(false);
+      setSelected(new Set());
+      if (inspectorBelongsToDeleted) closeInspector();
+      try {
+        const done = await exitTransition.animateAndCommit(
+          ids,
+          'deleting',
+          () => tasks.bulkDelete(ids, childStrategy ? { childStrategy } : undefined),
+          { parentTaskId: firstParentId },
+        );
+        if (done) setNotice('Moved to Trash.');
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+      return;
+    }
+    const done = await run(ids, action, () =>
+      tasks.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending'),
+    toast.error);
     if (!done) return;
-    if (action === 'delete') openModal(null);
     setBulkMode(false);
     setSelected(new Set());
-    setNotice(action === 'delete' ? 'Moved to Trash.' : action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
+    setNotice(action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
   }
 
   async function capture(task: NewSegmentTask) {
@@ -890,6 +1063,25 @@ export default function TasksPage() {
       }, 1400);
       if (!saved) throw new Error('The task could not be created.');
       setNotice('Task added for ' + formatTaskDate(saved.dateId) + '.');
+    } finally {
+      if (slow) setSlowWrites((count) => Math.max(0, count - 1));
+    }
+  }
+
+  async function captureWithSubtasks(parent: NewSegmentTask, subtasks: readonly NewSegmentTask[]) {
+    let slow = false;
+    try {
+      const saved = await observePendingWrite(tasks.addTaskWithSubtasks(parent, subtasks), () => {
+        slow = true;
+        setSlowWrites((count) => count + 1);
+      }, 1400);
+      if (!saved) throw new Error('The task could not be created.');
+      setNotice(
+        subtasks.length
+          ? `Task and ${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'} added for ${formatTaskDate(saved.parent.dateId)}.`
+          : 'Task added for ' + formatTaskDate(saved.parent.dateId) + '.',
+      );
+      return saved;
     } finally {
       if (slow) setSlowWrites((count) => Math.max(0, count - 1));
     }
@@ -1031,7 +1223,7 @@ export default function TasksPage() {
             {!isGridView && (
               <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate}
                 placeholder={captureDate === 'inbox' ? 'Add task for now (plan later, or @today / @tomorrow)…' : 'Add task for ' + captureLabel}
-                compact onAddTask={capture} className="tasks-capture" />
+                compact onAddTask={capture} onAddTaskWithSubtasks={captureWithSubtasks} className="tasks-capture" />
             )}
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground" aria-live="polite">{formatTaskDate(windowStart)} – {formatTaskDate(windowEnd)}</span>
@@ -1050,7 +1242,7 @@ export default function TasksPage() {
             </div>}
             <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
               {subtaskPick && (
-                <div role="status" aria-live="polite" className="tasks-subtask-pick-bar">
+                <div role="status" aria-live="polite" tabIndex={-1} data-subtask-pick-bar className="tasks-subtask-pick-bar">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
                       Pick parent for “{subtaskPick.title}”
@@ -1106,6 +1298,7 @@ export default function TasksPage() {
                             todayPriority: Boolean(topPrioritiesByDate.get(entry.task.dateId)?.includes(entry.task.id)),
                             reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
+                            exiting: exitTransition.getExitingKind(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,
                             inspecting: route.taskId === entry.task.id, showDate, showCompletedAt: route.view === 'history' || section.id === 'finished',
                             moveUp: sectionManual && index > 0,
@@ -1135,8 +1328,26 @@ export default function TasksPage() {
               </div>}
             </div>
           </div>
-          <TaskInspectorDrawer task={inspectorTask} isOpen={Boolean(inspectorTask)} onClose={closeInspector} onRestoreFocus={restoreFocus}
-            onReschedule={trigger => { if (inspectorTask) openModal({ kind: 'move', ids: [inspectorTask.id] }, trigger); }} />
+          <TaskInspectorDrawer
+            task={inspectorTask}
+            isOpen={Boolean(inspectorTask)}
+            onClose={closeInspector}
+            onRestoreFocus={restoreFocus}
+            onReschedule={trigger => { if (inspectorTask) openModal({ kind: 'move', ids: [inspectorTask.id] }, trigger); }}
+            onDeleteTask={async (deletedTask, childStrategy) => {
+              try {
+                const done = await exitTransition.animateAndCommit(
+                  [deletedTask.id],
+                  'deleting',
+                  () => tasks.deleteTask(deletedTask.id, childStrategy ? { childStrategy } : undefined),
+                  { parentTaskId: deletedTask.parentTaskId },
+                );
+                if (done) setNotice('Moved to Trash.');
+              } catch (error) {
+                toast.error(errorMessage(error));
+              }
+            }}
+          />
         </div>
         {!tasks.loading && route.taskId && !inspectorTask && <p role="alert" className="rounded-lg border border-border p-3 text-sm">
           This task is unavailable. <Button variant="link" size="sm" onClick={closeInspector}>Dismiss</Button>
@@ -1192,38 +1403,70 @@ export default function TasksPage() {
           event.preventDefault();
           if (modal) return;
           const target = modalOpenerRef.current;
-          if (target?.isConnected) target.focus({ preventScroll: true });
-          else titleRef.current?.focus({ preventScroll: true });
+          if (target?.isConnected && !target.closest('[data-task-exiting]')) {
+            target.focus({ preventScroll: true });
+          } else if (exitTransition.lastAdjacentRef.current.length) {
+            exitTransition.restoreFocusToCandidates(exitTransition.lastAdjacentRef.current);
+          } else {
+            const fallbackRow = tasksRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]:not([data-task-exiting])');
+            (fallbackRow ?? tasksRef.current?.querySelector<HTMLElement>('[data-keyboard-primary]'))?.focus({ preventScroll: true });
+          }
           modalOpenerRef.current = null;
         }}>
-          <DialogHeader>
-            <DialogTitle>{renderedModal.kind === 'templates' ? 'Task templates' : renderedModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
-            <DialogDescription>
-              {renderedModal.kind === 'templates' ? 'Use a template to add a task for ' + captureLabel + '.'
-                : renderedModal.kind === 'move' ? 'Choose a planned day. Start times and deadlines are preserved.'
-                  : 'You can restore ' + (renderedModal.ids.length === 1 ? 'this task' : 'these ' + renderedModal.ids.length + ' tasks') + ' from Data & Storage.'}
-            </DialogDescription>
-          </DialogHeader>
-          {modalError && <p role="alert" className="text-sm text-destructive">{modalError}</p>}
-          {modalBusy && slowWrites > 0 && <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>}
-          {renderedModal.kind === 'move' && <>
-            {moveConfirmation ? <>
-              <p role="status" className="text-sm">This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.</p>
-              <DialogFooter>
-                <Button variant="outline" disabled={modalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
-                <Button disabled={modalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
-              </DialogFooter>
-            </> : <TaskDateOptions todayId={todayId} initialDateId={renderedModal.ids.length === 1 ? (tasks.getTaskById(renderedModal.ids[0])?.isInbox ? 'inbox' : tasks.getTaskById(renderedModal.ids[0])?.dateId || captureDate) : captureDate}
-              allowUnscheduled={!renderedModal.ids.some((id) => { const item = tasks.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
-              submitLabel="Move tasks" disabled={modalBusy} onSelect={(date) => void moveSelection(date)} />}
-          </>}
-          {renderedModal.kind === 'trash' && <DialogFooter>
-            <Button variant="outline" disabled={modalBusy} onClick={() => openModal(null)}>Cancel</Button>
-            <Button variant="destructive" disabled={modalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
-          </DialogFooter>}
+          {(() => {
+            const trashLinkedChildren = renderedModal.kind === 'trash'
+              ? countActiveLinkedChildren(tasks.allTasks, renderedModal.ids)
+              : 0;
+            const plural = renderedModal.kind === 'trash' && renderedModal.ids.length > 1;
+            return <>
+              <DialogHeader>
+                <DialogTitle>{renderedModal.kind === 'templates' ? 'Task templates' : renderedModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
+                <DialogDescription>
+                  {renderedModal.kind === 'templates' ? 'Use a template to add a task for ' + captureLabel + '.'
+                    : renderedModal.kind === 'move' ? 'Choose a planned day. Start times and deadlines are preserved.'
+                      : trashLinkedChildren > 0
+                        ? `${plural ? 'These selected tasks have' : 'This task has'} ${trashLinkedChildren} linked ${trashLinkedChildren === 1 ? 'subtask' : 'subtasks'}. Move them to Trash too or keep them as standalone tasks?`
+                        : 'You can restore ' + (renderedModal.ids.length === 1 ? 'this task' : 'these ' + renderedModal.ids.length + ' tasks') + ' from Data & Storage.'}
+                </DialogDescription>
+              </DialogHeader>
+              {modalError && <p role="alert" className="text-sm text-destructive">{modalError}</p>}
+              {modalBusy && slowWrites > 0 && <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>}
+              {renderedModal.kind === 'move' && <>
+                {moveConfirmation ? <>
+                  <p role="status" className="text-sm">This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.</p>
+                  <DialogFooter>
+                    <Button variant="outline" disabled={modalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
+                    <Button disabled={modalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
+                  </DialogFooter>
+                </> : <TaskDateOptions todayId={todayId} initialDateId={renderedModal.ids.length === 1 ? (tasks.getTaskById(renderedModal.ids[0])?.isInbox ? 'inbox' : tasks.getTaskById(renderedModal.ids[0])?.dateId || captureDate) : captureDate}
+                  allowUnscheduled={!renderedModal.ids.some((id) => { const item = tasks.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
+                  submitLabel="Move tasks" disabled={modalBusy} onSelect={(date) => void moveSelection(date)} />}
+              </>}
+              {renderedModal.kind === 'trash' && <DialogFooter className="flex-wrap gap-2">
+                <Button variant="outline" disabled={modalBusy} onClick={() => openModal(null)}>Cancel</Button>
+                {trashLinkedChildren > 0 ? <>
+                  <Button variant="outline" disabled={modalBusy} onClick={() => void applyBulk('delete', 'orphan')}>
+                    {plural ? 'Delete selected only' : 'Delete task only'}
+                  </Button>
+                  <Button variant="destructive" disabled={modalBusy} onClick={() => void applyBulk('delete', 'cascade')}>
+                    {plural ? 'Delete tasks & subtasks' : 'Delete task & subtasks'}
+                  </Button>
+                </> : (
+                  <Button variant="destructive" disabled={modalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
+                )}
+              </DialogFooter>}
+            </>;
+          })()}
           {renderedModal.kind === 'templates' && <ul className="divide-y divide-border">
             {tasks.taskTemplates.map((template) => <li key={template.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="mr-auto min-w-0 break-words text-sm">{template.title}</span>
+              <div className="mr-auto min-w-0">
+                <span className="break-words text-sm">{template.title}</span>
+                {Boolean(template.linkedSubtasks?.length) && (
+                  <span className="ml-2 inline-block rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                    +{template.linkedSubtasks!.length} {template.linkedSubtasks!.length === 1 ? 'subtask' : 'subtasks'}
+                  </span>
+                )}
+              </div>
               <Button variant="outline" size="sm" disabled={modalBusy} onClick={async () => {
                 setModalError('');
                 setModalBusy(true);

@@ -1,0 +1,101 @@
+name: Discover and Release
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: 'Force release even if release tag exists on GitHub (true/false)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: discover-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Check for new version
+    runs-on: ubuntu-24.04
+    outputs:
+      release_needed: ${{ steps.check.outputs.release_needed }}
+      tag_name: ${{ steps.check.outputs.tag_name }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Detect newer version and check existing releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_RELEASE: ${{ inputs.force_release }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const version = String(pkg.version || "").trim();
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+              console.error(`Invalid package.json version "${version}".`);
+              process.exit(1);
+            }
+
+            const tag = `v${version}`;
+            console.log(`Repository target version: ${version} (${tag})`);
+
+            let publishedReleaseExists = false;
+            try {
+              const raw = execFileSync(
+                "gh",
+                ["release", "view", tag, "--json", "isDraft"],
+                { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+              );
+              const meta = JSON.parse(raw);
+              publishedReleaseExists = meta && meta.isDraft === false;
+              if (!publishedReleaseExists) {
+                console.log(`Release ${tag} exists only as a draft.`);
+              }
+            } catch {
+              publishedReleaseExists = false;
+            }
+
+            const force = process.env.FORCE_RELEASE === "true";
+
+            if (publishedReleaseExists && !force) {
+              console.log(`Release ${tag} is already published on GitHub.`);
+              console.log("Duplicate release prevented: no newer version to publish.");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_needed=false\ntag_name=${tag}\nversion=${version}\n`);
+            } else {
+              if (force) {
+                console.log(`Force release requested for ${tag}.`);
+              } else {
+                console.log(`Newer unreleased version detected: ${tag}. Triggering Desktop Release.`);
+              }
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_needed=true\ntag_name=${tag}\nversion=${version}\n`);
+            }
+          '
+
+  release:
+    name: Desktop Release
+    needs: discover
+    if: needs.discover.outputs.release_needed == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag_name: ${{ needs.discover.outputs.tag_name }}
+    secrets: inherit

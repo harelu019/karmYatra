@@ -1,6 +1,7 @@
 import type { SegmentTask, TaskPriority } from '@/types/tasks';
 import { parseDateToken } from './captureParser';
 import { parseLocalDateId, toLocalDateId } from './localDate';
+import { isActivelyRepeatingTask } from './taskRecurrence';
 
 export type DurationTargetScope = 'both' | 'estimate' | 'actual';
 export type DurationCompareOp = '>' | '>=' | '<' | '<=' | '=' | 'range';
@@ -106,10 +107,11 @@ export const TASK_CAPTURE_SYNTAX_GROUPS: readonly SyntaxGuideGroup[] = [
     ],
   },
   {
-    title: 'Repeats & Notes',
+    title: 'Subtasks, Repeats & Notes',
     items: [
+      { token: '[subtask ~20m !1]', insertText: '[ ]', description: 'Inline subtask (all task tokens work inside [ ])' },
       { token: '^daily / ^weekdays', insertText: '^daily ', description: 'Repeat rule (^mon,thu, ^3d)' },
-      { token: '//note//', insertText: '// ', description: 'Inline task notes (escape via \\@)' },
+      { token: '//note//', insertText: '// ', description: 'Inline task notes (escape via \\@ or \\[)' },
     ],
   },
 ];
@@ -419,7 +421,7 @@ export function matchesSmartTaskSearch(
     } else if (sf.kind === 'untimed') {
       matched = !task.scheduledTime;
     } else if (sf.kind === 'repeating') {
-      matched = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+      matched = isActivelyRepeatingTask(task);
     } else if (sf.kind === 'hasNotes') {
       matched = Boolean(task.notes?.trim());
     } else if (sf.kind === 'hasSubtasks') {

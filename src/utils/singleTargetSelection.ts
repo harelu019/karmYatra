@@ -1,4 +1,4 @@
-export type UntrackedTargetKind = 'task' | 'habit' | 'goal';
+export type UntrackedTargetKind = 'task' | 'habit' | 'goal' | 'break';
 
 /** Toggle one target without ever creating a multi-selection state. */
 export function toggleSingleTarget(currentId: string, nextId: string): string {
@@ -13,7 +13,7 @@ export function moveSelectionIndex(index: number, count: number, direction: -1 |
 }
 
 export function moveTargetKind(current: UntrackedTargetKind, direction: -1 | 1): UntrackedTargetKind {
-  const kinds: readonly UntrackedTargetKind[] = ['task', 'habit', 'goal'];
+  const kinds: readonly UntrackedTargetKind[] = ['task', 'habit', 'goal', 'break'];
   const index = kinds.indexOf(current);
   return kinds[(index + direction + kinds.length) % kinds.length];
 }

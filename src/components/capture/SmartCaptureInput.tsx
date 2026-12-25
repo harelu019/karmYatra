@@ -25,6 +25,8 @@ import {
   ChevronRight,
   Flag,
   Layers,
+  ListTree,
+  CornerDownRight,
 } from "lucide-react";
 import {
   buildDefaultCaptureSeed,
@@ -35,7 +37,7 @@ import {
 import { useCategories } from "../../hooks/useCategories";
 import { useHabits } from "../../hooks/useHabits";
 import { TimeSegment } from "../../types/habits";
-import { NewSegmentTask } from "../../types/tasks";
+import { NewSegmentTask, SegmentTask } from "../../types/tasks";
 import { getRecurrenceLabel } from "../../utils/taskRecurrence";
 import { DurationDialModal } from "../modals/DurationDialModal";
 import { RecurrencePickerModal } from "../modals/RecurrencePickerModal";
@@ -53,6 +55,10 @@ interface SmartCaptureInputProps {
   defaultScheduledTime?: string;
   initialValue?: string;
   onAddTask?: (task: NewSegmentTask) => Promise<any>;
+  onAddTaskWithSubtasks?: (
+    parent: NewSegmentTask,
+    subtasks: readonly NewSegmentTask[],
+  ) => Promise<{ parent: SegmentTask; subtasks: SegmentTask[] } | any>;
   onClose?: () => void;
   closeOnSuccess?: boolean;
   autoFocus?: boolean;
@@ -70,8 +76,19 @@ const tokenColors: Record<ParsedCaptureToken['type'], string> = {
   priority: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
   recurrence: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   note: 'bg-muted text-muted-foreground',
+  subtask: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
 };
-const tokenIcons = { time: Clock, date: Calendar, duration: Clock, category: Tag, segment: Layers, priority: Flag, recurrence: Repeat, note: FileText };
+const tokenIcons: Record<ParsedCaptureToken['type'], typeof Clock> = {
+  time: Clock,
+  date: Calendar,
+  duration: Clock,
+  category: Tag,
+  segment: Layers,
+  priority: Flag,
+  recurrence: Repeat,
+  note: FileText,
+  subtask: ListTree,
+};
 
 export function SmartCaptureInput({
   captureScope = 'task-list',
@@ -83,6 +100,7 @@ export function SmartCaptureInput({
   defaultScheduledTime,
   initialValue = "",
   onAddTask,
+  onAddTaskWithSubtasks,
   onClose,
   closeOnSuccess = true,
   autoFocus = false,
@@ -203,7 +221,8 @@ export function SmartCaptureInput({
   // Date & estimate defaults are visibly seeded into the input box; deleting their tokens omits them instead of silently re-applying defaults.
   const effectiveEstimatedMinutes =
     fields.estimatedMinutes ?? parsed.estimatedMinutes;
-  const effectiveRecurrence = fields.recurrence !== undefined ? fields.recurrence ?? undefined : parsed.recurrence ?? remembered.recurrence ?? undefined;
+  // Recurrence must always be chosen explicitly per task (inline ^token or picker), never inherited from prior tasks.
+  const effectiveRecurrence = fields.recurrence !== undefined ? fields.recurrence ?? undefined : parsed.recurrence ?? undefined;
   const effectiveCategoryId =
     fields.categoryId ?? (parsed.isNewCategory ? undefined : parsed.categoryId ?? defaultCategoryId ?? (categories.some(category => category.id === remembered.categoryId && !category.archivedAt) ? remembered.categoryId : undefined));
   const effectiveCategory = categories.find((c) => c.id === effectiveCategoryId);
@@ -218,7 +237,6 @@ export function SmartCaptureInput({
     { key: 'scheduledTime' as keyof CaptureFields, label: remembered.scheduledTime && fields.scheduledTime === undefined && !parsed.scheduledTime && !defaultScheduledTime ? effectiveScheduledTime : '' },
     { key: 'categoryId' as keyof CaptureFields, label: remembered.categoryId === effectiveCategoryId && !fields.categoryId && !parsed.categoryId && !parsed.isNewCategory ? effectiveCategory?.name : '' },
     { key: 'priority' as keyof CaptureFields, label: remembered.priority && fields.priority === undefined && !parsed.priority ? `Priority ${effectivePriority}` : '' },
-    { key: 'recurrence' as keyof CaptureFields, label: remembered.recurrence && fields.recurrence === undefined && !parsed.recurrence ? getRecurrenceLabel(effectiveRecurrence) : '' },
     { key: 'segmentId' as keyof CaptureFields, label: remembered.segmentId === effectiveSegmentId && !fields.segmentId && !parsed.segmentId ? effectiveSegment?.name : '' },
   ].filter(attribute => Boolean(attribute.label));
   const inheritedLabels = inheritedAttributes.map(attribute => attribute.label);
@@ -238,6 +256,7 @@ export function SmartCaptureInput({
       priority: fields.priority,
       recurrence: fields.recurrence,
       note: fields.notes,
+      subtask: undefined,
     }[token.type];
     if (override !== undefined && JSON.stringify(override) !== JSON.stringify(token.value)) {
       const labels: Partial<Record<ParsedCaptureToken['type'], string>> = {
@@ -254,6 +273,49 @@ export function SmartCaptureInput({
     }
     return { token, label, state: 'applied' as const };
   }), [parsed.tokens, fields, effectiveCategory, effectiveSegment]);
+
+  const parentTokenFeedback = useMemo(
+    () => tokenFeedback.filter(({ token }) => token.type !== 'subtask'),
+    [tokenFeedback],
+  );
+
+  // Per-subtask preview: inherits ONLY planned date and category from the parent when omitted in `[...]`.
+  const subtaskPreviews = useMemo(() => {
+    const parentCatName = fields.categoryId === ''
+      ? undefined
+      : effectiveCategory?.name ?? (parsed.isNewCategory && fields.categoryId === undefined ? parsed.categoryName : undefined);
+    const parentDateLabel = effectiveDateId === 'inbox'
+      ? 'Plan later'
+      : effectiveDateId === activityTodayId
+        ? 'Today'
+        : formatTaskDate(effectiveDateId);
+
+    return parsed.subtasks.map((sub, index) => {
+      const hasOwnDate = Boolean(sub.dateId);
+      const hasOwnCategory = Boolean(sub.categoryId || sub.isNewCategory);
+      const resolvedDateId = sub.dateId ?? effectiveDateId;
+      const inheritedDate = !hasOwnDate ? parentDateLabel : undefined;
+      const inheritedCategory = !hasOwnCategory ? parentCatName : undefined;
+      const ownBadges = sub.tokens.map((tok, tokIndex) => {
+        let label = tok.type === 'note' ? 'Note added' : tok.type === 'recurrence' ? getRecurrenceLabel(tok.value) : tok.label;
+        if (tok.type === 'date') label = `${tok.label} · ${tok.value}`;
+        if (tok.warning) return { token: tok, label: tok.warning, state: 'warning' as const };
+        const replacement = sub.tokens.slice(tokIndex + 1).reverse().find((item) => item.type === tok.type && !item.warning);
+        if (replacement) return { token: tok, label: `Replaced by ${replacement.raw}`, state: 'overridden' as const };
+        return { token: tok, label, state: 'applied' as const };
+      });
+      return {
+        index,
+        sub,
+        resolvedDateId,
+        inheritedDate,
+        inheritedCategory,
+        ownBadges,
+      };
+    });
+  }, [parsed.subtasks, parsed.isNewCategory, parsed.categoryName, fields.categoryId, effectiveCategory, effectiveDateId, activityTodayId]);
+
+  const hasEmptySubtask = parsed.subtasks.some((sub) => !sub.title);
 
   // Keep the painted text aligned with the native input when long titles scroll.
   // The input still owns selection, caret movement, IME, and keyboard behavior.
@@ -275,6 +337,19 @@ export function SmartCaptureInput({
     return pieces;
   }, [rawText, tokenFeedback]);
 
+  const insertBracketSubtask = () => {
+    const input = inputRef.current;
+    if (input) {
+      input.focus({ preventScroll: true });
+      const start = input.selectionStart ?? rawText.length;
+      const beforeChar = start > 0 ? rawText[start - 1] : '';
+      const prefix = beforeChar && !/\s/.test(beforeChar) ? ' ' : '';
+      insertTextIntoInput(input, `${prefix}[ ]`, prefix.length + 1);
+      return;
+    }
+    setRawText((prev) => `${prev}${prev.length > 0 && !prev.endsWith(' ') ? ' ' : ''}[ ]`);
+  };
+
   const insertSymbol = (sym: string) => {
     // Also trigger modal immediately if relevant
     if (sym === "~") setIsDurationModalOpen(true);
@@ -282,6 +357,7 @@ export function SmartCaptureInput({
     else if (sym === "#") setIsCategoryModalOpen(true);
     else if (sym === ">") setIsSegmentModalOpen(true);
     else if (sym === "!") setIsPriorityModalOpen(true);
+    else if (sym === "[") insertBracketSubtask();
     else {
       setRawText((prev) => {
         const spacer = prev.length > 0 && !prev.endsWith(" ") ? " " : "";
@@ -299,7 +375,7 @@ export function SmartCaptureInput({
     e.preventDefault();
     // Recognized metadata alone must not become the task's literal title.
     const finalTitle = parsed.title;
-    if (!finalTitle || !onAddTask || savingTask) return;
+    if (!finalTitle || hasEmptySubtask || (!onAddTask && !onAddTaskWithSubtasks) || savingTask) return;
 
     const isUnscheduled = effectiveDateId === 'inbox';
     const finalSegmentId = isUnscheduled ? '' : (effectiveSegmentId ?? "");
@@ -322,12 +398,67 @@ export function SmartCaptureInput({
     const submittedState = captureDraftSignature(rawText, fields);
     setSavingTask(true); setSaveError('');
     try {
+      const categoryIdsByName = new Map(
+        categories
+          .filter((category) => !category.archivedAt)
+          .map((category) => [category.name.trim().toLowerCase(), category.id] as const),
+      );
+      const ensureCategoryId = async (rawName: string): Promise<string> => {
+        const trimmed = rawName.trim();
+        const key = trimmed.toLowerCase();
+        const existingId = categoryIdsByName.get(key);
+        if (existingId) return existingId;
+        const createdCategory = await addCategory({ name: trimmed, color: '#8b5cf6', icon: 'Bookmark', isSubject: false });
+        categoryIdsByName.set(key, createdCategory.id);
+        return createdCategory.id;
+      };
+
       if (parsed.isNewCategory && parsed.categoryName && fields.categoryId === undefined) {
-        const existing = categories.find(category => !category.archivedAt && category.name.trim().toLowerCase() === parsed.categoryName!.trim().toLowerCase());
-        const category = existing ?? await addCategory({ name: parsed.categoryName.trim(), color: '#8b5cf6', icon: 'Bookmark', isSubject: false });
-        newTask.categoryId = category.id;
+        newTask.categoryId = await ensureCategoryId(parsed.categoryName);
       }
-      await onAddTask(newTask);
+
+      const subtaskPayloads: NewSegmentTask[] = [];
+      for (const sub of parsed.subtasks) {
+        if (!sub.title) continue;
+        const childDateId = sub.dateId ?? effectiveDateId;
+        const childUnscheduled = childDateId === 'inbox';
+        let childCategoryId = sub.categoryId;
+        if (!childCategoryId && sub.isNewCategory && sub.categoryName) {
+          childCategoryId = await ensureCategoryId(sub.categoryName);
+        } else if (!childCategoryId && !sub.isNewCategory) {
+          childCategoryId = newTask.categoryId || undefined;
+        }
+        subtaskPayloads.push({
+          title: sub.title,
+          dateId: childDateId,
+          ...(childUnscheduled ? { isInbox: true } : {}),
+          scheduledTime: childUnscheduled ? undefined : sub.scheduledTime,
+          estimatedMinutes: sub.estimatedMinutes,
+          segmentId: childUnscheduled ? '' : (sub.segmentId ?? ''),
+          segmentName: childUnscheduled ? '' : (sub.segmentName ?? ''),
+          categoryId: childCategoryId || undefined,
+          priority: sub.priority,
+          notes: sub.notes,
+          recurrence: childUnscheduled ? undefined : sub.recurrence,
+        });
+      }
+
+      if (subtaskPayloads.length > 0 && onAddTaskWithSubtasks) {
+        await onAddTaskWithSubtasks(newTask, subtaskPayloads);
+      } else if (onAddTask) {
+        const createdParent = await onAddTask(newTask);
+        if (subtaskPayloads.length > 0 && createdParent && typeof createdParent === 'object' && 'id' in createdParent) {
+          for (let idx = 0; idx < subtaskPayloads.length; idx++) {
+            await onAddTask({
+              ...subtaskPayloads[idx],
+              parentTaskId: String((createdParent as SegmentTask).id),
+              order: idx,
+            });
+          }
+        }
+      } else if (onAddTaskWithSubtasks) {
+        await onAddTaskWithSubtasks(newTask, subtaskPayloads);
+      }
       remember(reusableCaptureFields(newTask));
       try {
         const stored = readCaptureDraft(draftKey);
@@ -423,7 +554,7 @@ export function SmartCaptureInput({
             {(compact || rawText.trim().length > 0) && (
               <button
                 type="submit"
-                disabled={savingTask || !parsed.title}
+                disabled={savingTask || !parsed.title || hasEmptySubtask}
                 aria-label="Add task"
                 className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
                 title="Add task (Enter)"
@@ -446,7 +577,9 @@ export function SmartCaptureInput({
                   const start = input.selectionStart ?? rawText.length;
                   const beforeChar = start > 0 ? rawText[start - 1] : '';
                   const prefix = beforeChar && !/\s/.test(beforeChar) ? ' ' : '';
-                  insertTextIntoInput(input, `${prefix}${token}`);
+                  const inserted = `${prefix}${token}`;
+                  const caretOffset = token === '[ ]' ? prefix.length + 1 : inserted.length;
+                  insertTextIntoInput(input, inserted, caretOffset);
                 } else {
                   setRawText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
                 }
@@ -476,8 +609,8 @@ export function SmartCaptureInput({
                 ? 'Saved as unscheduled (plan later).'
                 : `Planned for ${effectiveDateId === activityTodayId ? 'today' : formatTaskDate(effectiveDateId)}.`}
             </p>}
-            {tokenFeedback.length > 0 && (!inline || showLiveFeedback) && <div className="flex flex-wrap gap-1.5">
-              {tokenFeedback.map(({ token, label, state }) => {
+            {parentTokenFeedback.length > 0 && (!inline || showLiveFeedback) && <div className="flex flex-wrap gap-1.5">
+              {parentTokenFeedback.map(({ token, label, state }) => {
                 const Icon = tokenIcons[token.type];
                 const color = state === 'warning' ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
                   : state === 'overridden' ? 'border-border bg-muted/50 text-muted-foreground' : `border-transparent ${tokenColors[token.type]}`;
@@ -487,8 +620,71 @@ export function SmartCaptureInput({
                 </span>;
               })}
             </div>}
+            {subtaskPreviews.length > 0 && (!inline || showLiveFeedback) && (
+              <div className="space-y-1.5 rounded-xl border border-indigo-500/20 bg-indigo-500/[0.04] p-2">
+                <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700/80 dark:text-indigo-300/80">
+                  <span className="inline-flex items-center gap-1">
+                    <ListTree className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{subtaskPreviews.length} {subtaskPreviews.length === 1 ? 'Subtask' : 'Subtasks'} to create</span>
+                  </span>
+                  <span className="font-normal normal-case text-muted-foreground">Inherits date &amp; category if omitted</span>
+                </div>
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+                  {subtaskPreviews.map(({ index, sub, inheritedDate, inheritedCategory, ownBadges }) => (
+                    <div
+                      key={`${sub.start}-${index}`}
+                      className="flex flex-col gap-1 rounded-lg border border-border/50 bg-background/70 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <CornerDownRight className="h-3 w-3 shrink-0 text-indigo-500" aria-hidden="true" />
+                        <span className="font-mono text-[10px] text-muted-foreground">#{index + 1}</span>
+                        <span className={sub.title ? 'font-medium text-foreground' : 'italic text-amber-700 dark:text-amber-300'}>
+                          {sub.title || 'Add a subtask title…'}
+                        </span>
+                        {!sub.closed && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                            Close with ]
+                          </span>
+                        )}
+                      </div>
+                      {(ownBadges.length > 0 || inheritedDate || inheritedCategory) && (
+                        <div className="flex flex-wrap items-center gap-1 pl-4">
+                          {ownBadges.map(({ token, label, state }) => {
+                            const Icon = tokenIcons[token.type];
+                            const color = state === 'warning'
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                              : state === 'overridden'
+                                ? 'border-border bg-muted/50 text-muted-foreground'
+                                : `border-transparent ${tokenColors[token.type]}`;
+                            return (
+                              <span key={token.start} className={`inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] transition-colors ${color}`}>
+                                <Icon className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                <span className="truncate"><code className="font-mono">{token.type === 'note' ? '//' : token.raw}</code> → {label}</span>
+                              </span>
+                            );
+                          })}
+                          {inheritedDate && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              <Calendar className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              <span>Inherited: {inheritedDate}</span>
+                            </span>
+                          )}
+                          {inheritedCategory && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              <Tag className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              <span>Inherited: #{inheritedCategory}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {parsed.warnings.map((warning, index) => <p key={index} className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-300"><AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{warning}</p>)}
             {rawText.trim() && rawText !== defaultSeed && !parsed.title && <p className="text-[11px] text-muted-foreground">Add a task title before saving. Shortcuts only set its details.</p>}
+            {hasEmptySubtask && parsed.title && <p className="text-[11px] text-amber-800 dark:text-amber-300">Add a title inside [ ] for each subtask or remove empty brackets before saving.</p>}
           </div>
 
           {/* Feature-Full Attribute Grid */}
@@ -717,6 +913,7 @@ export function SmartCaptureInput({
               { id: 'segment', icon: FolderGit2, label: effectiveSegment ? `>${effectiveSegment.name}` : '>segment', active: Boolean(effectiveSegment), action: () => insertSymbol('>') },
               { id: 'priority', icon: Flag, label: effectivePriority ? `!${effectivePriority} ${priorityLabel}` : '!priority', active: Boolean(effectivePriority), action: () => insertSymbol('!') },
               { id: 'repeat', icon: Repeat, label: effectiveRecurrence ? getRecurrenceLabel(effectiveRecurrence) : '^repeat', active: Boolean(effectiveRecurrence), action: () => insertSymbol('^') },
+              { id: 'subtask', icon: ListTree, label: parsed.subtasks.length ? `[${parsed.subtasks.length} subtask${parsed.subtasks.length > 1 ? 's' : ''}]` : '[subtask]', active: parsed.subtasks.length > 0, action: () => insertSymbol('[') },
               { id: 'note', icon: FileText, label: '//note//', active: Boolean((fields.notes ?? parsed.notes)?.trim()), action: () => setShowDetails(true) },
             ].map(({ id, icon: Icon, label, active, action }) => <button key={id} type="button" onClick={action}
               aria-label={`Edit ${id}${active ? ' (set)' : ''}`} title={`Edit ${id}${active ? ' · already set' : ''}`}

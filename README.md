@@ -2,7 +2,7 @@
 
 **karmyatra.** is an offline-first personal workspace for planning a day, managing tasks and habits, focusing, tracking goals, and reflecting on completed work. It runs as a web app/PWA and as a desktop app built with Tauri 2.
 
-The project is at [github.com/harelu019/karmYatra](https://github.com/harelu019/karmYatra). Current application version: **1.19.32**.
+The project is at [github.com/harelu019/karmYatra](https://github.com/harelu019/karmYatra). Current application version: **1.19.35**.
 
 ## Screenshots
 

@@ -1,7 +1,7 @@
 import type { SegmentTemplate, TimeSegment } from '../types/habits';
 import type { SegmentTask, TaskRecurrence, TaskStatus } from '../types/tasks';
 import { parseLocalDateId } from './localDate';
-import { getOccurrenceDate } from './taskRecurrence';
+import { getOccurrenceDate, isActivelyRepeatingTask, isPartOfRecurrenceSeries } from './taskRecurrence';
 import { normalizeTaskTitle } from './taskTitle';
 import { compareTaskManualOrder } from './taskLists';
 
@@ -87,10 +87,11 @@ export function taskMoveFields(
   nowIso: string = new Date().toISOString(),
   reason: 'manual' | 'day_closure' | 'bulk' = 'manual',
 ): TaskPatch {
-  const isRepeatingTask = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const activeRepeat = isActivelyRepeatingTask(task);
+  const seriesMember = isPartOfRecurrenceSeries(task);
   const wasUnscheduled = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
   if (dateId === 'inbox') {
-    if (isRepeatingTask) throw new Error('Repeating tasks belong on a scheduled date.');
+    if (activeRepeat) throw new Error('Repeating tasks belong on a scheduled date.');
     if (wasUnscheduled && task.dateId === 'inbox' && task.isInbox) {
       return explicitSegment || task.linkedTemplateId
         ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined }
@@ -111,10 +112,10 @@ export function taskMoveFields(
     ...(task.isInbox ? { isInbox: false } : {}),
     ...(explicitSegment ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined } : {}),
   };
-  const fromDate = wasUnscheduled ? dateId : (task.dateId || (isRepeatingTask ? getOccurrenceDate(task) : dateId));
+  const fromDate = wasUnscheduled ? dateId : (task.dateId || (seriesMember ? getOccurrenceDate(task) : dateId));
   const originalDateId = wasUnscheduled
     ? dateId
-    : (task.originalDateId || (isRepeatingTask ? getOccurrenceDate(task) : fromDate));
+    : (task.originalDateId || (seriesMember ? getOccurrenceDate(task) : fromDate));
   const moveHistory = wasUnscheduled
     ? task.moveHistory
     : [...(task.moveHistory ?? []), { from: fromDate, to: dateId, at: nowIso, reason }].slice(-15);
@@ -130,7 +131,7 @@ export function taskMoveFields(
       : { rescheduleCount: (task.rescheduleCount ?? 0) + 1 }),
     ...(moveHistory ? { moveHistory } : {}),
   };
-  if (isRepeatingTask) {
+  if (seriesMember) {
     // The original slot stays occupied and its rule still starts on its original date.
     patch.recurrenceDateId = getOccurrenceDate(task);
     patch.recurrenceException = true;

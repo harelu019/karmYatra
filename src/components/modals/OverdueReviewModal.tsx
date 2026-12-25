@@ -1,5 +1,5 @@
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   X,
   AlertCircle,
@@ -21,6 +21,8 @@ import {
 import { useTasks } from '../../hooks/useTasks';
 import { useCategories } from '../../hooks/useCategories';
 import { useActivityDay } from '../../hooks/useActivityDay';
+import { isActivelyRepeatingTask } from '../../utils/taskRecurrence';
+import { collectTaskHierarchy } from '../../utils/taskLists';
 import { toast } from '@/lib/toast';
 
 interface OverdueReviewModalProps {
@@ -30,15 +32,31 @@ interface OverdueReviewModalProps {
 
 export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps) {
   const completion = useSmoothCompletion(String(isOpen));
-  const { overdueTasks, editTask, setTaskStatus, bulkMoveDate } = useTasks();
+  const { allTasks, overdueTasks, editTask, setTaskStatus, bulkMoveDate, bulkSetStatus } = useTasks();
   const { categories } = useCategories();
   const { todayId } = useActivityDay();
   const [bulkBusy, setBulkBusy] = useState<'today' | 'draft' | null>(null);
 
-  const handleMoveToToday = async (taskId: string, title: string) => {
+  const overdueHierarchy = useMemo(() => collectTaskHierarchy(overdueTasks), [overdueTasks]);
+  const overdueIdSet = useMemo(() => new Set(overdueTasks.map((t) => t.id)), [overdueTasks]);
+  const allTasksById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
+  const rootOverdueTasks = useMemo(
+    () => overdueTasks.filter((task) => !task.parentTaskId || !overdueIdSet.has(task.parentTaskId)),
+    [overdueTasks, overdueIdSet],
+  );
+
+  const handleMoveToToday = async (taskId: string, title: string, includeChildren = true) => {
     try {
-      await editTask(taskId, { dateId: todayId });
-      toast.success(`Moved "${title}" to Today`);
+      const childIds = includeChildren
+        ? (overdueHierarchy.childrenByParentId.get(taskId) ?? []).map((child) => child.id)
+        : [];
+      if (childIds.length > 0) {
+        await bulkMoveDate([taskId, ...childIds], todayId);
+        toast.success(`Moved "${title}" and ${childIds.length} ${childIds.length === 1 ? 'subtask' : 'subtasks'} to Today`);
+      } else {
+        await editTask(taskId, { dateId: todayId });
+        toast.success(`Moved "${title}" to Today`);
+      }
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to move task');
     }
@@ -49,10 +67,18 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
     toast.success(`Completed "${title}"`);
   };
 
-  const handleDrop = async (taskId: string, title: string) => {
+  const handleDrop = async (taskId: string, title: string, includeChildren = true) => {
     try {
-      await setTaskStatus(taskId, 'dropped');
-      toast.info(`Dropped "${title}"`);
+      const childIds = includeChildren
+        ? (overdueHierarchy.childrenByParentId.get(taskId) ?? []).map((child) => child.id)
+        : [];
+      if (childIds.length > 0) {
+        await bulkSetStatus([taskId, ...childIds], 'dropped');
+        toast.info(`Dropped "${title}" and ${childIds.length} ${childIds.length === 1 ? 'subtask' : 'subtasks'}`);
+      } else {
+        await setTaskStatus(taskId, 'dropped');
+        toast.info(`Dropped "${title}"`);
+      }
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to drop task');
     }
@@ -177,9 +203,11 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
             </div>
           ) : (
             <div className="space-y-2.5">
-              {overdueTasks.map((task) => {
+              {rootOverdueTasks.map((task) => {
                 const cat = categories.find((c) => c.id === task.categoryId);
                 const overdueLabel = getDaysOverdue(task.dateId);
+                const linkedChildren = overdueHierarchy.childrenByParentId.get(task.id) ?? [];
+                const parentTitle = task.parentTaskId ? allTasksById.get(task.parentTaskId)?.title : undefined;
 
                 return (
                   <div
@@ -189,11 +217,21 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="completion-title text-xs font-bold text-foreground truncate">
                             {task.title}
                           </span>
-                          {task.recurrence && (
+                          {parentTitle && (
+                            <span className="rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              Subtask of “{parentTitle}”
+                            </span>
+                          )}
+                          {linkedChildren.length > 0 && (
+                            <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-foreground/80">
+                              {linkedChildren.length} sub
+                            </span>
+                          )}
+                          {isActivelyRepeatingTask(task) && (
                             <span className="flex items-center gap-0.5 text-[10px] text-purple-400 font-mono bg-purple-500/10 px-1.5 py-0.5 rounded-md">
                               <Repeat className="w-2.5 h-2.5" /> Recurring
                             </span>
@@ -242,7 +280,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                         <button
                           type="button"
                           disabled={completion.isCompleting(task.id) || bulkBusy !== null}
-                          onClick={() => handleMoveToToday(task.id, task.title)}
+                          onClick={() => handleMoveToToday(task.id, task.title, true)}
                           className="py-1 px-2.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition flex items-center gap-1 shadow-sm disabled:opacity-50"
                         >
                           <span>Move to Today</span>
@@ -250,7 +288,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                         <button
                           type="button"
                           disabled={completion.isCompleting(task.id) || bulkBusy !== null}
-                          onClick={() => handleDrop(task.id, task.title)}
+                          onClick={() => handleDrop(task.id, task.title, true)}
                           title="Drop / Archive Task"
                           aria-label={`Drop ${task.title}`}
                           className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition disabled:opacity-50"
@@ -264,6 +302,74 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                       <p className="text-[11px] text-muted-foreground/80 italic line-clamp-1 bg-background/40 p-1.5 rounded-lg">
                         &ldquo;{task.notes}&rdquo;
                       </p>
+                    )}
+
+                    {linkedChildren.length > 0 && (
+                      <ul
+                        aria-label={`Overdue subtasks for ${task.title}`}
+                        className="space-y-1.5 border-l-2 border-border/60 pl-3 pt-1"
+                      >
+                        {linkedChildren.map((child) => {
+                          const childCat = categories.find((c) => c.id === child.categoryId);
+                          const childOverdueLabel = getDaysOverdue(child.dateId);
+                          return (
+                            <li
+                              key={child.id}
+                              data-completing={completion.isCompleting(child.id)}
+                              className="flex items-start justify-between gap-2 rounded-xl border border-border/60 bg-background/45 p-2.5 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="completion-title truncate font-semibold text-foreground">
+                                  {child.title}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground font-mono tabular-nums">
+                                  <span className="text-rose-500 dark:text-rose-400">
+                                    {child.dateId} ({childOverdueLabel})
+                                  </span>
+                                  {child.estimatedMinutes ? <span>· {child.estimatedMinutes}m</span> : null}
+                                  {childCat && (
+                                    <span style={{ color: childCat.color }} className="font-sans font-medium">
+                                      · {childCat.name}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(event) => completion.toggleCompletion(child.id, false, event.currentTarget, () => handleFinish(child.id, child.title))}
+                                  role="checkbox"
+                                  aria-checked={completion.isCompleting(child.id)}
+                                  aria-label={`Complete ${child.title}`}
+                                  disabled={completion.isSaving(child.id) || bulkBusy !== null}
+                                  title="Mark Completed"
+                                  className="completion-checkbox task-completion-checkbox size-6"
+                                >
+                                  <Check aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={completion.isCompleting(child.id) || bulkBusy !== null}
+                                  onClick={() => handleMoveToToday(child.id, child.title, false)}
+                                  className="rounded-md bg-primary/90 px-2 py-1 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary disabled:opacity-50"
+                                >
+                                  Today
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={completion.isCompleting(child.id) || bulkBusy !== null}
+                                  onClick={() => handleDrop(child.id, child.title, false)}
+                                  title="Drop Subtask"
+                                  aria-label={`Drop ${child.title}`}
+                                  className="rounded-md p-1 text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
                   </div>
                 );

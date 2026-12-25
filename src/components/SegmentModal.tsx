@@ -8,6 +8,7 @@ import type { Goal } from '../types/goals';
 import { SchedulePicker } from './SchedulePicker';
 import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { collectTaskHierarchy } from '@/utils/taskLists';
 
 interface SegmentModalProps {
   isOpen: boolean;
@@ -488,25 +489,89 @@ export function SegmentModal({
                     <input id="segment-task-search" value={taskQuery} onChange={event => setTaskQuery(event.target.value)}
                       placeholder="Search this day's tasks" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
                     <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain">
-                      {eligibleTasks.filter(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())).sort((a, b) => Number(existingLink(b)) - Number(existingLink(a))).map(task => (
-                        <label key={task.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/60 px-3 py-2 text-sm hover:bg-muted/40 has-[:checked]:border-primary/40 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring">
-                          <input type="checkbox" checked={isTaskSelected(task)} className="shrink-0 accent-primary"
-                            onChange={event => {
-                              const linked = event.target.checked;
-                              setTaskChanges(previous => ({
-                                ...previous,
-                                [task.id]: { taskId: task.id, previousBlockId: previous[task.id]?.previousBlockId ?? task.segmentId ?? '', linked },
-                              }));
-                            }} />
-                          <span className="min-w-0 flex-1">
-                            <span className="block break-words font-medium">{task.title}</span>
-                            {task.segmentId && !existingLink(task) && <span className="block truncate text-xs text-muted-foreground">Linked to {task.segmentName || 'another block'} · selecting moves the link</span>}
-                          </span>
-                          {task.status === 'finished' && <span className="text-xs text-muted-foreground">Done</span>}
-                        </label>
-                      ))}
-                      {!eligibleTasks.some(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())) &&
-                        <p className="px-2 py-3 text-xs text-muted-foreground">{eligibleTasks.length ? 'No matching tasks.' : 'No tasks on this date yet.'}</p>}
+                      {(() => {
+                        const query = taskQuery.trim().toLowerCase();
+                        const eligibleHierarchy = collectTaskHierarchy(eligibleTasks);
+                        const eligibleIdSet = new Set(eligibleTasks.map((t) => t.id));
+                        const rootEligible = eligibleTasks
+                          .filter((task) => !task.parentTaskId || !eligibleIdSet.has(task.parentTaskId))
+                          .sort((a, b) => Number(existingLink(b)) - Number(existingLink(a)));
+                        const filteredRoots = rootEligible.filter((root) => {
+                          if (!query) return true;
+                          if (root.title.toLowerCase().includes(query)) return true;
+                          return (eligibleHierarchy.childrenByParentId.get(root.id) ?? []).some((child) =>
+                            child.title.toLowerCase().includes(query),
+                          );
+                        });
+
+                        if (filteredRoots.length === 0) {
+                          return (
+                            <p className="px-2 py-3 text-xs text-muted-foreground">
+                              {eligibleTasks.length ? 'No matching tasks.' : 'No tasks on this date yet.'}
+                            </p>
+                          );
+                        }
+
+                        const renderEligibleRow = (task: SegmentTask, childrenToPropagate: readonly SegmentTask[], isChild = false) => (
+                          <label
+                            key={task.id}
+                            className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/60 px-3 py-2 text-sm hover:bg-muted/40 has-[:checked]:border-primary/40 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring ${
+                              isChild ? 'ml-5 border-l-2 border-l-primary/35 py-1.5 text-xs' : ''
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isTaskSelected(task)}
+                              className="shrink-0 accent-primary"
+                              onChange={event => {
+                                const linked = event.target.checked;
+                                setTaskChanges(previous => {
+                                  const next = {
+                                    ...previous,
+                                    [task.id]: { taskId: task.id, previousBlockId: previous[task.id]?.previousBlockId ?? task.segmentId ?? '', linked },
+                                  };
+                                  for (const child of childrenToPropagate) {
+                                    next[child.id] = {
+                                      taskId: child.id,
+                                      previousBlockId: previous[child.id]?.previousBlockId ?? child.segmentId ?? '',
+                                      linked,
+                                    };
+                                  }
+                                  return next;
+                                });
+                              }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="break-words font-medium">{task.title}</span>
+                                {isChild && (
+                                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                    Subtask
+                                  </span>
+                                )}
+                              </span>
+                              {task.segmentId && !existingLink(task) && (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  Linked to {task.segmentName || 'another block'} · selecting moves the link
+                                </span>
+                              )}
+                            </span>
+                            {task.status === 'finished' && <span className="text-xs text-muted-foreground">Done</span>}
+                          </label>
+                        );
+
+                        return filteredRoots.flatMap((root) => {
+                          const allChildren = eligibleHierarchy.childrenByParentId.get(root.id) ?? [];
+                          const rootMatches = !query || root.title.toLowerCase().includes(query);
+                          const visibleChildren = rootMatches
+                            ? allChildren
+                            : allChildren.filter((child) => child.title.toLowerCase().includes(query));
+                          return [
+                            renderEligibleRow(root, allChildren, false),
+                            ...visibleChildren.map((child) => renderEligibleRow(child, [], true)),
+                          ];
+                        });
+                      })()}
                     </div>
                   </section>}
                   {linkGoals && <section className="space-y-2 rounded-xl border border-border/60 p-3">

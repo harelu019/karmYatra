@@ -1,5 +1,6 @@
 import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
+import { isActivelyRepeatingTask } from './taskRecurrence';
 import { matchesSmartTaskSearch, parseTaskSearchQuery, type ParsedTaskSearchQuery, type TaskSearchMatchContext } from './taskSearchQuery';
 
 const views = ['all', 'today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
@@ -15,6 +16,7 @@ export const TASK_LIST_WINDOW = 14;
 export const TASK_LIST_PAGE_SIZE = 80;
 export const TASK_SELECTION_LIMIT = 450;
 
+export type TaskListView = typeof views[number];
 export type TaskSortMode = typeof sorts[number];
 export type TaskSortDirection = typeof sortDirections[number];
 export type TaskScheduleFilter = typeof scheduleFilters[number];
@@ -26,8 +28,10 @@ export function isUnscheduledTask(task: Pick<SegmentTask, 'isInbox' | 'dateId'>)
   return Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
 }
 
-export function isRepeatingTask(task: Pick<SegmentTask, 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules'>): boolean {
-  return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+export function isRepeatingTask(
+  task: Pick<SegmentTask, 'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'>,
+): boolean {
+  return isActivelyRepeatingTask(task);
 }
 
 export function selectTaskRange(ids: readonly string[], anchor: string, end: string, selected: ReadonlySet<string>, limit = TASK_SELECTION_LIMIT) {
@@ -354,6 +358,53 @@ export function collectTaskHierarchy(tasks: readonly SegmentTask[]): {
     );
   }
   return { childrenByParentId, childSearchTextByParentId };
+}
+
+/**
+ * Counts active linked child subtasks belonging to any task in `targetIds`
+ * that are not themselves already included in `targetIds`.
+ */
+export function countActiveLinkedChildren(
+  tasks: readonly SegmentTask[],
+  targetIds: readonly string[],
+): number {
+  if (!targetIds.length) return 0;
+  const targetSet = new Set(targetIds);
+  let count = 0;
+  for (const task of tasks) {
+    if (task.deletedAt || !task.parentTaskId) continue;
+    if (targetSet.has(task.parentTaskId) && !targetSet.has(task.id)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export type ParentTrashChildStrategy = 'cascade' | 'orphan';
+
+/**
+ * Resolves the full set of affected IDs and per-task trash/orphan patches
+ * for parent-aware deletion. Cascade keeps child.parentTaskId intact so Undo
+ * restores the hierarchy atomically; orphan promotes children to standalone tasks.
+ */
+export function planTrashHierarchy(
+  tasks: readonly SegmentTask[],
+  targetIds: readonly string[],
+  strategy: ParentTrashChildStrategy = 'orphan',
+): {
+  deletingIds: Set<string>;
+  linkedChildIds: string[];
+  allAffectedIds: string[];
+} {
+  const targetSet = new Set(targetIds);
+  const linkedChildIds = tasks
+    .filter((item) => !item.deletedAt && item.parentTaskId && targetSet.has(item.parentTaskId) && !targetSet.has(item.id))
+    .map((item) => item.id);
+  const deletingIds = new Set(
+    strategy === 'cascade' ? [...targetIds, ...linkedChildIds] : targetIds,
+  );
+  const allAffectedIds = [...new Set([...targetIds, ...linkedChildIds])];
+  return { deletingIds, linkedChildIds, allAffectedIds };
 }
 
 export function overdueTaskReason(task: SegmentTask, todayId: string): string | null {

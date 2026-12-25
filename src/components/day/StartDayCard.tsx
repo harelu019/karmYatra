@@ -31,6 +31,7 @@ import { dayRatingLabel } from '@/utils/dayRating';
 import {
   classifyStartDayPriority,
   filterPriorityTasksByTitleAndCategory,
+  orderPriorityTasksWithSubtasks,
   START_DAY_RECOMMENDED_PRIORITIES,
   toggleStartDayPriority,
 } from '@/utils/startDayPriorities';
@@ -140,6 +141,10 @@ export function StartDayCard({
     [categories],
   );
 
+  const pendingTasksById = useMemo(
+    () => new Map(pendingTodayTasks.map((task) => [task.id, task])),
+    [pendingTodayTasks],
+  );
   const filteredPendingTodayTasks = useMemo(
     () =>
       filterPriorityTasksByTitleAndCategory(
@@ -148,6 +153,10 @@ export function StartDayCard({
         (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
       ),
     [pendingTodayTasks, prioritySearchQuery, categoryById],
+  );
+  const orderedPriorityRows = useMemo(
+    () => orderPriorityTasksWithSubtasks(filteredPendingTodayTasks),
+    [filteredPendingTodayTasks],
   );
   const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 
@@ -444,7 +453,7 @@ export function StartDayCard({
                   </div>
                 ) : (
                   <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                    {filteredPendingTodayTasks.map((task) => {
+                    {orderedPriorityRows.map(({ task, depth, childCount }) => {
                       const { isSelected, isOverLimit } = classifyStartDayPriority(
                         selectedPriorities,
                         task.id,
@@ -452,63 +461,88 @@ export function StartDayCard({
                       );
                       const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
                       const priorityRank = isSelected ? selectedPriorities.indexOf(task.id) + 1 : null;
+                      const orphanParentTitle = depth === 0 && task.parentTaskId
+                        ? pendingTasksById.get(task.parentTaskId)?.title
+                        : undefined;
 
                       return (
-                        <button
+                        <div
                           key={task.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => togglePriority(task.id)}
-                          className={cn(
-                            'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            isOverLimit
-                              ? 'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
-                              : isSelected
-                                ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
-                                : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
-                          )}
+                          className={depth === 1 ? 'ml-2 border-l-2 border-border/60 pl-3' : undefined}
                         >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[13px]">{task.title}</p>
-                            {(category || task.priority) && (
-                              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                                {category && <span>{category.name}</span>}
-                                {category && task.priority && <span aria-hidden="true">·</span>}
-                                {task.priority && <span>P{task.priority}</span>}
-                              </p>
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => togglePriority(task.id)}
+                            className={cn(
+                              'flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              depth === 1 ? 'min-h-10 py-2' : 'min-h-11 py-2.5',
+                              isOverLimit
+                                ? 'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
+                                : isSelected
+                                  ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
+                                  : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
                             )}
-                          </div>
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className={cn('truncate', depth === 1 ? 'text-xs' : 'text-[13px]')}>{task.title}</p>
+                                {depth === 1 && (
+                                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                    Subtask
+                                  </span>
+                                )}
+                                {orphanParentTitle && (
+                                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                    Subtask of “{orphanParentTitle}”
+                                  </span>
+                                )}
+                                {childCount > 0 && (
+                                  <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-muted-foreground">
+                                    {childCount} sub
+                                  </span>
+                                )}
+                              </div>
+                              {(category || task.priority) && (
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                                  {category && <span>{category.name}</span>}
+                                  {category && task.priority && <span aria-hidden="true">·</span>}
+                                  {task.priority && <span>P{task.priority}</span>}
+                                </p>
+                              )}
+                            </div>
 
-                          <div className="flex shrink-0 items-center gap-2.5">
-                            {priorityRank !== null && (
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              {priorityRank !== null && (
+                                <span
+                                  className={cn(
+                                    'font-mono text-[11px] font-semibold tabular-nums',
+                                    isOverLimit ? 'text-rose-600 dark:text-rose-300' : 'text-primary',
+                                  )}
+                                >
+                                  #{priorityRank}
+                                </span>
+                              )}
+                              {task.estimatedMinutes ? (
+                                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  ~{task.estimatedMinutes}m
+                                </span>
+                              ) : null}
                               <span
                                 className={cn(
-                                  'font-mono text-[11px] font-semibold tabular-nums',
-                                  isOverLimit ? 'text-rose-600 dark:text-rose-300' : 'text-primary',
+                                  'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                                  isOverLimit
+                                    ? 'border-rose-500 bg-rose-500 text-white'
+                                    : isSelected
+                                      ? 'border-primary bg-primary text-primary-foreground'
+                                      : 'border-border bg-background/60',
                                 )}
                               >
-                                #{priorityRank}
+                                {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
                               </span>
-                            )}
-                            {task.estimatedMinutes ? (
-                              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                                ~{task.estimatedMinutes}m
-                              </span>
-                            ) : null}
-                            <span
-                              className={cn(
-                                'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
-                                isOverLimit
-                                  ? 'border-rose-500 bg-rose-500 text-white'
-                                  : isSelected
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-border bg-background/60',
-                              )}
-                            >
-                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
-                            </span>
-                          </div>
-                        </button>
+                            </div>
+                          </button>
+                        </div>
                       );
                     })}
                   </div>

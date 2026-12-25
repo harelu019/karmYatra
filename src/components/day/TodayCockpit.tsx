@@ -33,7 +33,7 @@ export function TodayCockpit({
 }: TodayCockpitProps) {
   const { currentDayState, activeDayId: todayId, activeDayRecord: todayRecord, reopenDay } = useDayCycle();
   const completion = useSmoothCompletion();
-  const { todayTasks, toggleTaskStatus, addTask } = useTasks();
+  const { todayTasks, toggleTaskStatus, addTask, addTaskWithSubtasks } = useTasks();
   const { sessions } = useFocusSessions();
 
   // Focus time for today
@@ -232,11 +232,20 @@ export function TodayCockpit({
       {/* Smart Quick Capture Input Inline */}
       <SmartCaptureInput
         captureScope="today-cockpit"
-        placeholder="Quick capture for today: e.g. Draft proposal ~45m #work !1"
+        placeholder="Quick capture for today: e.g. Draft proposal ~45m #work !1 [subtask ~15m]"
         defaultDateId={todayId}
         onAddTask={async (t) => {
           await addTask(t);
           toast.success("Task added to today");
+        }}
+        onAddTaskWithSubtasks={async (parent, subtasks) => {
+          const created = await addTaskWithSubtasks(parent, subtasks);
+          toast.success(
+            subtasks.length
+              ? `Task and ${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'} added`
+              : "Task added to today",
+          );
+          return created;
         }}
       />
     </div>

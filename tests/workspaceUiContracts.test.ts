@@ -254,8 +254,8 @@ test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon to
   assert.match(endDay, /Carry All to Tomorrow/);
   assert.match(endDay, /buildBulkTaskTriage/);
   assert.doesNotMatch(endDay, /day-review-bento-break/);
-  assert.match(endDay, /<DayReviewGrid>\{pendingTasks\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
-  assert.match(endDay, /<DayReviewGrid>\{completedTasks\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
+  assert.match(endDay, /<DayReviewGrid>\{(?:rootPendingTasks|pendingTasks)\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
+  assert.match(endDay, /<DayReviewGrid>\{(?:rootCompletedTasks|completedTasks)\.map\(renderReviewTaskCard\)\}<\/DayReviewGrid>/);
 
   const habitIcon = read('src/components/habits/HabitIcon.tsx');
   assert.match(habitIcon, /const DEFAULT_HABIT_ICON_TONE = 'text-primary'/);

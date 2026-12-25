@@ -63,9 +63,13 @@ test('readCaptureDraft rejects expired or malformed drafts and accepts valid one
   assert.equal(readCaptureDraft(key), null);
 });
 
-test('readCaptureDefaults and reusableCaptureFields strip notes and non-date dateIds', () => {
+test('readCaptureDefaults and reusableCaptureFields strip notes, recurrence, and non-date dateIds', () => {
   const storage = installLocalStorage();
-  storage.setItem(captureDefaultsKey('u1'), JSON.stringify({ priority: 3, estimatedMinutes: 25 }));
+  storage.setItem(captureDefaultsKey('u1'), JSON.stringify({
+    priority: 3,
+    estimatedMinutes: 25,
+    recurrence: { type: 'daily' },
+  }));
   assert.deepEqual(readCaptureDefaults('u1'), { priority: 3, estimatedMinutes: 25 });
 
   storage.setItem(captureDefaultsKey('u1'), '{bad json');
@@ -77,7 +81,7 @@ test('readCaptureDefaults and reusableCaptureFields strip notes and non-date dat
   );
   assert.deepEqual(
     reusableCaptureFields({ dateId: '2026-12-24', notes: 'ignored', recurrence: { type: 'weekdays' } }),
-    { dateId: '2026-12-24', recurrence: { type: 'weekdays' } },
+    { dateId: '2026-12-24' },
   );
   assert.deepEqual(
     reusableCaptureFields({ recurrence: { type: 'interval', intervalDays: 0 } }),

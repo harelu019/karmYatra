@@ -13,6 +13,7 @@ import { toast } from '@/lib/toast';
 export interface UsePowerballTaskActionsOptions {
   fallbackDateId?: string;
   onNotice?: (message: string) => void;
+  onMoveToTomorrow?: (taskId: string, tomorrowId: string, commitMove: () => Promise<void>) => Promise<void>;
 }
 
 export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions = {}) {
@@ -33,6 +34,7 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
     tasksApi,
     fallbackDateId: options.fallbackDateId,
     onNotice: options.onNotice,
+    onMoveToTomorrow: options.onMoveToTomorrow,
   });
   latest.current = {
     todayId,
@@ -43,6 +45,7 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
     tasksApi,
     fallbackDateId: options.fallbackDateId,
     onNotice: options.onNotice,
+    onMoveToTomorrow: options.onMoveToTomorrow,
   };
 
   const notify = useCallback((message: string, kind: 'info' | 'success' = 'info') => {
@@ -86,7 +89,12 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
       if (action.zone === 'tomorrow') {
         const tomorrowId = shiftTaskDate(activeTodayId, 1);
         if (!tomorrowId) return;
-        await api.moveTaskDate(taskId, tomorrowId);
+        const commitMove = () => api.moveTaskDate(taskId, tomorrowId);
+        if (latest.current.onMoveToTomorrow) {
+          await latest.current.onMoveToTomorrow(taskId, tomorrowId, commitMove);
+        } else {
+          await commitMove();
+        }
         notify('Moved to Tomorrow.');
         return;
       }

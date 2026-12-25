@@ -7,6 +7,25 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.35] - 2026-12-25
+
+### Added
+- **Inline `[subtask]` bracket syntax** in Quick Capture and Smart Capture: create parent tasks and multiple child subtasks in a single flow, inheriting planned date and category with real-time recognized chips and atomic undo.
+- **Subtask navigation stack & inspector drilldown**: click any subtask in Task Details to inspect and edit its properties, retaining an exact scroll position and trigger focus when navigating back to the parent task.
+- **Automated Discover & Release GitHub Actions workflow** (`discover.yml`): automatically detects newer version bumps on `main`, checks for existing GitHub releases, prevents duplicate builds, and triggers the desktop release workflow seamlessly.
+- **Subtask creation in Task Details**: adding subtasks in the task details inspector now creates first-class linked child tasks accessible across Focus task queues and scheduling views.
+
+### Changed
+- **Unified subtask row styling**: standardized height, rounded corners, borders, and drag handles across both linked child tasks and checklist items for a cohesive visual structure.
+- **Untracked time allocation navigation**: promoted **Break** to a first-class parent navigation tab alongside Task, Habit, and Goal; excluded wishlist goals from active time allocation.
+- **Focus task picker subtask visibility**: subtasks now display parent task badges and titles inside the Focus Now queue selector.
+- **Desktop Release workflow**: added `workflow_call` support so Discover delegates cleanly to the existing release pipeline while keeping reproducible `npm ci` installs.
+
+### Fixed
+- **Snappy Delete & Move-to-Tomorrow row exit animations**: replaced abrupt DOM rebuilds and page scroll jumps with smooth exponential-out opacity decay and slot collapse transitions that preserve viewport scroll position and keyboard focus.
+- **Recurring schedule clearing reliability**: resetting a repeating task to "Never" now defaults to converting the entire series to a standard one-time task, preventing phantom reoccurrences.
+- **Parent task trash hierarchy**: deleting a parent task with linked children now prompts the user with an explicit cascade-vs-orphan choice, safeguarding subtasks.
+
 ## [1.19.32] - 2026-12-24
 
 ### Added

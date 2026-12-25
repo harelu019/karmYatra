@@ -8,6 +8,7 @@ interface DayReviewItemProps {
   detail?: ReactNode;
   marker?: ReactNode;
   actions?: ReactNode;
+  children?: ReactNode;
   className?: string;
   completed?: boolean;
   completing?: boolean;
@@ -33,6 +34,7 @@ export function DayReviewItem({
   detail,
   marker,
   actions,
+  children,
   className,
   completed,
   completing,
@@ -43,7 +45,7 @@ export function DayReviewItem({
 }: DayReviewItemProps) {
   const noteText = notes?.trim();
   const textLength = title.trim().length + (noteText?.length ?? 0);
-  const size = textLength > 200 ? 'wide' : textLength > 64 ? 'medium' : 'compact';
+  const size = children || textLength > 200 ? 'wide' : textLength > 64 ? 'medium' : 'compact';
 
   return (
     <li
@@ -78,6 +80,7 @@ export function DayReviewItem({
           {notes}
         </p>
       )}
+      {children}
       {actions && <div className="flex min-w-0 flex-wrap gap-1.5 pt-3">{actions}</div>}
     </li>
   );

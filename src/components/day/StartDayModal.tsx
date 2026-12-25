@@ -22,6 +22,7 @@ import { dayRatingLabel } from "../../utils/dayRating";
 import {
   classifyStartDayPriority,
   filterPriorityTasksByTitleAndCategory,
+  orderPriorityTasksWithSubtasks,
   START_DAY_RECOMMENDED_PRIORITIES,
   toggleStartDayPriority,
 } from "../../utils/startDayPriorities";
@@ -58,6 +59,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     () => todayTasks.filter((task) => task.status === 'pending' && !task.deletedAt),
     [todayTasks],
   );
+  const pendingTasksById = useMemo(
+    () => new Map(pendingTodayTasks.map((task) => [task.id, task])),
+    [pendingTodayTasks],
+  );
   const filteredPendingTodayTasks = useMemo(
     () =>
       filterPriorityTasksByTitleAndCategory(
@@ -66,6 +71,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
         (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
       ),
     [pendingTodayTasks, prioritySearchQuery, categoryById],
+  );
+  const orderedPriorityRows = useMemo(
+    () => orderPriorityTasksWithSubtasks(filteredPendingTodayTasks),
+    [filteredPendingTodayTasks],
   );
   const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 

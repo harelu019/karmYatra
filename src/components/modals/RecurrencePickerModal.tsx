@@ -315,9 +315,18 @@ export function RecurrencePickerModal({
         )}
 
         {/* Human-Readable Live Summary */}
-        <div className="p-3 rounded-2xl border border-border/60 bg-muted/30 flex items-center gap-2 text-xs">
-          <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
-          <span className="text-foreground font-medium">{previewText}</span>
+        <div className="p-3 rounded-2xl border border-border/60 bg-muted/30 flex items-start gap-2 text-xs">
+          <Sparkles className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <span className="text-foreground font-medium block">{previewText}</span>
+            {initialRecurrence && (
+              <span className="text-[11px] text-muted-foreground block">
+                {type === 'none'
+                  ? 'Saving Never converts this repeating series into a normal one-time task.'
+                  : 'Click Clear / Never to stop repeating and turn this series into a one-time task.'}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Action Buttons */}

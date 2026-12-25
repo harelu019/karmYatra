@@ -11,6 +11,7 @@ import { formatDurationSeconds } from '@/utils/focusTime';
 import type { SegmentTask } from '@/types/tasks';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
+import { orderPriorityTasksWithSubtasks } from '@/utils/startDayPriorities';
 import type { HabitDefinition, HabitState, TimeSegment } from '@/types/habits';
 
 const DAY_MINUTES = 1440;
@@ -54,8 +55,13 @@ export function ScheduleSegmentCard({
   const showHabits = height >= (showCapacity ? 90 : 73) && habits.length > 0;
   const rows = Math.max(0, Math.floor((height - 54 - (showCapacity ? 15 : 0) - (showHabits ? 22 : 0)) / 26));
   const displayTasks = showCompleted ? tasks : tasks.filter(({ task }) => task.status !== 'finished');
-  const visibleTasks = displayTasks.slice(0, displayTasks.length > rows && rows > 1 ? rows - 1 : rows);
-  const hiddenTasks = displayTasks.length - visibleTasks.length;
+  const entryByTaskId = new Map(displayTasks.map((entry) => [entry.task.id, entry]));
+  const orderedTasks = orderPriorityTasksWithSubtasks(displayTasks.map((entry) => entry.task)).map((row) => ({
+    entry: entryByTaskId.get(row.task.id)!,
+    isSubtask: row.depth === 1,
+  }));
+  const visibleTasks = orderedTasks.slice(0, orderedTasks.length > rows && rows > 1 ? rows - 1 : rows);
+  const hiddenTasks = orderedTasks.length - visibleTasks.length;
   const details = [times, capacityLabel, habits.map(habit => habit.name).join(', '),
     tasks.map(({ task }) => task.title).join(', '), goalTitles.join(', ')].filter(Boolean).join(' · ');
 
@@ -133,9 +139,9 @@ export function ScheduleSegmentCard({
           {habits.length > 4 && <span>+{habits.length - 4}</span>}
         </div>}
         {visibleTasks.length > 0 && <div className="schedule-block-tasks">
-          {visibleTasks.map(({ task, reason }) => {
+          {visibleTasks.map(({ entry: { task, reason }, isSubtask }) => {
             const done = completion.isCompleting(task.id) || (!completion.isReopening(task.id) && task.status === 'finished');
-            return <div key={task.id} className="schedule-block-task" data-block-control>
+            return <div key={task.id} className={`schedule-block-task ${isSubtask ? 'pl-3.5 opacity-90' : ''}`} data-block-control>
               <button type="button" className="grid size-5 shrink-0 place-items-center rounded-full" role="checkbox"
                 aria-checked={done} disabled={completion.isSaving(task.id)}
                 aria-label={`${done ? 'Reopen' : 'Complete'} ${task.title}`}

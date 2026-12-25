@@ -2,15 +2,11 @@ import type { TimeSegment } from '@/types/habits';
 import type { SegmentTask } from '@/types/tasks';
 import { blockMinutes, blockSlot } from './dailyBlockTime';
 import { SCHEDULE_TASK_FALLBACK_MINUTES } from './blockTrackingTasks';
-import { getTaskSeriesId } from './taskRecurrence';
+import { getTaskSeriesId, isActivelyRepeatingTask } from './taskRecurrence';
 
 export interface RecurringBlockSuggestion {
   taskIds: string[];
   blocks: TimeSegment[];
-}
-
-function isRecurringTask(task: SegmentTask): boolean {
-  return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length);
 }
 
 export function recurringBlockSuggestions(
@@ -23,7 +19,7 @@ export function recurringBlockSuggestions(
 
   const templateMap = new Map<string, { templateIds: Set<string>; names: Set<string> }>();
   for (const task of storedTasks) {
-    if (task.deletedAt || task.isInbox || !isRecurringTask(task)) continue;
+    if (task.deletedAt || task.isInbox || !isActivelyRepeatingTask(task)) continue;
     if (!task.segmentId && !task.segmentName && !task.segmentTemplateId && !task.linkedTemplateId) continue;
     const seriesId = getTaskSeriesId(task);
     let entry = templateMap.get(seriesId);
@@ -46,7 +42,7 @@ export function recurringBlockSuggestions(
       || task.isInbox
       || task.segmentId
       || task.status !== 'pending'
-      || !isRecurringTask(task)
+      || !isActivelyRepeatingTask(task)
     ) {
       continue;
     }

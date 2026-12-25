@@ -13,6 +13,8 @@ import {
   getRecurringDeadline,
   getRecurrenceOccurrenceId,
   getTaskSeriesId,
+  isActivelyRepeatingTask,
+  isPartOfRecurrenceSeries,
   mergeRecurrenceFieldChanges,
   projectRecurringTasks,
   replaceRecurringSeriesRules,
@@ -91,7 +93,7 @@ function createTaskReader(context: TaskCommandContext, transaction: ApplicationT
   const known = new Set(cached.map((task) => task.id));
   const series = new Map<string, SegmentTask[]>();
   for (const task of cached) {
-    if (!isRepeating(task)) continue;
+    if (!isPartOfRecurrenceSeries(task)) continue;
     const id = getTaskSeriesId(task);
     const group = series.get(id);
     if (group) group.push(task);
@@ -182,7 +184,7 @@ async function findNextTasks(
 ) {
   const finished = [...patches].flatMap(([id, patch]) => {
     const task = records.get(id)?.task;
-    return patch.status === 'finished' && task && (task.recurrence || task.recurrenceSeriesId || task.recurrenceRules)
+    return patch.status === 'finished' && task && isPartOfRecurrenceSeries(task)
       ? [task] : [];
   });
   if (!finished.length) return [];
@@ -241,7 +243,7 @@ export async function commitTaskChanges(
       if (!record) throw new Error('A selected task is no longer available.');
       const changed = changedFields(record.task, patch);
       const seriesId = getTaskSeriesId(record.task);
-      if (options.captureOccurrenceEdits && isRepeating(record.task)
+      if (options.captureOccurrenceEdits && isPartOfRecurrenceSeries(record.task)
         && occurrenceEditFields.some((field) => field in changed)) {
         Object.assign(changed, captureOccurrenceEdits(record.task, await reader.read(seriesId), changed));
       }
@@ -269,15 +271,13 @@ export function commitTaskStatuses(
   { spawnNext: status === 'finished' });
 }
 
-const isRepeating = (task: SegmentTask) => Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
-
 async function assertRecurringMovesAllowed(
   context: TaskCommandContext,
   transaction: ApplicationTransaction,
   tasks: SegmentTask[],
   dateId: string,
 ) {
-  const moving = tasks.filter((task) => task.dateId !== dateId && task.status === 'pending' && isRepeating(task));
+  const moving = tasks.filter((task) => task.dateId !== dateId && task.status === 'pending' && isPartOfRecurrenceSeries(task));
   if (!moving.length) return;
   const seriesIds = new Set(moving.map(getTaskSeriesId));
   if (seriesIds.size !== moving.length) {
@@ -343,12 +343,13 @@ export async function commitRecurringSeriesChange(
   const now = new Date().toISOString();
   return taskTransaction(context, async (transaction) => {
     const reader = createTaskReader(context, transaction);
-    const { records, patches } = await planRecurringSeriesChange(reader, context.todayId, seriesId, normalized, effectiveDate, occurrence);
+    const { records, patches } = await planRecurringSeriesChange(reader, context.todayId, now, seriesId, normalized, effectiveDate, occurrence);
     for (const [id, patch] of patches) {
       const changed = changedFields(records.get(id)!.task, patch);
       if (Object.keys(changed).length) patches.set(id, changed);
       else patches.delete(id);
     }
+    assertTaskWriteLimit(patches.size);
     assertWorkspace(context);
     return {
       uid: context.workspaceUid, label: 'Repeat schedule updated',
@@ -357,9 +358,22 @@ export async function commitRecurringSeriesChange(
   });
 }
 
+const clearRecurrenceMetadataPatch: TaskPatch = {
+  recurrence: undefined,
+  recurrenceSeriesId: undefined,
+  recurrenceRules: undefined,
+  recurrenceFieldChanges: undefined,
+  recurrenceFieldOverrides: undefined,
+  recurrenceException: undefined,
+  recurrenceDateId: undefined,
+  recurrenceCarry: undefined,
+  recurrencePurgedDates: undefined,
+};
+
 async function planRecurringSeriesChange(
   reader: ReturnType<typeof createTaskReader>,
   todayId: string,
+  now: string,
   seriesId: string,
   normalized: TaskRecurrence | null,
   effectiveDate: string | 'series',
@@ -367,7 +381,7 @@ async function planRecurringSeriesChange(
 ) {
   const root = await reader.read(seriesId);
   if (!root || getTaskSeriesId(root) !== seriesId) throw new Error('This recurring series is no longer available.');
-  if (!isRepeating(root) && !normalized) {
+  if (!isPartOfRecurrenceSeries(root) && !normalized) {
     return { records: new Map<string, TaskRecord>(), patches: new Map<string, TaskPatch>() };
   }
   const selected = occurrence?.taskId === seriesId ? { task: root, saved: true }
@@ -381,6 +395,52 @@ async function planRecurringSeriesChange(
   const rootPatch: TaskPatch = { recurrenceSeriesId: seriesId };
   const records = new Map<string, TaskRecord>([[seriesId, { task: root, saved: true }]]);
   const patches = new Map<string, TaskPatch>([[seriesId, rootPatch]]);
+
+  // Converting an entire series back into a normal one-time task strips every repeat marker
+  // and safely cleans up uncustomized future pending copies so the task never reappears.
+  if (!normalized && (occurrence?.scope === 'series' || (!occurrence && effectiveDate === 'series'))) {
+    const memberIds = new Set<string>(
+      reader.cached
+        .filter((item) => !item.deletedAt && getTaskSeriesId(item) === seriesId)
+        .map((item) => item.id),
+    );
+    if (todayId) {
+      try { memberIds.add(getRecurrenceOccurrenceId(seriesId, todayId)); } catch { /* ignore invalid date */ }
+    }
+    memberIds.delete(seriesId);
+    if (selected) records.set(selected.task.id, selected);
+    const loaded = await Promise.all([...memberIds].map(async (id) => ({ id, task: await reader.read(id) })));
+    for (const { id, task: member } of loaded) {
+      if (member && !member.deletedAt && getTaskSeriesId(member) === seriesId) {
+        records.set(id, { task: member, saved: true });
+      }
+    }
+
+    const keepId = selected?.task.id
+      ?? (root.status === 'pending' && !root.deletedAt ? root.id : undefined)
+      ?? [...records.values()].find((r) => r.saved && r.task.status === 'pending' && !r.task.deletedAt)?.task.id
+      ?? seriesId;
+
+    patches.set(seriesId, { ...clearRecurrenceMetadataPatch });
+    for (const [id, record] of records) {
+      if (id === seriesId) continue;
+      if (!record.saved && id !== keepId) continue;
+      const member = record.task;
+      const isDuplicatePendingCopy =
+        id !== keepId
+        && member.status === 'pending'
+        && !member.deletedAt
+        && member.dateId >= todayId
+        && member.dateId === getOccurrenceDate(member)
+        && !member.recurrenceException;
+      patches.set(id, {
+        ...clearRecurrenceMetadataPatch,
+        ...(isDuplicatePendingCopy ? { deletedAt: now } : {}),
+      });
+    }
+    return { records, patches };
+  }
+
   if (selected && occurrence?.scope === 'occurrence') {
     // Snapshot the canonical rule before changing a root occurrence's rule.
     rootPatch.recurrenceRules = root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []);
@@ -393,7 +453,19 @@ async function planRecurringSeriesChange(
   } else {
     const date = selected && occurrence?.scope === 'future' ? getOccurrenceDate(selected.task) : effectiveDate;
     if (date !== 'series' && normalized && date < anchor) throw new Error('Choose an effective date on or after the series start.');
-    rootPatch.recurrenceRules = replaceRecurringSeriesRules(root, normalized, date, todayId);
+    const nextRules = replaceRecurringSeriesRules(root, normalized, date, todayId);
+    rootPatch.recurrenceRules = nextRules;
+    if (!normalized) {
+      if (selected && selected.task.id !== seriesId) {
+        records.set(selected.task.id, selected);
+        patches.set(selected.task.id, { ...patches.get(selected.task.id), recurrence: undefined });
+      }
+      if (!isActivelyRepeatingTask({ ...root, recurrenceRules: nextRules })) {
+        rootPatch.recurrence = undefined;
+      }
+    } else if (date === 'series' || date <= anchor) {
+      rootPatch.recurrence = normalized;
+    }
   }
   return { records, patches };
 }
@@ -654,7 +726,7 @@ export async function commitBulkTaskEdits(
     const moving = dateId ? await getTaskMoveFields(context, transaction, selected.map(({ task }) => task), dateId, false) : undefined;
     const groups = new Map<string, SegmentTask[]>();
     for (const { task } of selected) {
-      if (isRepeating(task)) {
+      if (isActivelyRepeatingTask(task) || (scope !== undefined && isPartOfRecurrenceSeries(task))) {
         const seriesId = getTaskSeriesId(task);
         const group = groups.get(seriesId);
         if (group) group.push(task);
@@ -665,6 +737,7 @@ export async function commitBulkTaskEdits(
           const anchor = applyPatch(task, moving?.get(task.id) ?? {});
           assertTaskDate(getOccurrenceDate(anchor), 'series start date');
           changes.recurrenceSeriesId = task.id;
+          changes.recurrence = rule;
           changes.recurrenceRules = replaceRecurringSeriesRules(anchor, rule, 'series', context.todayId);
         }
         merge(task.id, changes);
@@ -681,7 +754,7 @@ export async function commitBulkTaskEdits(
         fields: Object.keys(patch).length
           ? await planRecurringTaskEdits(reader, context.todayId, task.id, patch, scope, undefined, true) : undefined,
         rule: rule === undefined ? undefined : await planRecurringSeriesChange(
-          reader, context.todayId, seriesId, rule, 'series', { taskId: task.id, scope },
+          reader, context.todayId, now, seriesId, rule, 'series', { taskId: task.id, scope },
         ),
       }));
     });

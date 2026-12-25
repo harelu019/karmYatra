@@ -7,6 +7,7 @@ import type { SegmentTask } from '@/types/tasks';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { getFirestoreNetworkPaused } from '@/lib/firebaseNetwork';
 import { deviceStateStorage } from '@/lib/storage/deviceState';
+import { getOccurrenceDate, isPartOfRecurrenceSeries } from '@/utils/taskRecurrence';
 
 export async function purgeTrashedTask(uid: string, id: string, expectedDeletedAt: string) {
   if (uid !== LOCAL_WORKSPACE_UID && ((typeof navigator !== 'undefined' && !navigator.onLine) || getFirestoreNetworkPaused())) {
@@ -40,9 +41,15 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
     if (active?.taskId === id || active?.taskWork?.some(part => part.taskId === id)) {
       throw new Error('Finish the linked Focus session before permanently deleting this task.');
     }
+    const seriesMember = isPartOfRecurrenceSeries(task);
+    const seriesId = seriesMember ? (task.recurrenceSeriesId ?? task.recurrence?.parentSeriesId ?? id) : '';
+    const seriesRootRef = seriesMember && seriesId && seriesId !== id
+      ? doc(db, 'users', uid, 'segmentTasks', seriesId)
+      : undefined;
     const goalRef = task.goalId ? doc(db, 'users', uid, 'goals', task.goalId) : undefined;
-    const [goal, ...currentSessions] = await Promise.all([
+    const [goal, seriesRootDoc, ...currentSessions] = await Promise.all([
       goalRef ? tx.get(goalRef) : undefined,
+      seriesRootRef ? tx.get(seriesRootRef) : undefined,
       ...linked.map(session => tx.get(session.ref)),
     ]);
     if (goalRef && goal?.exists()) tx.update(goalRef, new FieldPath('workHistory', `task:${id}`), deleteField());
@@ -57,12 +64,19 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
         taskAttributions: (session.taskAttributions ?? []).filter(part => part.taskId !== id),
       });
     }
-    if (task.recurrenceSeriesId || task.recurrence || task.recurrenceRules) {
+    if (seriesMember) {
+      const slotDate = getOccurrenceDate({ id, dateId: task.dateId, recurrenceDateId: task.recurrenceDateId });
+      // Keep the slot date on the active series root so projections stay suppressed even after this tombstone ages out of hot queries.
+      const seriesRoot = seriesRootDoc?.data() as SegmentTask | undefined;
+      if (seriesRootRef && seriesRootDoc?.exists() && seriesRoot && !seriesRoot.purged && slotDate) {
+        const mergedDates = [...new Set([...(seriesRoot.recurrencePurgedDates ?? []), slotDate])];
+        tx.update(seriesRootRef, { recurrencePurgedDates: mergedDates });
+      }
       // Keep only the recurrence slot so materialization cannot recreate a purged occurrence.
       tx.set(taskRef, {
         id, purged: true, title: '', status: 'dropped',
         dateId: task.dateId, createdAt: task.createdAt, deletedAt: expectedDeletedAt,
-        recurrenceSeriesId: task.recurrenceSeriesId ?? task.recurrence?.parentSeriesId ?? id,
+        recurrenceSeriesId: seriesId || id,
         ...(task.recurrenceDateId ? { recurrenceDateId: task.recurrenceDateId } : {}),
       });
     } else tx.delete(taskRef);

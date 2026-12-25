@@ -3,7 +3,7 @@ import { toast } from "@/lib/toast";
 import { format, subDays, subMonths, subWeeks } from 'date-fns';
 import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
-import { taskDuplicateInput } from '@/utils/taskDuplicate';
+import { taskDuplicateInput, taskDuplicateWithSubtasksInput } from '@/utils/taskDuplicate';
 import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
@@ -49,6 +49,8 @@ import {
   findMissingRecurringOccurrencesForToday,
   projectRecurringTasks,
   getTaskSeriesId,
+  isActivelyRepeatingTask,
+  isPartOfRecurrenceSeries,
 } from '../utils/taskRecurrence';
 
 import {
@@ -76,7 +78,7 @@ import {
   type TaskPatch,
 } from '../utils/taskCommandRules';
 import type { TaskUndoAction, TaskUndoSideEffect } from '../utils/taskRecovery';
-import { compareTaskManualOrder, isUnscheduledTask, taskTimestamp } from '../utils/taskLists';
+import { compareTaskManualOrder, isUnscheduledTask, planTrashHierarchy, taskTimestamp, type ParentTrashChildStrategy } from '../utils/taskLists';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 export type { TaskEdits } from '../utils/taskCommandRules';
 
@@ -115,6 +117,10 @@ export interface UseTasksReturn {
   acquireFullHistory: () => HistoryLease<SegmentTask[]>;
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
+  addTaskWithSubtasks: (
+    parent: NewSegmentTask,
+    subtasks: readonly NewSegmentTask[],
+  ) => Promise<{ parent: SegmentTask; subtasks: SegmentTask[] } | void>;
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => Promise<void>;
   reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<boolean>;
@@ -130,7 +136,7 @@ export interface UseTasksReturn {
   setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
   setTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
-  deleteTask: (taskId: string) => Promise<void>;
+  deleteTask: (taskId: string, options?: { childStrategy?: ParentTrashChildStrategy }) => Promise<void>;
   assignTaskToTodaySegment: (taskId: string, segmentId: string, segmentName: string) => Promise<void>;
   // Subtasks
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
@@ -151,7 +157,7 @@ export interface UseTasksReturn {
     prepareBlockWrite: (transaction: ApplicationTransaction) => Promise<() => void>,
   ) => Promise<void>;
   applyRecurringBlockSuggestion: (taskIds: string[], dateId: string, blockId: string) => Promise<void>;
-  bulkDelete: (taskIds: string[]) => Promise<void>;
+  bulkDelete: (taskIds: string[], options?: { childStrategy?: ParentTrashChildStrategy }) => Promise<void>;
   // Templates
   saveTaskAsTemplate: (taskId: string) => Promise<TaskTemplate>;
   addTaskFromTemplate: (templateId: string, targetDateId?: string) => Promise<void>;
@@ -471,26 +477,29 @@ function useTasksState(): UseTasksReturn {
     };
   }, [uid, loading, storedTasks, todayId]);
 
-  const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
-    if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
+  const buildTaskDataPayload = (task: NewSegmentTask, fallbackOrder?: number): Record<string, unknown> => {
     const title = normalizeTaskTitle(task.title, settings.autoCapitalizeTasks);
     if (!title) throw new Error('Enter a task title.');
-    const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-
     const isInbox = Boolean(task.isInbox || task.dateId === 'inbox');
     const dateId = isInbox ? 'inbox' : (task.dateId || todayId);
     if (!isInbox) assertTaskDate(dateId);
     taskEditFields({ dueDate: task.dueDate, scheduledTime: isInbox ? undefined : task.scheduledTime }, false);
     const recurrence = !isInbox && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
-    const dateTasks = tasks.filter((existing) =>
-      isInbox ? (existing.isInbox || existing.dateId === 'inbox') : (existing.dateId === dateId && !existing.isInbox),
-    );
-    const nextOrder = dateTasks.reduce(
-      (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
-      0
-    ) - 1;
+    const computedOrder = typeof task.order === 'number'
+      ? task.order
+      : typeof fallbackOrder === 'number'
+        ? fallbackOrder
+        : (() => {
+            const dateTasks = tasks.filter((existing) =>
+              isInbox ? (existing.isInbox || existing.dateId === 'inbox') : (existing.dateId === dateId && !existing.isInbox),
+            );
+            return dateTasks.reduce(
+              (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
+              0,
+            ) - 1;
+          })();
 
-    const data: Record<string, unknown> = {
+    return {
       segmentId: isInbox ? '' : (task.segmentId || ''),
       segmentName: isInbox ? '' : (task.segmentName || ''),
       dateId,
@@ -509,7 +518,7 @@ function useTasksState(): UseTasksReturn {
       ...(Array.isArray(task.tags) ? { tags: task.tags } : {}),
       ...(recurrence ? { recurrence } : {}),
       ...(task.templateId ? { templateId: task.templateId } : {}),
-      order: typeof task.order === 'number' ? task.order : nextOrder,
+      order: computedOrder,
       ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
       ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
       ...(!isInbox && task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
@@ -520,6 +529,12 @@ function useTasksState(): UseTasksReturn {
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),
     };
+  };
+
+  const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
+    if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
+    const tasksRef = collection(db, 'users', uid, 'segmentTasks');
+    const data = buildTaskDataPayload(task);
 
     const docRef = await addDoc(tasksRef, data);
     const newTask: SegmentTask = {
@@ -528,7 +543,7 @@ function useTasksState(): UseTasksReturn {
     } as SegmentTask;
 
     setTasks((prev) => {
-      if (prev.some((task) => task.id === newTask.id)) return prev;
+      if (prev.some((existing) => existing.id === newTask.id)) return prev;
       const updated = [newTask, ...prev];
       if (uid) localCache.set(uid, 'segmentTasks', updated);
       return updated;
@@ -537,11 +552,118 @@ function useTasksState(): UseTasksReturn {
     return newTask;
   };
 
+  const addTaskWithSubtasks = async (
+    parentInput: NewSegmentTask,
+    subtaskInputs: readonly NewSegmentTask[],
+  ): Promise<{ parent: SegmentTask; subtasks: SegmentTask[] } | void> => {
+    if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
+    if (!subtaskInputs.length) {
+      const parent = await addTask(parentInput);
+      return parent ? { parent, subtasks: [] } : undefined;
+    }
+
+    const tasksRef = collection(db, 'users', uid, 'segmentTasks');
+    const parentRef = doc(tasksRef);
+    const parentData = buildTaskDataPayload(parentInput);
+    const parentTask = { id: parentRef.id, ...parentData } as SegmentTask;
+
+    const entries: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; task: SegmentTask }> = [
+      { ref: parentRef, data: parentData, task: parentTask },
+    ];
+    const childTasks: SegmentTask[] = [];
+    for (let index = 0; index < subtaskInputs.length; index++) {
+      const childRef = doc(tasksRef);
+      const childData = buildTaskDataPayload(
+        { ...subtaskInputs[index], parentTaskId: parentRef.id },
+        index,
+      );
+      const childTask = { id: childRef.id, ...childData } as SegmentTask;
+      childTasks.push(childTask);
+      entries.push({ ref: childRef, data: childData, task: childTask });
+    }
+
+    for (let offset = 0; offset < entries.length; offset += 450) {
+      const batch = writeBatch(db);
+      for (const entry of entries.slice(offset, offset + 450)) {
+        batch.set(entry.ref, entry.data);
+      }
+      await batch.commit();
+    }
+
+    const createdTasks = entries.map((entry) => entry.task);
+    const createdIds = createdTasks.map((item) => item.id);
+    setTasks((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id));
+      const additions = createdTasks.filter((item) => !existingIds.has(item.id));
+      if (!additions.length) return prev;
+      const updated = [...additions, ...prev];
+      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      return updated;
+    });
+
+    const createdIdSet = new Set(createdIds);
+    const workspaceId = uid;
+    rememberUndo({
+      uid: workspaceId,
+      label: `Added task with ${childTasks.length} ${childTasks.length === 1 ? 'subtask' : 'subtasks'}`,
+      changes: [],
+      sideEffect: {
+        undo: async () => {
+          if (activeUid.current !== workspaceId) return;
+          const deletedAt = new Date().toISOString();
+          const targetIds = createdIds.filter((id) => {
+            const current = latestTasks.current.find((item) => item.id === id);
+            return Boolean(current && !current.purged);
+          });
+          for (let offset = 0; offset < targetIds.length; offset += 450) {
+            const batch = writeBatch(db);
+            for (const id of targetIds.slice(offset, offset + 450)) {
+              batch.update(doc(db, 'users', workspaceId, 'segmentTasks', id), { deletedAt });
+            }
+            await batch.commit();
+          }
+          setTasks((prev) => {
+            const updated = prev.map((item) =>
+              createdIdSet.has(item.id) && !item.purged ? { ...item, deletedAt } : item,
+            );
+            localCache.set(workspaceId, 'segmentTasks', updated);
+            return updated;
+          });
+        },
+        redo: async () => {
+          if (activeUid.current !== workspaceId) return;
+          const targetIds = createdIds.filter((id) => {
+            const current = latestTasks.current.find((item) => item.id === id);
+            return Boolean(current && !current.purged);
+          });
+          for (let offset = 0; offset < targetIds.length; offset += 450) {
+            const batch = writeBatch(db);
+            for (const id of targetIds.slice(offset, offset + 450)) {
+              batch.update(doc(db, 'users', workspaceId, 'segmentTasks', id), { deletedAt: deleteField() });
+            }
+            await batch.commit();
+          }
+          setTasks((prev) => {
+            const updated = prev.map((item) => {
+              if (!createdIdSet.has(item.id) || item.purged) return item;
+              const { deletedAt: _removed, ...rest } = item;
+              return rest as SegmentTask;
+            });
+            localCache.set(workspaceId, 'segmentTasks', updated);
+            return updated;
+          });
+        },
+      },
+    });
+
+    return { parent: parentTask, subtasks: childTasks };
+  };
+
   const getTaskById = useCallback((taskId: string): SegmentTask | undefined => {
     const existing = storedById.get(taskId);
     if (existing?.deletedAt) return undefined;
     if (existing) {
-      if (existing.recurrence || existing.recurrenceSeriesId || existing.recurrenceRules) {
+      if (isPartOfRecurrenceSeries(existing)) {
         return projectRecurringTasks(storedTasks, [existing.dateId], todayId, false)
           .find((task) => task.id === taskId) ?? existing;
       }
@@ -557,6 +679,17 @@ function useTasksState(): UseTasksReturn {
     if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
     const task = getTaskById(taskId);
     if (!task) throw new Error('This task is no longer available.');
+    if (task.parentTaskId) {
+      return addTask(taskDuplicateInput(task, { preserveParentTaskId: true }));
+    }
+    const childTasks = tasks
+      .filter((item) => !item.deletedAt && item.parentTaskId === task.id)
+      .sort(compareTaskManualOrder);
+    if (childTasks.length > 0) {
+      const { parent, subtasks } = taskDuplicateWithSubtasksInput(task, childTasks);
+      const created = await addTaskWithSubtasks(parent, subtasks);
+      return created?.parent;
+    }
     return addTask(taskDuplicateInput(task));
   };
 
@@ -567,7 +700,7 @@ function useTasksState(): UseTasksReturn {
       throw new Error(options?.allowFinished ? 'This task is no longer available.' : 'This task is no longer pending.');
     }
     const stored = storedById.get(taskId);
-    if (stored && (stored.recurrence || stored.recurrenceSeriesId || stored.recurrenceRules)
+    if (stored && isPartOfRecurrenceSeries(stored)
       && !projectRecurringTasks(storedTasks, [stored.dateId], todayId, false).some((item) => item.id === taskId)) {
       throw new Error('This occurrence is no longer part of the active schedule.');
     }
@@ -695,7 +828,7 @@ function useTasksState(): UseTasksReturn {
   const editTask = async (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => {
     if (scope && !(scope === 'occurrence' && edits.scheduledTime !== undefined) && edits.dateId === undefined && edits.segmentId === undefined && edits.recurrence === undefined) {
       const target = getTaskById(taskId);
-      const isRepeating = Boolean(target && (target.recurrence || target.recurrenceSeriesId || target.recurrenceRules)) || Boolean(getProjectedTaskKey(taskId));
+      const isRepeating = Boolean(target && isActivelyRepeatingTask(target)) || Boolean(getProjectedTaskKey(taskId));
       if (isRepeating) {
         const patch = taskEditFields(edits, settings.autoCapitalizeTasks);
         if (!Object.keys(patch).length) return;
@@ -896,25 +1029,27 @@ function useTasksState(): UseTasksReturn {
 
   const skipRecurrenceOccurrence = (taskId: string) => changeStatuses([taskId], 'dropped', 'Occurrence skipped');
 
-  const trashTasks = async (taskIds: string[], label: string) => {
-    const deletingSet = new Set(taskIds);
-    const orphanedChildIds = tasks
-      .filter((item) => item.parentTaskId && deletingSet.has(item.parentTaskId) && !deletingSet.has(item.id))
-      .map((item) => item.id);
-    const allAffected = [...new Set([...taskIds, ...orphanedChildIds])];
-    rememberUndo(await commitTaskChanges(commandContext, allAffected, label, (current, now) => {
+  const trashTasks = async (
+    taskIds: string[],
+    label: string,
+    options?: { childStrategy?: ParentTrashChildStrategy },
+  ) => {
+    const strategy = options?.childStrategy ?? 'orphan';
+    const { deletingIds, linkedChildIds, allAffectedIds } = planTrashHierarchy(tasks, taskIds, strategy);
+    rememberUndo(await commitTaskChanges(commandContext, allAffectedIds, label, (current, now) => {
       const patches = new Map<string, TaskPatch>();
       for (const task of current) {
-        if (deletingSet.has(task.id)) {
+        if (deletingIds.has(task.id)) {
           if (!task.deletedAt) patches.set(task.id, { deletedAt: now });
-        } else if (task.parentTaskId && deletingSet.has(task.parentTaskId)) {
+        } else if (strategy === 'orphan' && task.parentTaskId && deletingIds.has(task.parentTaskId)) {
           patches.set(task.id, { parentTaskId: undefined });
         }
       }
       return patches;
-    }, { allowTrashed: true, skipUnavailable: orphanedChildIds.length > 0 }));
+    }, { allowTrashed: true, skipUnavailable: linkedChildIds.length > 0 }));
   };
-  const deleteTask = (taskId: string) => trashTasks([taskId], 'Task moved to Trash');
+  const deleteTask = (taskId: string, options?: { childStrategy?: ParentTrashChildStrategy }) =>
+    trashTasks([taskId], 'Task moved to Trash', options);
   const restoreTask = async (taskId: string) => {
     rememberUndo(await commitTaskChanges(commandContext, [taskId], 'Task restored', (tasks) =>
       new Map(tasks.map((task) => [task.id, task.deletedAt && !task.purged ? {
@@ -1043,7 +1178,7 @@ function useTasksState(): UseTasksReturn {
       if (!block) throw new Error('That block is no longer available.');
       return new Map(current.flatMap(task => {
         if (task.dateId !== dateId || task.isInbox || task.segmentId || task.status !== 'pending'
-          || !(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length)) return [];
+          || !isActivelyRepeatingTask(task)) return [];
         return [[task.id, blockTaskLinkPatch(task, { taskId: task.id, previousBlockId: '', linked: true }, dateId, block)]];
       }));
     }, { skipUnavailable: true, requireSaved: true });
@@ -1056,13 +1191,26 @@ function useTasksState(): UseTasksReturn {
       } },
     });
   };
-  const bulkDelete = (taskIds: string[]) => trashTasks(taskIds, 'Tasks moved to Trash');
+  const bulkDelete = (taskIds: string[], options?: { childStrategy?: ParentTrashChildStrategy }) =>
+    trashTasks(taskIds, 'Tasks moved to Trash', options);
 
   // ── Task Templates ────────────────────────────────────────────────────
   const saveTaskAsTemplate = async (taskId: string): Promise<TaskTemplate> => {
     if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
     const task = getTaskById(taskId);
     if (!task) throw new Error('Task not found');
+
+    const childTasks = !task.parentTaskId
+      ? tasks.filter((item) => !item.deletedAt && item.parentTaskId === task.id).sort(compareTaskManualOrder)
+      : [];
+    const linkedSubtasks = childTasks.map((child) => ({
+      title: child.title,
+      ...(child.estimatedMinutes !== undefined ? { estimatedMinutes: child.estimatedMinutes } : {}),
+      ...(child.categoryId ? { categoryId: child.categoryId } : {}),
+      ...(child.priority ? { priority: child.priority } : {}),
+      ...(child.subtasks ? { subtasks: child.subtasks.map((st) => ({ ...st, id: crypto.randomUUID(), completed: false })) } : {}),
+      ...(child.notes ? { notes: child.notes } : {}),
+    }));
 
     const templateId = `tt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const template: TaskTemplate = {
@@ -1072,6 +1220,7 @@ function useTasksState(): UseTasksReturn {
       ...(task.categoryId ? { categoryId: task.categoryId } : {}),
       ...(task.priority ? { priority: task.priority } : {}),
       ...(task.subtasks ? { subtasks: task.subtasks.map((st) => ({ ...st, completed: false })) } : {}),
+      ...(linkedSubtasks.length ? { linkedSubtasks } : {}),
       ...(task.notes ? { notes: task.notes } : {}),
       createdAt: new Date().toISOString(),
     };
@@ -1084,18 +1233,38 @@ function useTasksState(): UseTasksReturn {
   const addTaskFromTemplate = async (templateId: string, targetDateId?: string): Promise<void> => {
     const template = taskTemplates.find((t) => t.id === templateId);
     if (!template) return;
-    await addTask({
+    const resolvedDateId = targetDateId || todayId;
+    const isInbox = resolvedDateId === 'inbox';
+    const parentInput: NewSegmentTask = {
       title: template.title,
-      dateId: targetDateId || todayId,
+      dateId: resolvedDateId,
+      ...(isInbox ? { isInbox: true } : {}),
       segmentId: '',
       segmentName: '',
       estimatedMinutes: template.estimatedMinutes,
       categoryId: template.categoryId,
       priority: template.priority,
       notes: template.notes,
-      subtasks: template.subtasks?.map((st) => ({ ...st, completed: false })),
+      subtasks: template.subtasks?.map((st) => ({ ...st, id: crypto.randomUUID(), completed: false })),
       templateId: template.id,
-    });
+    };
+    if (template.linkedSubtasks?.length) {
+      const childInputs: NewSegmentTask[] = template.linkedSubtasks.map((child) => ({
+        title: child.title,
+        dateId: resolvedDateId,
+        ...(isInbox ? { isInbox: true } : {}),
+        segmentId: '',
+        segmentName: '',
+        estimatedMinutes: child.estimatedMinutes,
+        categoryId: child.categoryId ?? template.categoryId,
+        priority: child.priority,
+        notes: child.notes,
+        subtasks: child.subtasks?.map((st) => ({ ...st, id: crypto.randomUUID(), completed: false })),
+      }));
+      await addTaskWithSubtasks(parentInput, childInputs);
+      return;
+    }
+    await addTask(parentInput);
   };
 
   const deleteTaskTemplate = async (templateId: string): Promise<void> => {
@@ -1225,7 +1394,7 @@ function useTasksState(): UseTasksReturn {
     if (!uid) return;
     const byDate = new Map<string, string[]>();
     for (const task of tasks) {
-      if (!task.linkedTemplateId || task.resolved || task.dateId > todayId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) continue;
+      if (!task.linkedTemplateId || task.resolved || task.dateId > todayId || isPartOfRecurrenceSeries(task)) continue;
       const ids = byDate.get(task.dateId);
       if (ids) ids.push(task.id);
       else byDate.set(task.dateId, [task.id]);
@@ -1254,7 +1423,7 @@ function useTasksState(): UseTasksReturn {
             let count = 0;
             for (const taskId of ids.slice(start, start + 450)) {
               const task = storedById.get(taskId);
-              if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) continue;
+              if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || isPartOfRecurrenceSeries(task)) continue;
               const name = task.linkedTemplateName?.trim().toLowerCase();
               const segment = name && segments.find((item) => item.name.trim().toLowerCase() === name);
               batch.update(doc(db, 'users', uid, 'segmentTasks', taskId), {
@@ -1282,7 +1451,7 @@ function useTasksState(): UseTasksReturn {
                 ? raw.filter((segment) => typeof segment?.id === 'string' && typeof segment?.name === 'string') : [];
               saved.forEach((snapshot, index) => {
                 const task = snapshot.data() as SegmentTask | undefined;
-                if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) return;
+                if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || isPartOfRecurrenceSeries(task)) return;
                 const name = task.linkedTemplateName?.trim().toLowerCase();
                 const segment = name && segments.find((item) => item.name.trim().toLowerCase() === name);
                 transaction.update(refs[index], {
@@ -1344,6 +1513,7 @@ function useTasksState(): UseTasksReturn {
     acquireFullHistory,
     error,
     addTask,
+    addTaskWithSubtasks,
     duplicateTask,
     editTask,
     reorderTasks,

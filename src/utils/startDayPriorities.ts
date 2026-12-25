@@ -65,3 +65,43 @@ export function filterPriorityTasksByTitleAndCategory<
     return terms.every((term) => haystack.includes(term));
   });
 }
+
+export interface HierarchicalPriorityRow<T extends { id: string; parentTaskId?: string | null }> {
+  task: T;
+  depth: 0 | 1;
+  childCount: number;
+}
+
+/**
+ * Orders a flat task slice so linked child subtasks immediately follow their
+ * present parent (depth 1), while orphaned or search-matched children without a
+ * visible parent remain top-level (depth 0). Preserves original order within each level.
+ */
+export function orderPriorityTasksWithSubtasks<
+  T extends { id: string; parentTaskId?: string | null },
+>(tasks: readonly T[]): HierarchicalPriorityRow<T>[] {
+  if (tasks.length === 0) return [];
+  const presentIds = new Set(tasks.map((task) => task.id));
+  const childrenByParentId = new Map<string, T[]>();
+
+  for (const task of tasks) {
+    if (task.parentTaskId && task.parentTaskId !== task.id && presentIds.has(task.parentTaskId)) {
+      const list = childrenByParentId.get(task.parentTaskId);
+      if (list) list.push(task);
+      else childrenByParentId.set(task.parentTaskId, [task]);
+    }
+  }
+
+  const ordered: HierarchicalPriorityRow<T>[] = [];
+  for (const task of tasks) {
+    if (task.parentTaskId && task.parentTaskId !== task.id && presentIds.has(task.parentTaskId)) {
+      continue;
+    }
+    const children = childrenByParentId.get(task.id) ?? [];
+    ordered.push({ task, depth: 0, childCount: children.length });
+    for (const child of children) {
+      ordered.push({ task: child, depth: 1, childCount: 0 });
+    }
+  }
+  return ordered;
+}

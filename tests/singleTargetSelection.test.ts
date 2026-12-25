@@ -15,6 +15,7 @@ test('untracked target keyboard movement wraps and starts from an empty selectio
   assert.equal(moveSelectionIndex(0, 3, -1), 2);
   assert.equal(moveSelectionIndex(0, 0, 1), -1);
   assert.equal(moveTargetKind('task', 1), 'habit');
-  assert.equal(moveTargetKind('goal', 1), 'task');
-  assert.equal(moveTargetKind('task', -1), 'goal');
+  assert.equal(moveTargetKind('goal', 1), 'break');
+  assert.equal(moveTargetKind('break', 1), 'task');
+  assert.equal(moveTargetKind('task', -1), 'break');
 });

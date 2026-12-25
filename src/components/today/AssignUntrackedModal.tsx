@@ -28,7 +28,12 @@ import {
   type UntrackedTaskTab,
 } from '@/utils/untrackedTaskSelector';
 import type { SegmentTask } from '@/types/tasks';
-import { moveSelectionIndex, moveTargetKind, toggleSingleTarget } from '@/utils/singleTargetSelection';
+import {
+  moveSelectionIndex,
+  moveTargetKind,
+  toggleSingleTarget,
+  type UntrackedTargetKind,
+} from '@/utils/singleTargetSelection';
 
 interface Props {
   anchorElement?: HTMLElement | null;
@@ -186,8 +191,8 @@ function AssignUntrackedForm({
   const initialEndClock = useMemo(() => toClockInput(endedAt), [endedAt]);
   const [startClock, setStartClock] = useState(initialStartClock);
   const [endClock, setEndClock] = useState(initialEndClock);
-  const [mode, setMode] = useState<'existing' | 'new' | 'chill'>(totalCandidateCount > 0 ? 'existing' : 'new');
-  const [targetKind, setTargetKind] = useState<'task' | 'habit' | 'goal'>('task');
+  const [mode, setMode] = useState<'existing' | 'new'>(totalCandidateCount > 0 ? 'existing' : 'new');
+  const [targetKind, setTargetKind] = useState<UntrackedTargetKind>('task');
   const [habitId, setHabitId] = useState('');
   const [goalId, setGoalId] = useState('');
   const [taskTab, setTaskTab] = useState<UntrackedTaskTab>(initialTab);
@@ -234,7 +239,7 @@ function AssignUntrackedForm({
     [savedHabits],
   );
   const availableGoals = useMemo(
-    () => goals.filter((goal) => goal.status === 'active' || goal.status === 'wishlist'),
+    () => goals.filter((goal) => goal.status === 'active'),
     [goals],
   );
   const visibleHabits = useMemo(
@@ -296,14 +301,14 @@ function AssignUntrackedForm({
   }, [taskId, visibleTasks, allCandidateTasks]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || targetKind !== 'task') return;
     const frame = requestAnimationFrame(() => {
       if (mode === 'new') newTaskInputRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [isOpen, mode]);
+  }, [isOpen, mode, targetKind]);
 
-  const selectTargetKind = (next: 'task' | 'habit' | 'goal') => {
+  const selectTargetKind = (next: UntrackedTargetKind) => {
     if (next === targetKind) return;
     setTargetKind(next);
     // A selection is global across tabs, so switching entity type clears the previous target.
@@ -354,7 +359,14 @@ function AssignUntrackedForm({
     event.preventDefault();
     const next = moveTargetKind(targetKind, event.key === 'ArrowRight' ? 1 : -1);
     selectTargetKind(next);
-    requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+    const tablist = event.currentTarget;
+    requestAnimationFrame(() => {
+      if (next !== 'break' && searchInputRef.current) {
+        searchInputRef.current.focus({ preventScroll: true });
+      } else {
+        tablist.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+      }
+    });
   };
 
   // GlobalShortcuts handles `/` focus onto [data-keyboard-search] inside modal dialogs while WorkspaceSearchInput handles `/` exit and `//` literal escape.
@@ -391,7 +403,7 @@ function AssignUntrackedForm({
         onClose();
         return;
       }
-      if (mode === 'chill') {
+      if (targetKind === 'break') {
         const trimmedNotes = breakNotes.trim();
         const record = makeChillRecord(
           `untracked_${clampedStartMs}`,
@@ -568,7 +580,7 @@ function AssignUntrackedForm({
             </div>
           )}
           <div className="neu-track flex gap-1 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Assign time to" onKeyDown={handleEntityTabKeyDown}>
-            {([['task', 'Task'], ['habit', 'Habit'], ['goal', 'Goal']] as const).map(([kind, label]) => (
+            {([['task', 'Task'], ['habit', 'Habit'], ['goal', 'Goal'], ['break', 'Break']] as const).map(([kind, label]) => (
               <button key={kind} type="button" role="tab" aria-selected={targetKind === kind} onClick={() => selectTargetKind(kind)}
                 className={cn('neu-control flex-1 rounded-lg px-2 py-2 text-xs sm:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', targetKind === kind ? 'bg-card font-semibold text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                 {label}
@@ -580,7 +592,6 @@ function AssignUntrackedForm({
             {([
               ['existing', 'Existing task'],
               ['new', 'New task'],
-              ['chill', 'Break'],
             ] as const).map(([value, label]) => {
               const active = mode === value;
               return (
@@ -603,7 +614,82 @@ function AssignUntrackedForm({
             })}
           </div>}
 
-          {targetKind === 'habit' || targetKind === 'goal' ? (
+          {targetKind === 'break' ? (
+            <div
+              key="mode-chill"
+              className="ui-enter-surface space-y-4"
+            >
+                <div className="flex items-start gap-2.5 rounded-2xl border border-teal-500/25 bg-teal-500/8 px-3.5 py-2.5 text-xs text-foreground">
+                  <Coffee className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <p className="leading-relaxed text-muted-foreground">
+                    This interval will be added to your Break history and Schedule.
+                  </p>
+                </div>
+
+                {/* Optional Break Rating */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-foreground">
+                      Break quality <span className="text-muted-foreground">(optional)</span>
+                    </span>
+                    {breakRating !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => setBreakRating(undefined)}
+                        className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Break rating">
+                    {[1, 2, 3, 4, 5].map((value) => {
+                      const active = displayedRating >= value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={breakRating === value}
+                          aria-label={`Rate break ${value} out of 5 stars`}
+                          onMouseEnter={() => setHoverRating(value)}
+                          onMouseLeave={() => setHoverRating(0)}
+                          onClick={() => setBreakRating((current) => (current === value ? undefined : value))}
+                          className="rounded-lg p-1.5 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:hover:scale-100"
+                        >
+                          <Star
+                            className={cn(
+                              'size-6 transition-colors',
+                              active
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-muted-foreground/35 hover:text-muted-foreground/60',
+                            )}
+                          />
+                        </button>
+                      );
+                    })}
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {displayedRating ? BREAK_RATING_LABELS[displayedRating] : 'Tap a star to rate'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Break Notes & Remarks */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="untracked-break-notes" className="text-xs font-medium">
+                    Notes &amp; remarks <span className="text-muted-foreground">(optional)</span>
+                  </Label>
+                  <textarea
+                    id="untracked-break-notes"
+                    rows={3}
+                    maxLength={5000}
+                    value={breakNotes}
+                    onChange={(event) => setBreakNotes(event.target.value)}
+                    placeholder="How did you spend this break, or any reflections to carry forward?"
+                    className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+            </div>
+          ) : targetKind === 'habit' || targetKind === 'goal' ? (
             <div className="space-y-3">
               <WorkspaceSearchInput
                 ref={searchInputRef}
@@ -837,82 +923,7 @@ function AssignUntrackedForm({
                   />
                 </div>
             </div>
-          ) : (
-            <div
-              key="mode-chill"
-              className="ui-enter-surface space-y-4"
-            >
-                <div className="flex items-start gap-2.5 rounded-2xl border border-teal-500/25 bg-teal-500/8 px-3.5 py-2.5 text-xs text-foreground">
-                  <Coffee className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                  <p className="leading-relaxed text-muted-foreground">
-                    This interval will be added to your Break history and Schedule.
-                  </p>
-                </div>
-
-                {/* Optional Break Rating */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-foreground">
-                      Break quality <span className="text-muted-foreground">(optional)</span>
-                    </span>
-                    {breakRating !== undefined && (
-                      <button
-                        type="button"
-                        onClick={() => setBreakRating(undefined)}
-                        className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5" role="group" aria-label="Break rating">
-                    {[1, 2, 3, 4, 5].map((value) => {
-                      const active = displayedRating >= value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={breakRating === value}
-                          aria-label={`Rate break ${value} out of 5 stars`}
-                          onMouseEnter={() => setHoverRating(value)}
-                          onMouseLeave={() => setHoverRating(0)}
-                          onClick={() => setBreakRating((current) => (current === value ? undefined : value))}
-                          className="rounded-lg p-1.5 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:hover:scale-100"
-                        >
-                          <Star
-                            className={cn(
-                              'size-6 transition-colors',
-                              active
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-muted-foreground/35 hover:text-muted-foreground/60',
-                            )}
-                          />
-                        </button>
-                      );
-                    })}
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {displayedRating ? BREAK_RATING_LABELS[displayedRating] : 'Tap a star to rate'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Break Notes & Remarks */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="untracked-break-notes" className="text-xs font-medium">
-                    Notes &amp; remarks <span className="text-muted-foreground">(optional)</span>
-                  </Label>
-                  <textarea
-                    id="untracked-break-notes"
-                    rows={3}
-                    maxLength={5000}
-                    value={breakNotes}
-                    onChange={(event) => setBreakNotes(event.target.value)}
-                    placeholder="How did you spend this break, or any reflections to carry forward?"
-                    className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  />
-                </div>
-            </div>
-          )}
+          ) : null}
         </div>
 
         <DialogFooter className="border-t border-border/60 p-4">
@@ -922,9 +933,9 @@ function AssignUntrackedForm({
           <Button
             className="border-amber-400 bg-amber-300 text-amber-950 hover:bg-amber-400"
             onClick={() => void save()}
-            disabled={saving || Boolean(timeRangeError) || (targetKind === 'habit' ? !selectedHabit : targetKind === 'goal' ? !selectedGoal : mode === 'new' ? !title.trim() : mode === 'existing' && !selectedTask)}
+            disabled={saving || Boolean(timeRangeError) || (targetKind === 'break' ? false : targetKind === 'habit' ? !selectedHabit : targetKind === 'goal' ? !selectedGoal : mode === 'new' ? !title.trim() : !selectedTask)}
           >
-            {saving ? 'Saving…' : targetKind === 'task' && mode === 'chill' ? 'Log as Break' : 'Assign time'}
+            {saving ? 'Saving…' : targetKind === 'break' ? 'Log as Break' : 'Assign time'}
           </Button>
         </DialogFooter>
       </DialogContent>

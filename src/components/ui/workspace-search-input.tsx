@@ -4,7 +4,7 @@ import { focusWorkspaceShell } from '@/utils/workspaceKeyboardFocus';
 
 export const DOUBLE_SLASH_ESCAPE_DELAY_MS = 280;
 
-export function insertTextIntoInput(input: HTMLInputElement, text: string) {
+export function insertTextIntoInput(input: HTMLInputElement, text: string, cursorOffset = text.length) {
   const start = input.selectionStart ?? input.value.length;
   const end = input.selectionEnd ?? input.value.length;
   const nextValue = input.value.slice(0, start) + text + input.value.slice(end);
@@ -19,7 +19,7 @@ export function insertTextIntoInput(input: HTMLInputElement, text: string) {
   }
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  const nextCursor = start + text.length;
+  const nextCursor = start + Math.max(0, Math.min(text.length, cursorOffset));
   try {
     input.setSelectionRange(nextCursor, nextCursor);
   } catch {

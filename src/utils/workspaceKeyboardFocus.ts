@@ -81,10 +81,13 @@ export function workspaceFocusRoute() {
 
 export function visibleKeyboardElements(root: ParentNode, selector: string): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(element =>
-    !element.closest('[inert], [hidden], [aria-hidden="true"], :disabled') && element.getClientRects().length > 0);
+    !element.closest('[inert], [hidden], [aria-hidden="true"], :disabled, [data-task-exiting]') && element.getClientRects().length > 0);
 }
 
-export function focusKeyboardElement(element: HTMLElement | undefined | null) {
+export function focusKeyboardElement(
+  element: HTMLElement | undefined | null,
+  options?: { preventScroll?: boolean },
+) {
   if (!element) return false;
   markKeyboardNavigation();
   clearKeyboardFocusedMarks();
@@ -94,8 +97,12 @@ export function focusKeyboardElement(element: HTMLElement | undefined | null) {
   element.addEventListener('blur', () => {
     element.removeAttribute(KEYBOARD_FOCUSED_ATTR);
   }, { once: true });
-  element.focus();
-  element.scrollIntoView?.({ block: 'nearest' });
+  if (options?.preventScroll) {
+    element.focus({ preventScroll: true });
+  } else {
+    element.focus();
+    element.scrollIntoView?.({ block: 'nearest' });
+  }
   const focused = document.activeElement === element;
   if (!focused) {
     element.removeAttribute(KEYBOARD_FOCUSED_ATTR);
@@ -191,15 +198,16 @@ export function resolveTaskFocusReturnTarget(options: {
   opener: HTMLElement | null | undefined;
   root: ParentNode | null | undefined;
   taskId: string;
+  adjacentIds?: readonly string[];
   fallback?: HTMLElement | null;
   allowFallback?: boolean;
 }): HTMLElement | null {
-  const { opener, root, taskId, fallback = null, allowFallback = true } = options;
+  const { opener, root, taskId, adjacentIds = [], fallback = null, allowFallback = true } = options;
   const isFocusable = (el: HTMLElement | null | undefined): el is HTMLElement =>
     Boolean(
       el &&
       el.isConnected &&
-      !el.closest('[inert], [hidden], [aria-hidden="true"], :disabled') &&
+      !el.closest('[inert], [hidden], [aria-hidden="true"], :disabled, [data-task-exiting]') &&
       el.getClientRects().length > 0,
     );
 
@@ -211,6 +219,17 @@ export function resolveTaskFocusReturnTarget(options: {
     if (isFocusable(byTaskId)) return byTaskId;
     const byKeyboardItem = visibleKeyboardElements(root, `[data-task-open][data-keyboard-item="${escaped}"]`)[0];
     if (isFocusable(byKeyboardItem)) return byKeyboardItem;
+  }
+
+  if (root && adjacentIds.length > 0) {
+    for (const candidateId of adjacentIds) {
+      if (!candidateId) continue;
+      const escaped = escapeAttrValue(candidateId);
+      const byTaskId = visibleKeyboardElements(root, `[data-task-open][data-task-id="${escaped}"]`)[0];
+      if (isFocusable(byTaskId)) return byTaskId;
+      const byKeyboardItem = visibleKeyboardElements(root, `[data-task-open][data-keyboard-item="${escaped}"]`)[0];
+      if (isFocusable(byKeyboardItem)) return byKeyboardItem;
+    }
   }
 
   if (allowFallback) {
@@ -233,7 +252,9 @@ export function scheduleTaskFocusRestore(options: {
   getOpener: () => HTMLElement | null;
   getRoot: () => HTMLElement | null;
   taskId: string;
+  getAdjacentIds?: () => readonly string[];
   fallback?: () => HTMLElement | null;
+  preventScroll?: boolean;
   maxFrames?: number;
   onSettled?: () => void;
 }): () => void {
@@ -256,15 +277,17 @@ export function scheduleTaskFocusRestore(options: {
     const root = options.getRoot();
     const rootBlocked = Boolean(root?.closest?.('[inert], [data-route-inactive]'));
     if (!rootBlocked) {
+      const adjacentIds = options.getAdjacentIds?.() ?? [];
       const allowFallback = attempts >= maxFrames;
       const target = resolveTaskFocusReturnTarget({
         opener: options.getOpener(),
         root,
         taskId: options.taskId,
+        adjacentIds,
         fallback: allowFallback ? (options.fallback?.() ?? null) : null,
         allowFallback,
       });
-      if (target && focusKeyboardElement(target)) {
+      if (target && focusKeyboardElement(target, { preventScroll: options.preventScroll })) {
         options.onSettled?.();
         cancel();
         return;
