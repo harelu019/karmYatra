@@ -60,7 +60,7 @@ test('Header utility triggers match geometry and Quick Schedule omits full-sched
   const alertCenter = read('src/components/alerts/AlertCenter.tsx');
   const todayAgenda = read('src/components/layout/TodayAgenda.tsx');
 
-  assert.match(alertCenter, /size-9 shrink-0 rounded-\[10px\] border border-border\/70 bg-muted\/40[\s\S]*sm:size-8/);
+  assert.match(alertCenter, /size-8 shrink-0 rounded-\[9px\] border border-border\/70 bg-muted\/40[\s\S]*sm:rounded-\[10px\]/);
   assert.match(todayAgenda, /size-9 shrink-0 .*rounded-\[10px\] border border-border\/70 bg-muted\/40[\s\S]*sm:size-8/);
   assert.doesNotMatch(todayAgenda, /Open full schedule/);
   assert.doesNotMatch(todayAgenda, /format\(new Date\(/);

@@ -28,34 +28,34 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
         <div
           key="forgotten-day-banner"
           data-state={state}
-          className="ui-presence-surface rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs text-foreground shadow-sm"
+          className="ui-presence-surface rounded-xl border border-amber-500/30 bg-amber-500/10 text-[11.5px] leading-snug text-foreground shadow-sm sm:rounded-2xl sm:text-xs"
         >
-          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
+            <div className="flex min-w-0 items-start gap-2 sm:items-center">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500 sm:mt-0 sm:h-4 sm:w-4" />
+              <span className="min-w-0">
                 <strong className="font-semibold text-amber-600 dark:text-amber-400">
                   Yesterday&apos;s track ({openDay.dateId}) is still open:
                 </strong>{" "}
-                Close it to wrap up carried tasks and transition into Today (<span className="font-mono font-medium">{todayId}</span>).
+                Close it to wrap up carried tasks and transition into Today (<span className="whitespace-nowrap font-mono font-medium">{todayId}</span>).
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex w-full items-center gap-1.5 shrink-0 sm:w-auto sm:gap-2">
               <button
                 type="button"
                 onClick={handleQuickClose}
-                className="min-h-9 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold transition text-[11px]"
+                className="min-h-8 flex-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/30 dark:text-amber-300 sm:min-h-9 sm:flex-initial sm:px-3 sm:py-1.5"
               >
                 Quick Close
               </button>
               <button
                 type="button"
                 onClick={() => onOpenEndDay(openDay.dateId)}
-                className="min-h-9 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition text-[11px] flex items-center gap-1"
+                className="flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90 sm:min-h-9 sm:flex-initial sm:px-3 sm:py-1.5"
               >
-                <span>Review &amp; Close</span>
-                <ArrowRight className="w-3 h-3" />
+                <span className="whitespace-nowrap">Review &amp; Close</span>
+                <ArrowRight className="h-3 w-3 shrink-0" />
               </button>
             </div>
           </div>

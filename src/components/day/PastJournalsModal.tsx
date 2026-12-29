@@ -101,17 +101,17 @@ export function PastJournalsModal({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 p-0 shadow-2xl">
-        <DialogHeader className="shrink-0 border-b border-border/60 px-5 py-4 pr-12 text-left sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-                <BookOpen className="h-5 w-5" aria-hidden="true" />
+        <DialogHeader className="shrink-0 border-b border-border/60 px-3.5 py-3 pr-10 text-left sm:px-6 sm:py-4 sm:pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary sm:h-10 sm:w-10 sm:rounded-2xl">
+                <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
               </span>
               <div>
-                <DialogTitle className="font-serif text-xl font-semibold text-foreground">
+                <DialogTitle className="font-serif text-base font-semibold text-foreground sm:text-xl">
                   Past Journals
                 </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                <DialogDescription className="mt-0.5 text-[11px] text-muted-foreground tabular-nums sm:text-xs">
                   {pastEntries.length === 0
                     ? 'Reflections from previous days appear here'
                     : `${pastEntries.length} past ${pastEntries.length === 1 ? 'entry' : 'entries'} loaded`}
@@ -203,11 +203,11 @@ export function PastJournalsModal({
           </div>
 
           {/* Reading pane */}
-          <div className="min-h-0 overflow-y-auto p-5 sm:p-6">
+          <div className="min-h-0 overflow-y-auto p-3 sm:p-6">
             {activeEntry && activeJournal ? (
-              <article className="space-y-5">
-                <header className="border-b border-border/50 pb-4">
-                  <h3 className="font-serif text-lg font-semibold text-foreground">
+              <article className="space-y-3 sm:space-y-5">
+                <header className="border-b border-border/50 pb-2.5 sm:pb-4">
+                  <h3 className="font-serif text-sm font-semibold text-foreground sm:text-lg">
                     {formatEntryDate(activeEntry.date, 'EEEE, MMMM d, yyyy')}
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground tabular-nums">

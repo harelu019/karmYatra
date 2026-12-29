@@ -1,7 +1,7 @@
 /* Shared surface vocabulary. Page palettes and display typography stay intact. */
 :root {
   --app-radius-panel: 24px;
-  --app-popup-alpha: .95;
+  --app-popup-alpha: 1;
   --app-radius-control: 12px;
   --app-surface-alpha: .60;
   --app-panel-fill: hsl(var(--card) / var(--app-surface-alpha));
@@ -134,8 +134,13 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
   .app-panel-fill { background-color: var(--app-panel-fill); }
   .app-task-fill { background-color: var(--app-task-fill); }
   .app-task-fill:hover { background-color: var(--app-task-hover-fill); }
+  .overdue-tasks-card {
+    background-color: color-mix(in srgb, rgb(244 63 94) 8%, hsl(var(--card)));
+    border-color: rgb(244 63 94 / 0.3);
+  }
   @media (prefers-reduced-transparency: reduce) {
     .app-panel-fill { background-color: hsl(var(--card)); }
+    .overdue-tasks-card { background-color: color-mix(in srgb, rgb(244 63 94) 8%, hsl(var(--card))); }
   }
 }
 /* The fill is translucent without lowering the opacity of text or controls.
@@ -260,6 +265,9 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
 }
 .lumina-app-frame[data-transparent-surfaces="true"] .app-panel-fill {
   border-color: var(--app-surface-edge);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] .overdue-tasks-card {
+  background-color: rgb(244 63 94 / 0.05);
 }
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main .kc-goal-pill {
   -webkit-backdrop-filter: none !important;
@@ -437,60 +445,63 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
 }
 .connected-navigation .app-header.surface-tint { background: transparent; border-bottom-color: hsl(var(--border) / .45); }
 .dark .connected-navigation .app-header.surface-tint { background: transparent; }
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   .connected-navigation {
     --navigation-header-height: 64px;
     --navigation-sidebar-width: var(--navigation-desktop-sidebar-width, 232px);
     --navigation-bottom-height: 0px;
   }
-  .connected-navigation #workspace-main {
+  .connected-navigation[data-sidebar-docked="false"] {
+    --navigation-sidebar-width: 0px;
+  }
+  .connected-navigation:not([data-sidebar-docked="false"]) #workspace-main {
     margin: 0 var(--navigation-workspace-edge) var(--navigation-workspace-edge) 0;
     border-radius: 20px;
     position: relative;
   }
-  .navigation-frame-sidebar {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-sidebar {
     display: block;
     top: var(--navigation-header-height);
     left: 0;
     bottom: 0;
     width: var(--navigation-sidebar-width);
   }
-  .navigation-frame-right {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-right {
     display: block;
     top: var(--navigation-header-height);
     right: 0;
     bottom: 0;
     width: var(--navigation-workspace-edge);
   }
-  .navigation-frame-bottom {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-bottom {
     display: block;
     left: var(--navigation-sidebar-width);
     right: var(--navigation-workspace-edge);
     bottom: 0;
     height: var(--navigation-workspace-edge);
   }
-  .navigation-frame-corner {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-corner {
     display: block;
     position: absolute;
     width: 20px;
     height: 20px;
   }
-  .navigation-frame-corner-tl {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-corner-tl {
     top: var(--navigation-header-height);
     left: var(--navigation-sidebar-width);
     background: radial-gradient(circle 20px at 100% 100%, transparent 19.5px, var(--app-navigation-fill) 20px);
   }
-  .navigation-frame-corner-tr {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-corner-tr {
     top: var(--navigation-header-height);
     right: var(--navigation-workspace-edge);
     background: radial-gradient(circle 20px at 0% 100%, transparent 19.5px, var(--app-navigation-fill) 20px);
   }
-  .navigation-frame-corner-bl {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-corner-bl {
     bottom: var(--navigation-workspace-edge);
     left: var(--navigation-sidebar-width);
     background: radial-gradient(circle 20px at 100% 0%, transparent 19.5px, var(--app-navigation-fill) 20px);
   }
-  .navigation-frame-corner-br {
+  .connected-navigation:not([data-sidebar-docked="false"]) .navigation-frame-corner-br {
     bottom: var(--navigation-workspace-edge);
     right: var(--navigation-workspace-edge);
     background: radial-gradient(circle 20px at 0% 0%, transparent 19.5px, var(--app-navigation-fill) 20px);

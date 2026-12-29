@@ -128,7 +128,7 @@ function TriageButton({
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        "neu-control inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-8 sm:px-2 sm:py-1",
+        "neu-control inline-flex min-h-7 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-8 sm:gap-1.5 sm:text-xs",
         selected
           ? TRIAGE_BUTTON_SELECTED[tone]
           : "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground",
@@ -174,12 +174,12 @@ function DayReviewMetric({
     primary: "text-primary",
   };
   return (
-    <div className={`day-review-metric neu-panel min-w-0 rounded-2xl border p-3 ${tones[tone]}`}>
-      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className={`day-review-metric neu-panel min-w-0 rounded-xl border p-2 sm:rounded-2xl sm:p-3 ${tones[tone]}`}>
+      <div className="flex items-center justify-between gap-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground sm:gap-2 sm:text-[10px]">
         <span className="truncate">{label}</span>
-        <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconTones[tone]}`} />
+        <Icon aria-hidden="true" className={`size-3 shrink-0 sm:size-3.5 ${iconTones[tone]}`} />
       </div>
-      <p className="mt-1 font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">{value}</p>
+      <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-foreground sm:mt-1 sm:text-lg">{value}</p>
       <p className="mt-0.5 truncate text-[10px] tabular-nums text-muted-foreground" title={detail}>
         {detail}
       </p>
@@ -902,7 +902,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         onOpenChange={(open) => setSectionOpen("summary", open)}
       >
         {/* These cards reuse Today’s simple labels and timer colors for quick scanning. */}
-        <div className="end-day-metrics-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        <div className="end-day-metrics-grid grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5">
           <DayReviewMetric
             icon={Timer}
             tone="focus"
@@ -1032,39 +1032,39 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         open={expandedSections.unfinished ?? false}
         onOpenChange={(open) => setSectionOpen("unfinished", open)}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          <span className="text-[11px] text-muted-foreground tabular-nums sm:text-xs">
             {pendingTasks.length} unfinished · {completedTasks.length} completed
           </span>
           {pendingTasks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 aria-pressed={allPendingKept}
                 onClick={handleKeepAll}
                 className={cn(
-                  "neu-control flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9",
+                  "neu-control flex min-h-8 min-w-0 items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs",
                   allPendingKept
                     ? "border-amber-500/60 bg-amber-500/20 text-amber-800 dark:text-amber-200"
                     : "border-amber-500/35 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300",
                 )}
               >
-                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Keep All on Today</span>
+                <Calendar className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <span className="truncate">Keep All on Today</span>
               </button>
               <button
                 type="button"
                 aria-pressed={allPendingCarried}
                 onClick={handleCarryAll}
                 className={cn(
-                  "neu-control flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9",
+                  "neu-control flex min-h-8 min-w-0 items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-9 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs",
                   allPendingCarried
                     ? "border-sky-500/60 bg-sky-500/20 text-sky-800 dark:text-sky-200"
                     : "border-sky-500/35 bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300",
                 )}
               >
-                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Carry All to Tomorrow</span>
+                <Sun className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <span className="truncate">Carry All to Tomorrow</span>
               </button>
             </div>
           )}
@@ -1159,7 +1159,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                       aria-checked={visualCompleted}
                       aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
                       aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
-                      className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
+                      className="task-completion-checkbox completion-checkbox touch-target-expand size-5 shrink-0 self-center aria-disabled:opacity-60 sm:size-6"
                       onClick={(event) => {
                         if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
                         const nextStatus = completed ? "pending" : "finished";
@@ -1183,11 +1183,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 }
                 actions={
                   !visualCompleted && (
-                    <div className="min-w-0 space-y-2.5">
+                    <div className="min-w-0 space-y-2">
                       <div
                         role="group"
                         aria-label={`Unfinished task decision for ${task.title}`}
-                        className="flex flex-wrap gap-1.5"
+                        className="flex flex-wrap gap-1 sm:gap-1.5"
                       >
                         <TriageButton
                           tone="keep"
@@ -1248,7 +1248,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 {linkedChildren.length > 0 && (
                   <ul
                     aria-label={`Subtasks for ${task.title}`}
-                    className="mt-2.5 space-y-2 border-l-2 border-border/60 pl-3"
+                    className="mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
                   >
                     {linkedChildren.map((child) => {
                       const childCompleted = child.status === "finished";
@@ -1260,7 +1260,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         <li
                           key={child.id}
                           className={cn(
-                            "rounded-xl border border-border/60 bg-background/45 p-2.5 text-xs transition-colors",
+                            "rounded-xl border border-border/60 bg-background/45 p-2 text-[11.5px] transition-colors sm:p-2.5 sm:text-xs",
                             childVisualCompleted && "opacity-75",
                           )}
                         >
@@ -1271,7 +1271,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                               aria-checked={childVisualCompleted}
                               aria-label={childVisualCompleted ? `Reopen ${child.title}` : `Complete ${child.title}`}
                               aria-disabled={completion.isSaving(child.id) || tasksLoading || Boolean(tasksError)}
-                              className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-5 shrink-0 aria-disabled:opacity-60"
+                              className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-4 shrink-0 aria-disabled:opacity-60 sm:size-5"
                               onClick={(event) => {
                                 if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(child.id)) return;
                                 const nextStatus = childCompleted ? "pending" : "finished";
@@ -1307,7 +1307,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                                 <div
                                   role="group"
                                   aria-label={`Subtask decision for ${child.title}`}
-                                  className="mt-2 flex flex-wrap gap-1"
+                                  className="mt-1.5 flex flex-wrap gap-1 sm:mt-2"
                                 >
                                   <TriageButton
                                     tone="keep"
@@ -1403,7 +1403,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         open={expandedSections.reflection ?? false}
         onOpenChange={(open) => setSectionOpen("reflection", open)}
       >
-        <section className="space-y-3" onKeyDown={unifiedJournal.handleKeyDown}>
+        <section className="space-y-2 sm:space-y-3" onKeyDown={unifiedJournal.handleKeyDown}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">{journal.method.name}</h3>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground" aria-live="polite">
@@ -1517,7 +1517,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         aria-checked={visualCompleted}
                         aria-label={visualCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
                         aria-disabled={completion.isSaving(task.id) || tasksLoading || Boolean(tasksError)}
-                        className="task-completion-checkbox completion-checkbox touch-target-expand size-6 shrink-0 self-center aria-disabled:opacity-60"
+                        className="task-completion-checkbox completion-checkbox touch-target-expand size-5 shrink-0 self-center aria-disabled:opacity-60 sm:size-6"
                         onClick={(event) => {
                           if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(task.id)) return;
                           const nextStatus = completed ? "pending" : "finished";
@@ -1587,7 +1587,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   {linkedChildren.length > 0 && (
                     <ul
                       aria-label={`Subtasks for ${task.title}`}
-                      className="mt-2.5 space-y-2 border-l-2 border-border/60 pl-3"
+                      className="mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
                     >
                       {linkedChildren.map((child) => {
                         const childEntry = tomorrowRowMap.get(child.id);
@@ -1600,7 +1600,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         return (
                           <li
                             key={child.id}
-                            className="rounded-xl border border-border/60 bg-background/45 p-2.5 text-xs"
+                            className="rounded-xl border border-border/60 bg-background/45 p-2 text-[11.5px] sm:p-2.5 sm:text-xs"
                           >
                             <div className="flex min-w-0 items-start gap-2">
                               <button
@@ -1609,7 +1609,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                                 aria-checked={childVisualCompleted}
                                 aria-label={childVisualCompleted ? `Reopen ${child.title}` : `Complete ${child.title}`}
                                 aria-disabled={completion.isSaving(child.id) || tasksLoading || Boolean(tasksError)}
-                                className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-5 shrink-0 aria-disabled:opacity-60"
+                                className="task-completion-checkbox completion-checkbox touch-target-expand mt-0.5 size-4 shrink-0 aria-disabled:opacity-60 sm:size-5"
                                 onClick={(event) => {
                                   if (submittingRef.current || tasksLoading || tasksError || completion.isSaving(child.id)) return;
                                   const nextStatus = childCompleted ? "pending" : "finished";
@@ -1766,30 +1766,32 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting || reviewItemSaving} closing={isClosing}>
-      <div className="app-popup-surface end-day-panel neu-panel relative my-auto w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+      <div className="app-popup-surface end-day-panel neu-panel relative my-auto w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none sm:rounded-3xl">
         {/* ── Sticky Header ── */}
-        <ResponsivePopup.Header className="day-review-header shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs shrink-0">
-              <MoonStar className="w-5 h-5" />
+        <ResponsivePopup.Header className="day-review-header shrink-0 flex items-start justify-between gap-2 px-3 py-2.5 border-b border-border/50 bg-card/95 surface-tint sm:items-center sm:px-6 sm:py-4">
+          <div className="flex items-start gap-2 min-w-0 sm:items-center sm:gap-3">
+            <div className="p-1.5 rounded-xl bg-indigo-500/15 text-indigo-400 shadow-xs shrink-0 sm:p-2.5 sm:rounded-2xl">
+              <MoonStar className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">Day Closure</h2>
-              <p className="text-xs text-muted-foreground truncate">{formattedDate}</p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0">
+                <h2 className="text-sm font-bold text-foreground tracking-tight sm:text-lg">Day Closure</h2>
+                <p className="text-[11px] text-muted-foreground sm:text-xs">{formattedDate}</p>
+              </div>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-tight text-muted-foreground tabular-nums sm:gap-x-2 sm:text-[11px]">
                 {startedClockText && (
                   <>
                     <span>
                       Started {startedClockText}
                       {startVarianceLabel ? ` (${startVarianceLabel})` : ""}
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="hidden sm:inline">·</span>
                   </>
                 )}
                 <span>
                   Expected close {endTimingPreview.expectedTime} ({endTimingPreview.graceMinutes}m grace)
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
                 <span
                   className={
                     endTimingPreview.status === "on_time"
@@ -1807,7 +1809,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             onClick={closeReview}
             disabled={isSubmitting || reviewItemSaving}
             aria-label="Close Day Closure"
-            className="neu-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+            className="neu-control flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors sm:h-10 sm:w-10"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1818,12 +1820,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           ref={(node) => {
             if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`;
           }}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5 sm:p-6"
         >
           {(runningChillInReview || pausedFocusToSave) && (
-            <div className="mb-4 space-y-2.5">
+            <div className="mb-3 space-y-2 sm:mb-4 sm:space-y-2.5">
               {runningChillInReview && chill && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm">
                   <span>
                     Break is running{" "}
                     <strong className="ml-1 font-mono">
@@ -1832,7 +1834,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   </span>
                   <button
                     type="button"
-                    className="neu-control rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800"
+                    className="neu-control rounded-lg bg-teal-700 px-2.5 py-1.5 font-semibold text-white hover:bg-teal-800 sm:px-3 sm:py-2"
                     onClick={() => {
                       if (chill) stopChill(Date.now(), chill.id);
                     }}
@@ -1842,12 +1844,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 </div>
               )}
               {runningChillInReview && !chill && remoteChill && (
-                <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+                <p role="status" className="rounded-xl border border-teal-600/25 px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm">
                   Break is running on another device. Stop it there to include it in this review.
                 </p>
               )}
               {(pausedFocusToSave || (activeSession?.status === "running" && activeSession.phase === "focus")) && activeSession && (
-                <p role="status" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-foreground/85">
+                <p role="status" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-foreground/85 sm:px-4 sm:py-3">
                   <Timer className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                   <span>
                     {activeSession.status === "running" ? "Focus session running" : "Focus session paused"} (
@@ -1860,23 +1862,23 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           )}
 
           {renderedSections.length > 0 && (
-            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <p className="text-xs text-muted-foreground tabular-nums">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-0.5 sm:mb-3.5">
+              <p className="text-[11px] text-muted-foreground tabular-nums sm:text-xs">
                 {expandedCount}/{renderedSections.length} sections open · tap any card to review
               </p>
               <button
                 type="button"
                 onClick={toggleExpandAll}
-                className="neu-control inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="neu-control inline-flex min-h-7 items-center gap-1 rounded-xl border border-border/70 bg-card/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:min-h-9 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
               >
                 {allExpanded ? (
                   <>
-                    <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ChevronsDownUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                     <span>Collapse all</span>
                   </>
                 ) : (
                   <>
-                    <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ChevronsUpDown className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                     <span>Expand all</span>
                   </>
                 )}
@@ -1884,7 +1886,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             </div>
           )}
 
-          <div className="space-y-3">
+          <div className="space-y-2 sm:space-y-3">
             {renderedSections.map((sectionId) => (
               <React.Fragment key={sectionId}>{sections[sectionId]}</React.Fragment>
             ))}
@@ -1903,12 +1905,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </ResponsivePopup.Body>
 
         {/* ── Sticky Footer ── */}
-        <ResponsivePopup.Footer className="day-review-footer shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
+        <ResponsivePopup.Footer className="day-review-footer shrink-0 flex items-center justify-between px-3 py-2.5 border-t border-border/50 bg-card/95 surface-tint sm:px-6 sm:py-4">
           <button
             type="button"
             onClick={closeReview}
             disabled={isSubmitting || reviewItemSaving}
-            className="neu-control min-h-10 px-4 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-50"
+            className="neu-control min-h-8 px-3 py-1.5 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-50 sm:min-h-10 sm:px-4 sm:py-2"
           >
             Cancel
           </button>
@@ -1924,9 +1926,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               Boolean(statsError) ||
               draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`
             }
-            className="neu-control flex min-h-10 items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
+            className="neu-control flex min-h-8 items-center gap-1.5 px-4 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 sm:min-h-10 sm:gap-2 sm:px-6 sm:py-2.5 sm:text-sm"
           >
-            <MoonStar className="w-4 h-4" />
+            <MoonStar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>{isSubmitting ? "Saving…" : "Close day"}</span>
           </button>
         </ResponsivePopup.Footer>

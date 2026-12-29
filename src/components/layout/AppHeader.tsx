@@ -27,6 +27,8 @@ import {
   Settings,
   Minus,
   Plus,
+  MoreHorizontal,
+  ChevronRight,
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
@@ -52,21 +54,24 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { goals, addGoal, updateGoal, archiveGoal } = useGoals();
   const { allTasks } = useTasks();
   const [spotlight, setSpotlight] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const [editing, setEditing] = useState<string>();
   const [goalsMenuOpen, setGoalsMenuOpen] = useState(false);
   const [habitsMenuOpen, setHabitsMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [habitEditor, setHabitEditor] = useState<{ id: string; value: string } | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const leftRef = useRef<HTMLDivElement>(null);
   const utilityRef = useRef<HTMLDivElement>(null);
   const goalsTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const previousLayoutRef = useRef<HeaderCollapseResult>({ showGoalsInline: false, showHabitsInline: true });
   const goalsPopoverId = useId();
   const habitsPopoverId = useId();
+  const mobilePopoverId = useId();
   const [layoutMetrics, setLayoutMetrics] = useState<{ headerWidth: number; leftWidth: number; utilityWidth: number }>({
     headerWidth: 1280,
     leftWidth: 200,
@@ -77,6 +82,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const editingGoal = goals.find(goal => goal.id === editing);
   const openGoal = (id: string, event: MouseEvent<HTMLButtonElement>, fallbackAnchor?: HTMLButtonElement | null) => {
     setGoalsMenuOpen(false);
+    setMobileMenuOpen(false);
     setSpotlight({ id, anchor: fallbackAnchor ?? event.currentTarget });
   };
   const {
@@ -232,26 +238,175 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
 
   const headerInfo = getPageHeaderInfo(location);
   const HeaderIcon = headerInfo.icon;
+  const mobilePinnedCount = headerGoals.length + headerHabits.length;
+
+  // Shared list bodies reused by both desktop overflow popovers and the compact mobile menu.
+  const renderGoalMenuItems = (fallbackAnchor: HTMLButtonElement | null) => (
+    <div className="mt-0.5 max-h-52 space-y-0.5 overflow-y-auto sm:mt-1 sm:max-h-60 sm:space-y-1">
+      {headerGoals.map((goal) => (
+        <button
+          key={goal.id}
+          type="button"
+          onClick={(event) => openGoal(goal.id, event, fallbackAnchor)}
+          aria-haspopup="dialog"
+          className="flex min-h-8 w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[11.5px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-9 sm:gap-2.5 sm:px-2 sm:py-1.5 sm:text-xs"
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-primary/25 bg-primary/10 text-primary sm:h-6 sm:w-6 sm:rounded-lg">
+            <Target className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{goal.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const renderHabitMenuItems = () => (
+    <div className="mt-0.5 max-h-56 space-y-0.5 overflow-y-auto sm:mt-1 sm:max-h-64 sm:space-y-1">
+      {headerHabits.map((habit) => {
+        const log = historyLogs[habit.id]?.[todayId];
+        const active = log?.status === 'finished' || (log?.status !== 'skipped' && habit.type !== 'checkmark' && (log?.value ?? 0) > 0);
+        const numeric = habit.type !== 'checkmark';
+        const step = habit.type === 'time_based' ? 5 : 1;
+        const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
+        const isEditingThis = habitEditor?.id === habit.id;
+
+        return (
+          <div
+            key={habit.id}
+            className="rounded-lg border border-border/50 bg-background/50 p-1 transition-colors hover:border-primary/30 sm:rounded-xl sm:p-1.5"
+          >
+            <button
+              type="button"
+              data-habit-shortcut-id={habit.id}
+              aria-pressed={active}
+              onClick={(event) => {
+                if (numeric) {
+                  if (isEditingThis) {
+                    setHabitEditor(null);
+                    return;
+                  }
+                  if (!isScheduledOnDate(habit, new Date(`${todayId}T00:00:00`))) {
+                    toast.info(`${habit.name} is not scheduled today`);
+                    return;
+                  }
+                  setHabitEditor({ id: habit.id, value: String(log?.value ?? 0) });
+                  return;
+                }
+                void markCheckmarkHabit(habit, event.currentTarget).catch(() =>
+                  toast.error(`Could not save ${habit.name}. Please try again.`),
+                );
+              }}
+              className="flex min-h-8 w-full items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-9 sm:rounded-lg sm:px-1.5 sm:py-1"
+            >
+              <span
+                className={cn(
+                  'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-colors sm:h-7 sm:w-7 sm:rounded-lg',
+                  active
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/20'
+                    : 'border-primary/25 bg-primary/10 text-primary',
+                )}
+              >
+                <HabitIcon name={habit.icon} className={cn("h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5", active ? "text-primary-foreground" : "text-primary")} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[11.5px] font-medium leading-tight text-foreground sm:text-xs">{habit.name}</span>
+                <span className="block truncate text-[9.5px] leading-tight text-muted-foreground tabular-nums sm:text-[10px]">
+                  {numeric
+                    ? active
+                      ? `${log?.value ?? 0} ${unit} logged`
+                      : `Tap to log ${unit}`
+                    : log?.status === 'finished'
+                      ? 'Completed'
+                      : log?.status === 'skipped'
+                        ? 'Skipped'
+                        : 'Tap to complete'}
+                </span>
+              </span>
+            </button>
+
+            {numeric && isEditingThis && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (habitEditor) {
+                    const triggerBtn = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                      `button[data-habit-shortcut-id="${habit.id}"]`,
+                    );
+                    void saveNumericHeaderHabit(habit, habitEditor.value, triggerBtn);
+                  }
+                }}
+                className="mt-2 space-y-2 border-t border-border/50 px-1.5 pt-2"
+              >
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${habit.name}`}
+                    onClick={() => setHabitEditor((prev) => prev ? { ...prev, value: String(Math.max(0, (Number(prev.value) || 0) - step)) } : prev)}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground hover:bg-muted"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    autoFocus
+                    value={habitEditor?.value ?? '0'}
+                    onChange={(event) => setHabitEditor((prev) => prev ? { ...prev, value: event.target.value } : prev)}
+                    aria-label={`${habit.name} (${unit})`}
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-center font-mono text-sm tabular-nums text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Increase ${habit.name}`}
+                    onClick={() => setHabitEditor((prev) => prev ? { ...prev, value: String((Number(prev.value) || 0) + step) } : prev)}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground hover:bg-muted"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setHabitEditor(null)}
+                    className="h-7 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="h-7 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95"
+                  >
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <>
       <header ref={headerRef} className="app-header sticky top-0 z-20 box-border h-[56px] w-full shrink-0 overflow-x-clip border-b border-border/50 bg-background/80 surface-tint md:h-[64px]">
-        <div className="flex h-full min-w-0 items-center justify-between gap-3 px-3 sm:gap-5 sm:px-6">
+        <div className="flex h-full min-w-0 items-center justify-between gap-2 px-2.5 sm:gap-5 sm:px-6">
           {/* Left: Mobile hamburger & uncrushable Page Title */}
-          <div ref={leftRef} className="flex min-w-0 shrink items-center gap-1.5 min-[400px]:shrink-0 sm:gap-3">
+          <div ref={leftRef} className="flex min-w-0 shrink items-center gap-1.5 sm:shrink-0 sm:gap-3">
             <button
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="touch-target-expand md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="touch-target-expand md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="h-[18px] w-[18px]" />
             </button>
-            <h1 className="flex min-w-0 items-center gap-2 whitespace-nowrap font-serif text-[clamp(1.0625rem,2.4vw,1.5rem)] font-semibold leading-none tracking-tight text-foreground lg:text-[26px]">
-              <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-[10px] bg-muted/60 p-1.5 ${headerInfo.color}`}>
-                <HeaderIcon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            <h1 className="flex min-w-0 items-center gap-1.5 whitespace-nowrap font-serif text-[1.0625rem] font-semibold leading-none tracking-tight text-foreground sm:gap-2 sm:text-[clamp(1.25rem,2.4vw,1.5rem)] lg:text-[26px]">
+              <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-[9px] bg-muted/60 p-1 sm:rounded-[10px] sm:p-1.5 ${headerInfo.color}`}>
+                <HeaderIcon className="h-3.5 w-3.5 sm:h-[18px] sm:w-[18px]" />
               </span>
-              <span className="truncate min-[400px]:overflow-visible min-[400px]:text-clip">{headerInfo.titleNode ?? headerInfo.title}</span>
+              <span className="truncate">{headerInfo.titleNode ?? headerInfo.title}</span>
             </h1>
           </div>
 
@@ -279,235 +434,100 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
             )}
           </div>
 
-          {/* Right: Goals overflow, Habits (inline or overflow modal), & Utility Controls */}
+          {/* Right: Desktop goals/habits/utility cluster; compact mobile cluster with overflow popover */}
           <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:ml-0 lg:min-w-0 lg:shrink">
             {headerGoals.length > 0 && !showGoalsInline && (
-              <Popover open={goalsMenuOpen} onOpenChange={setGoalsMenuOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    ref={goalsTriggerRef}
-                    type="button"
-                    aria-label={`Pinned goals (${headerGoals.length})`}
-                    aria-expanded={goalsMenuOpen}
-                    aria-controls={goalsPopoverId}
-                    title="Pinned goals"
-                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8"
-                  >
-                    <Target className="h-4 w-4" />
-                    {headerGoals.length > 1 && (
-                      <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
+              <div className="hidden sm:block">
+                <Popover open={goalsMenuOpen} onOpenChange={setGoalsMenuOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      ref={goalsTriggerRef}
+                      type="button"
+                      aria-label={`Pinned goals (${headerGoals.length})`}
+                      aria-expanded={goalsMenuOpen}
+                      aria-controls={goalsPopoverId}
+                      title="Pinned goals"
+                      className="touch-target-expand relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Target className="h-4 w-4" />
+                      {headerGoals.length > 1 && (
+                        <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
+                          {headerGoals.length}
+                        </span>
+                      )}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent id={goalsPopoverId} align="end" className="w-72 max-w-[calc(100vw-1.5rem)] p-2">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Pinned goals
+                      </p>
+                      <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
                         {headerGoals.length}
                       </span>
-                    )}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent id={goalsPopoverId} align="end" className="w-72 max-w-[calc(100vw-1.5rem)] p-2">
-                  <div className="flex items-center justify-between px-2 py-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Pinned goals
-                    </p>
-                    <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
-                      {headerGoals.length}
-                    </span>
-                  </div>
-                  <div className="mt-1 max-h-72 space-y-1 overflow-y-auto">
-                    {headerGoals.map((goal) => (
-                      <button
-                        key={goal.id}
-                        type="button"
-                        onClick={(event) => openGoal(goal.id, event, goalsTriggerRef.current)}
-                        aria-haspopup="dialog"
-                        className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-                          <Target className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{goal.title}</span>
-                      </button>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
+                    </div>
+                    {renderGoalMenuItems(goalsTriggerRef.current)}
+                  </PopoverContent>
+                </Popover>
+              </div>
             )}
 
             {headerHabits.length > 0 && !showHabitsInline && (
-              <Popover
-                open={habitsMenuOpen}
-                onOpenChange={(open) => {
-                  setHabitsMenuOpen(open);
-                  if (!open) setHabitEditor(null);
-                }}
-              >
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`Pinned habits (${headerHabits.length})`}
-                    aria-expanded={habitsMenuOpen}
-                    aria-controls={habitsPopoverId}
-                    title="Pinned habits"
-                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8"
+              <div className="hidden sm:block">
+                <Popover
+                  open={habitsMenuOpen}
+                  onOpenChange={(open) => {
+                    setHabitsMenuOpen(open);
+                    if (!open) setHabitEditor(null);
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Pinned habits (${headerHabits.length})`}
+                      aria-expanded={habitsMenuOpen}
+                      aria-controls={habitsPopoverId}
+                      title="Pinned habits"
+                      className="touch-target-expand relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Activity className="h-4 w-4" />
+                      {headerHabits.length > 1 && (
+                        <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
+                          {headerHabits.length}
+                        </span>
+                      )}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    id={habitsPopoverId}
+                    align="end"
+                    onEscapeKeyDown={(event) => {
+                      // Close the nested numeric editor before dismissing the entire habits popover.
+                      if (habitEditor) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setHabitEditor(null);
+                      }
+                    }}
+                    className="w-80 max-w-[calc(100vw-1.5rem)] p-2"
                   >
-                    <Activity className="h-4 w-4" />
-                    {headerHabits.length > 1 && (
-                      <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Pinned habits
+                      </p>
+                      <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
                         {headerHabits.length}
                       </span>
-                    )}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  id={habitsPopoverId}
-                  align="end"
-                  onEscapeKeyDown={(event) => {
-                    // Close the nested numeric editor before dismissing the entire habits popover.
-                    if (habitEditor) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setHabitEditor(null);
-                    }
-                  }}
-                  className="w-80 max-w-[calc(100vw-1.5rem)] p-2"
-                >
-                  <div className="flex items-center justify-between px-2 py-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Pinned habits
-                    </p>
-                    <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
-                      {headerHabits.length}
-                    </span>
-                  </div>
-                  <div className="mt-1 max-h-80 space-y-1 overflow-y-auto">
-                    {headerHabits.map((habit) => {
-                      const log = historyLogs[habit.id]?.[todayId];
-                      const active = log?.status === 'finished' || (log?.status !== 'skipped' && habit.type !== 'checkmark' && (log?.value ?? 0) > 0);
-                      const numeric = habit.type !== 'checkmark';
-                      const step = habit.type === 'time_based' ? 5 : 1;
-                      const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
-                      const isEditingThis = habitEditor?.id === habit.id;
-
-                      return (
-                        <div
-                          key={habit.id}
-                          className="rounded-xl border border-border/50 bg-background/50 p-1.5 transition-colors hover:border-primary/30"
-                        >
-                          <button
-                            type="button"
-                            data-habit-shortcut-id={habit.id}
-                            aria-pressed={active}
-                            onClick={(event) => {
-                              if (numeric) {
-                                if (isEditingThis) {
-                                  setHabitEditor(null);
-                                  return;
-                                }
-                                if (!isScheduledOnDate(habit, new Date(`${todayId}T00:00:00`))) {
-                                  toast.info(`${habit.name} is not scheduled today`);
-                                  return;
-                                }
-                                setHabitEditor({ id: habit.id, value: String(log?.value ?? 0) });
-                                return;
-                              }
-                              void markCheckmarkHabit(habit, event.currentTarget).catch(() =>
-                                toast.error(`Could not save ${habit.name}. Please try again.`),
-                              );
-                            }}
-                            className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            <span
-                              className={cn(
-                                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
-                                active
-                                  ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/20'
-                                  : 'border-primary/25 bg-primary/10 text-primary',
-                              )}
-                            >
-                              <HabitIcon name={habit.icon} className={cn("h-4 w-4 shrink-0", active ? "text-primary-foreground" : "text-primary")} />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-medium text-foreground">{habit.name}</span>
-                              <span className="block truncate text-[10px] text-muted-foreground tabular-nums">
-                                {numeric
-                                  ? active
-                                    ? `${log?.value ?? 0} ${unit} logged`
-                                    : `Tap to log ${unit}`
-                                  : log?.status === 'finished'
-                                    ? 'Completed'
-                                    : log?.status === 'skipped'
-                                      ? 'Skipped'
-                                      : 'Tap to complete'}
-                              </span>
-                            </span>
-                          </button>
-
-                          {numeric && isEditingThis && (
-                            <form
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                if (habitEditor) {
-                                  const triggerBtn = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
-                                    `button[data-habit-shortcut-id="${habit.id}"]`,
-                                  );
-                                  void saveNumericHeaderHabit(habit, habitEditor.value, triggerBtn);
-                                }
-                              }}
-                              className="mt-2 space-y-2 border-t border-border/50 px-1.5 pt-2"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  aria-label={`Decrease ${habit.name}`}
-                                  onClick={() => setHabitEditor((prev) => prev ? { ...prev, value: String(Math.max(0, (Number(prev.value) || 0) - step)) } : prev)}
-                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground hover:bg-muted"
-                                >
-                                  <Minus className="h-3.5 w-3.5" />
-                                </button>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="any"
-                                  autoFocus
-                                  value={habitEditor?.value ?? '0'}
-                                  onChange={(event) => setHabitEditor((prev) => prev ? { ...prev, value: event.target.value } : prev)}
-                                  aria-label={`${habit.name} (${unit})`}
-                                  className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-center font-mono text-sm tabular-nums text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={`Increase ${habit.name}`}
-                                  onClick={() => setHabitEditor((prev) => prev ? { ...prev, value: String((Number(prev.value) || 0) + step) } : prev)}
-                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground hover:bg-muted"
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                              <div className="flex justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setHabitEditor(null)}
-                                  className="h-8 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="submit"
-                                  className="h-8 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95"
-                                >
-                                  Save
-                                </button>
-                              </div>
-                            </form>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </PopoverContent>
-              </Popover>
+                    </div>
+                    {renderHabitMenuItems()}
+                  </PopoverContent>
+                </Popover>
+              </div>
             )}
 
             {headerHabits.length > 0 && showHabitsInline && (
               <div
-                className="flex items-center gap-1.5 py-1"
+                className="hidden items-center gap-1.5 py-1 sm:flex"
                 aria-label="Habit shortcuts"
               >
                 {headerHabits.map((habit) => {
@@ -518,7 +538,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
                   const isEditingThis = habitEditor?.id === habit.id;
 
-                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
+                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
 
                   if (numeric) {
                     return (
@@ -650,11 +670,91 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
               <span aria-hidden="true" className="mx-1 hidden h-5 w-px shrink-0 bg-border/60 sm:block" />
             )}
 
-            <div ref={utilityRef} className="flex shrink-0 items-center gap-1.5">
+            <div ref={utilityRef} className="flex shrink-0 items-center gap-1 sm:gap-1.5">
               <AlertCenter />
-              <LateNightNotice />
-              <PWAInstallButton />
-              <TodayAgenda />
+              <div className="hidden sm:flex sm:items-center sm:gap-1.5">
+                <LateNightNotice />
+                <PWAInstallButton />
+                <TodayAgenda />
+              </div>
+              {/* Compact mobile overflow menu keeps every pinned goal/habit & utility control accessible without crowding page titles */}
+              <div className="sm:hidden">
+                <Popover
+                  open={mobileMenuOpen}
+                  onOpenChange={(open) => {
+                    setMobileMenuOpen(open);
+                    if (!open) setHabitEditor(null);
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <button
+                      ref={mobileMenuTriggerRef}
+                      type="button"
+                      aria-label={mobilePinnedCount > 0 ? `Header tools and ${mobilePinnedCount} pinned items` : 'More header tools'}
+                      aria-expanded={mobileMenuOpen}
+                      aria-controls={mobilePopoverId}
+                      data-mobile-header-menu
+                      className="touch-target-expand relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                      {mobilePinnedCount > 0 && (
+                        <span className="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[8.5px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
+                          {mobilePinnedCount}
+                        </span>
+                      )}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    id={mobilePopoverId}
+                    align="end"
+                    onEscapeKeyDown={(event) => {
+                      if (habitEditor) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setHabitEditor(null);
+                      }
+                    }}
+                    className="w-[min(calc(100vw-1rem),18rem)] space-y-2 p-2"
+                  >
+                    {headerGoals.length > 0 && (
+                      <div>
+                        <div className="flex items-center justify-between px-1 pb-0.5">
+                          <p className="text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">Pinned goals</p>
+                          <span className="text-[9.5px] tabular-nums text-muted-foreground">{headerGoals.length}</span>
+                        </div>
+                        {renderGoalMenuItems(mobileMenuTriggerRef.current)}
+                      </div>
+                    )}
+                    {headerHabits.length > 0 && (
+                      <div className={headerGoals.length > 0 ? 'border-t border-border/50 pt-1.5' : undefined}>
+                        <div className="flex items-center justify-between px-1 pb-0.5">
+                          <p className="text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">Pinned habits</p>
+                          <span className="text-[9.5px] tabular-nums text-muted-foreground">{headerHabits.length}</span>
+                        </div>
+                        {renderHabitMenuItems()}
+                      </div>
+                    )}
+                    <div className={(headerGoals.length > 0 || headerHabits.length > 0) ? 'space-y-1 border-t border-border/50 pt-1.5' : 'space-y-1'}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          setLocation('/schedule');
+                        }}
+                        className="flex min-h-8 w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[11.5px] font-medium text-foreground hover:bg-muted"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5 text-sky-400" />
+                        <span className="flex-1">Today’s agenda</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5 px-1 pt-0.5 empty:hidden">
+                        <LateNightNotice />
+                        <PWAInstallButton />
+                      </div>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
             </div>
           </div>
         </div>

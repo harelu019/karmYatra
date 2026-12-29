@@ -15,8 +15,8 @@ export default function Goals() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex-1 w-full">
         <Tabs value={tab} onValueChange={value => setLocation(value === 'calendar' ? '/goals?tab=calendar' : '/goals')} className="w-full">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <TabsList data-keyboard-tabs-primary aria-label="Goals views" className="h-10 rounded-xl border border-border/60 bg-muted/50">
+          <div className="mb-3 sm:mb-5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+            <TabsList data-keyboard-tabs-primary aria-label="Goals views" className="h-9 sm:h-10 rounded-xl border border-border/60 bg-muted/50">
               <TabsTrigger value="wall" className="gap-2 rounded-lg"><LayoutGrid className="h-4 w-4" />Wall</TabsTrigger>
               <TabsTrigger value="calendar" className="gap-2 rounded-lg"><CalendarDays className="h-4 w-4" />Calendar</TabsTrigger>
             </TabsList>

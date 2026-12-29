@@ -15,7 +15,7 @@
 .task-inspector-tile {
   --inspector-tint: var(--primary);
   border: 1px solid hsl(var(--border) / .75);
-  border-radius: 1rem;
+  border-radius: .75rem;
   background-color: hsl(var(--muted) / .18);
   transition: border-color var(--ui-motion-fast) var(--ui-motion-ease);
 }
@@ -43,10 +43,12 @@
   display: grid;
   grid-column: 1 / -1;
   align-items: start;
-  gap: .625rem;
+  gap: .45rem;
 }
 
 @container task-inspector (min-width: 445px) {
+  .task-inspector-tile { border-radius: 1rem; }
+  .task-inspector-planning { gap: .625rem; }
   .task-inspector-planning:not([data-date-open]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .task-inspector-tile[data-wide] { grid-column: 1 / -1; }
   .task-inspector-save-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

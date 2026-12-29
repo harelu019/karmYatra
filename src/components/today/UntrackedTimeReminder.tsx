@@ -158,32 +158,34 @@ export function UntrackedTimeReminder() {
             data-floating-layer="true"
             aria-label="Untracked time reminder"
             className={cn(
-              "ui-presence-surface fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50",
+              "ui-presence-surface fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-2.5 right-2.5 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-amber-950 shadow-xl sm:left-auto sm:right-4 sm:w-[min(22rem,calc(100vw-2rem))] sm:gap-2.5 sm:rounded-2xl sm:p-3.5 md:bottom-5 md:right-5 [@media(max-height:540px)]:bottom-[calc(3.25rem+env(safe-area-inset-bottom))] [@media(max-height:540px)]:left-auto [@media(max-height:540px)]:right-3 [@media(max-height:540px)]:w-auto [@media(max-height:540px)]:max-w-[calc(100vw-1.5rem)] [@media(max-height:540px)]:items-center [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-2 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50",
               assignment ? "pointer-events-none invisible" : "pointer-events-auto",
               immersiveActive ? "z-[10020]" : assignment ? "z-[51]" : "z-40"
             )}
           >
-            <span className="rounded-xl bg-amber-200/70 p-2 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-5 w-5" /></span>
-            <div className="min-w-0 flex-1">
-              <p role="status" className="text-sm font-semibold">Time to check in</p>
-              <p className="mt-1 flex flex-wrap items-baseline gap-x-2 leading-tight">
-                <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-                  <strong className="text-3xl font-bold tabular-nums">{formatDurationSeconds(seconds)}</strong>
-                  <span className="text-sm font-medium tabular-nums">{String(seconds % 60).padStart(2, '0')}s</span>
-                </span>
-                <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
-              </p>
-              <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Break.</p>
+            <span className="shrink-0 rounded-lg bg-amber-200/70 p-1.5 text-amber-900 sm:rounded-xl sm:p-2 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-4 w-4 sm:h-5 sm:w-5" /></span>
+            <div className="min-w-0 flex-1 [@media(max-height:540px)]:flex [@media(max-height:540px)]:items-center [@media(max-height:540px)]:gap-2.5">
+              <div className="min-w-0">
+                <p role="status" className="text-xs font-semibold leading-tight sm:text-sm [@media(max-height:540px)]:text-[11px] [@media(max-height:540px)]:uppercase [@media(max-height:540px)]:tracking-wide [@media(max-height:540px)]:opacity-85">Time to check in</p>
+                <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 leading-tight sm:mt-1 sm:gap-x-2">
+                  <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                    <strong className="text-lg font-bold tabular-nums sm:text-2xl [@media(max-height:540px)]:text-base">{formatDurationSeconds(seconds)}</strong>
+                    <span className="text-xs font-medium tabular-nums sm:text-sm">{String(seconds % 60).padStart(2, '0')}s</span>
+                  </span>
+                  <span className="text-xs font-medium text-amber-900 sm:text-sm dark:text-amber-200">untracked</span>
+                </p>
+              </div>
+              <p className="mt-1 text-[11px] text-amber-900 sm:mt-1.5 sm:text-xs [@media(max-height:540px)]:hidden dark:text-amber-100">Assign time to a task or log it as Break.</p>
               <button
                 type="button"
                 aria-expanded={Boolean(assignment)}
                 onClick={event => { setAssignmentOpener(event.currentTarget); openAssignment(); }}
-                className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors"
+                className="mt-2 shrink-0 whitespace-nowrap rounded-lg bg-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:mt-2.5 sm:px-3 sm:py-1.5 sm:text-sm [@media(max-height:540px)]:mt-0"
               >
                 Assign time
               </button>
             </div>
-            <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
+            <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="shrink-0 rounded-lg p-1 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 sm:p-1.5 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></button>
           </section>
         )}
       </CssPresence>

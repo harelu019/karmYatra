@@ -96,12 +96,19 @@ export function AppSidebar({
   const { isCollapsed, setIsCollapsed, expandedWidth, isResizing, width, handleProps } = useResizableSidebar();
 
   const syncFrameSidebarWidth = React.useCallback((nextWidth: number) => {
-    const frame = asideRef.current?.closest('.connected-navigation') as HTMLElement | null;
-    if (frame) frame.style.setProperty('--navigation-desktop-sidebar-width', `${nextWidth}px`);
+    const aside = asideRef.current;
+    const frame = aside?.closest('.connected-navigation') as HTMLElement | null;
+    if (!aside || !frame) return;
+    const isDocked = window.getComputedStyle(aside).display !== 'none';
+    frame.dataset.sidebarDocked = isDocked ? 'true' : 'false';
+    frame.style.setProperty('--navigation-desktop-sidebar-width', `${isDocked ? nextWidth : 0}px`);
   }, []);
 
   React.useLayoutEffect(() => {
     syncFrameSidebarWidth(width);
+    const onResize = () => syncFrameSidebarWidth(width);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, [width, syncFrameSidebarWidth]);
   // Life & Mind dropdown open by default per user request
   const [isGrowthOpen, setIsGrowthOpen] = useState<boolean>(() => {
@@ -192,7 +199,7 @@ export function AppSidebar({
         onMouseEnter={() => preloadRoute(item.href)}
         onFocus={() => preloadRoute(item.href)}
         onClick={onMobileClose}
-        className="sidebar-link group relative flex min-h-11 items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-medium"
+        className="sidebar-link group relative flex min-h-10 items-center gap-2.5 rounded-xl px-2 py-1 text-[13px] font-medium md:min-h-11 md:py-1.5"
       >
         {isActive && (
           <span
@@ -200,8 +207,8 @@ export function AppSidebar({
             className="sidebar-active-sheen absolute inset-0 z-0 rounded-xl"
           />
         )}
-        <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]">
-          <Icon className="h-[18px] w-[18px]" strokeWidth={isActive ? 2.35 : 1.9} />
+        <span className="sidebar-icon relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] md:h-8 md:w-8 md:rounded-[10px]">
+          <Icon className="h-4 w-4 md:h-[18px] md:w-[18px]" strokeWidth={isActive ? 2.35 : 1.9} />
         </span>
 
         {!collapsed && (
@@ -235,9 +242,9 @@ export function AppSidebar({
       );
   };
 
-  const sidebarBody = (collapsed: boolean) => (
-    <div data-collapsed={collapsed} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
-      <SidebarSelectionMarker route={location} collapsed={collapsed} reduceMotion={settings.reduceMotion} />
+  const sidebarBody = (collapsed: boolean, isMobileDrawer = false) => (
+    <div data-collapsed={collapsed} data-mobile-drawer={isMobileDrawer || undefined} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
+      {!isMobileDrawer && <SidebarSelectionMarker route={location} collapsed={collapsed} reduceMotion={settings.reduceMotion} />}
       {/* Brand Header */}
       <div className="sidebar-header relative z-10 box-border flex h-[var(--navigation-header-height)] shrink-0 items-center justify-between gap-1 border-b border-border/40 px-3.5">
         <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="karmyatra. home">
@@ -426,19 +433,20 @@ export function AppSidebar({
       {/* Mobile Backdrop & Drawer */}
       <CssPresence open={isMobileOpen}>
         {(state) => (
-          <div className="md:hidden fixed inset-0 z-50 flex">
+          <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
             {/* Backdrop */}
             <div
               data-state={state}
               onClick={onMobileClose}
-              className="ui-presence-fade fixed inset-0 bg-black/60 surface-tint"
+              className="ui-presence-fade fixed inset-0 bg-black/75"
             />
             {/* Drawer */}
             <div
               data-state={state}
-              className="ui-presence-slide-left sidebar-shell relative z-10 h-full w-72 text-sidebar-foreground"
+              data-mobile-nav-drawer
+              className="ui-presence-slide-left sidebar-shell sidebar-mobile-drawer relative z-10 h-full w-[min(84vw,272px)] max-w-full text-sidebar-foreground"
             >
-              {sidebarBody(false)}
+              {sidebarBody(false, true)}
             </div>
           </div>
         )}

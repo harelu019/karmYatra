@@ -12,12 +12,12 @@ export function FocusNotesPill({ timer, immersive = false }: { timer: FocusTimer
   ]);
   const trigger = <><FileText className="size-3.5 shrink-0" aria-hidden="true" /><span className="focus-utility-pill-label truncate">Notes &amp; distractions</span></>;
   return <AnchoredToolPanel {...shortcuts} label="Notes & distractions" description="Keep a note or park a thought for later." trigger={trigger} immersive={immersive}>
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       <label className="block">
-        <span className="mb-2 block text-xs font-semibold">Session notes</span>
-        <textarea rows={4} value={session?.notes || ''} onChange={event => timer.updateNotes(event.target.value)}
+        <span className="mb-1.5 block text-xs font-semibold sm:mb-2">Session notes</span>
+        <textarea rows={3} value={session?.notes || ''} onChange={event => timer.updateNotes(event.target.value)}
           placeholder="Insights, references, or what to pick up next…"
-          className="app-control w-full resize-y rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary" />
+          className="app-control w-full resize-y rounded-xl border border-border bg-background p-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary sm:p-3 sm:text-sm" />
       </label>
       <DistractionParkingLot distractions={session?.distractions || []} onAdd={timer.addDistraction} onRemove={timer.removeDistraction} />
     </div>

@@ -239,8 +239,8 @@ export function TodayJournalModal({
         >
           <section className="ui-presence-surface app-popup-surface today-journal-panel neu-panel flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-primary/25 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint sm:max-h-[90dvh] sm:rounded-3xl sm:pb-0">
             {/* Header */}
-            <ResponsivePopup.Header className="flex items-start justify-between gap-4 border-b border-border/60 px-5 py-4 sm:px-7 sm:py-5">
-              <div className="flex items-start gap-3">
+            <ResponsivePopup.Header className="flex items-start justify-between gap-2.5 border-b border-border/60 px-3.5 py-2.5 sm:gap-4 sm:px-7 sm:py-5">
+              <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
                 {viewMode === 'method' ? (
                   <button
                     type="button"
@@ -251,17 +251,17 @@ export function TodayJournalModal({
                       setViewMode('write');
                       flushAutoSave();
                     }}
-                    className="neu-control mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-border/70 bg-muted/40 text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                    className="neu-control mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-foreground transition-colors hover:bg-muted disabled:opacity-50 sm:h-10 sm:w-10 sm:rounded-2xl"
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   </button>
                 ) : (
-                  <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-                    <BookOpen className="h-5 w-5" />
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary sm:h-10 sm:w-10 sm:rounded-2xl">
+                    <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                 )}
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[.18em] text-primary">
+                <div className="min-w-0">
+                  <p className="text-[9.5px] font-bold uppercase tracking-[.16em] text-primary sm:text-[10px] sm:tracking-[.18em]">
                     {readOnly
                       ? `Ended day · ${dateId} · Read-only`
                       : viewMode === 'method'
@@ -270,10 +270,10 @@ export function TodayJournalModal({
                           ? 'Pre-day planning'
                           : 'A moment for today'}
                   </p>
-                  <ResponsivePopup.Title id="today-journal-title" className="mt-1 font-serif text-2xl font-semibold text-foreground">
+                  <ResponsivePopup.Title id="today-journal-title" className="mt-0.5 font-serif text-lg font-semibold leading-tight text-foreground sm:mt-1 sm:text-2xl">
                     {readOnly ? 'Closed day journal' : viewMode === 'method' ? 'Choose & customize method' : 'Today’s journal'}
                   </ResponsivePopup.Title>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground sm:mt-1 sm:text-sm">
                     {readOnly
                       ? 'This day has been closed. Reopen the day if you want to edit this reflection.'
                       : viewMode === 'method'
@@ -289,7 +289,7 @@ export function TodayJournalModal({
                 onClick={closeJournal}
                 disabled={isApplyingMethod}
                 aria-label="Close journal"
-                className="neu-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50 sm:h-9 sm:w-9"
+                className="neu-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50 sm:h-9 sm:w-9 sm:rounded-xl"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -301,7 +301,7 @@ export function TodayJournalModal({
               className="today-journal-scroll"
             >
               {!readOnly && viewMode === 'method' ? (
-                <div key="method-view" className="ui-enter-surface p-4 sm:p-7">
+                <div key="method-view" className="ui-enter-surface p-3 sm:p-7">
                   <JournalMethodEditor
                     mode="modal"
                     current={content.method}
@@ -326,11 +326,11 @@ export function TodayJournalModal({
                   />
                 </div>
               ) : (
-                <div key="write-view" className="ui-enter-surface space-y-5 p-4 sm:p-7">
-                  <div className="neu-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-muted/25 px-4 py-2.5">
+                <div key="write-view" className="ui-enter-surface space-y-3 p-3 sm:space-y-5 sm:p-7">
+                  <div className="neu-panel flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 sm:rounded-2xl sm:px-4 sm:py-2.5">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{content.method.name}</p>
-                      <p className="text-xs tabular-nums text-muted-foreground">
+                      <p className="truncate text-xs font-semibold text-foreground sm:text-sm">{content.method.name}</p>
+                      <p className="text-[11px] tabular-nums text-muted-foreground sm:text-xs">
                         {promptCountLabel} · {content.method.stars === 0 ? 'No rating' : `${content.method.stars}-star rating`}
                       </p>
                     </div>
@@ -343,9 +343,9 @@ export function TodayJournalModal({
                           setPendingMigration(null);
                           setViewMode('method');
                         }}
-                        className="neu-control inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
+                        className="neu-control inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-background/80 px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50 sm:min-h-9 sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-xs"
                       >
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <SlidersHorizontal className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                         <span>Change method</span>
                       </button>
                     )}
@@ -414,20 +414,20 @@ export function TodayJournalModal({
 
             {/* Pinned footer for write/read-only views (method editor provides its own Cancel/Apply footer) */}
             {(readOnly || viewMode !== 'method') && (
-              <ResponsivePopup.Footer className="flex flex-col-reverse gap-3 border-t border-border/60 bg-background/85 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+              <ResponsivePopup.Footer className="flex flex-row items-center justify-between gap-2 border-t border-border/60 bg-background/85 px-3.5 py-2.5 sm:px-7 sm:py-4">
+                <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground sm:text-xs" aria-live="polite">
                   {readOnly ? (
-                    <span>Read-only · Closed day</span>
+                    <span className="truncate">Read-only · Closed day</span>
                   ) : (
                     <>
-                      {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />}
-                      {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />}
-                      {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
-                      <span>{statusInfo.label}</span>
+                      {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />}
+                      {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />}
+                      {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />}
+                      <span className="truncate">{statusInfo.label}</span>
                     </>
                   )}
                 </p>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex shrink-0 flex-wrap justify-end gap-1.5 sm:gap-2">
                   {readOnly && onReopenDay && (
                     <button
                       type="button"
@@ -441,9 +441,9 @@ export function TodayJournalModal({
                           if (mountedRef.current) setReopening(false);
                         }
                       }}
-                      className="neu-control inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                      className="neu-control inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50 sm:min-h-10 sm:gap-1.5 sm:rounded-xl sm:px-4 sm:py-2 sm:text-xs"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                       <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
                     </button>
                   )}
@@ -451,7 +451,7 @@ export function TodayJournalModal({
                     type="button"
                     onClick={closeJournal}
                     disabled={isApplyingMethod || reopening}
-                    className="neu-control min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
+                    className="neu-control min-h-8 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50 sm:min-h-10 sm:rounded-xl sm:px-5 sm:py-2 sm:text-sm"
                   >
                     {readOnly ? 'Close' : 'Done'}
                   </button>

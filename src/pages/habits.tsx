@@ -351,7 +351,7 @@ export default function Habits() {
   return (
     <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex-1">
-        <div className="flex w-full flex-col gap-4 sm:gap-6">
+        <div className="flex w-full flex-col gap-3 sm:gap-6">
           <div className="ui-enter-surface flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
@@ -386,8 +386,8 @@ export default function Habits() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-4 sm:gap-6">
-            <div className="flex flex-col gap-4 sm:gap-6">
+          <div className="flex flex-col gap-3 sm:gap-6">
+            <div className="flex flex-col gap-3 sm:gap-6">
               <section className="rounded-2xl border border-border app-panel-fill p-4 shadow-sm">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -562,7 +562,7 @@ export default function Habits() {
               </div>
             </div>
 
-            <section className="rounded-3xl border border-border/70 app-panel-fill p-4 shadow-sm sm:p-5">
+            <section className="rounded-2xl sm:rounded-3xl border border-border/70 app-panel-fill p-3 shadow-sm sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Daily blocks</p>
@@ -605,7 +605,7 @@ export default function Habits() {
                   ))}
                 </div>
               ) : (
-                <div className="app-glass-surface rounded-2xl border border-dashed border-border/70 bg-background/30 px-4 py-8 text-center text-sm text-muted-foreground">No blocks planned for this day. Add a block to start your daily rhythm.</div>
+                <div className="app-glass-surface rounded-xl sm:rounded-2xl border border-dashed border-border/70 bg-background/30 px-3 py-5 sm:px-4 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No blocks planned for this day. Add a block to start your daily rhythm.</div>
               )}
 
               {previousDaySegments.length > 0 && (

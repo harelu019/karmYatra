@@ -93,7 +93,7 @@ export default function HabitTrackerPage() {
   return (
     <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex flex-1">
-        <div className="flex w-full flex-1 flex-col gap-4 sm:gap-6">
+        <div className="flex w-full flex-1 flex-col gap-3 sm:gap-6">
           {savedHabitsLoading && <p role="status" className="text-xs text-muted-foreground">Loading saved habits…</p>}
           {savedHabitsError && <p role="alert" className="text-xs text-destructive">{savedHabitsError} Cached habits remain available.</p>}
           <LoopHabitTracker

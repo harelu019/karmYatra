@@ -1191,7 +1191,7 @@ export default function TasksPage() {
       data-bulk-open={selectedIds.length > 0 || undefined}
       data-bulk-expanded={bulkExpanded && selectedIds.length > 0 ? 'true' : undefined}
     >
-      <div className="workspace-page space-y-4">
+      <div className="workspace-page space-y-2.5 sm:space-y-4">
         <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           availableTags={availableTags}
@@ -1214,18 +1214,18 @@ export default function TasksPage() {
           <p role="status" className="mr-auto text-xs text-muted-foreground empty:sr-only">{notice}</p>
         </div>
         <div className="tasks-list-layout" data-keyboard-primary tabIndex={-1} aria-label="Task results">
-          <div className="min-w-0 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h1 ref={titleRef} tabIndex={-1} className="font-serif text-2xl font-bold tracking-tight text-foreground focus-visible:outline-ring sm:text-3xl"><span key={listKey} className="tasks-view-enter inline-block">{route.scope === 'all' && route.view !== 'recurring' ? 'All tasks' : heading}</span></h1>
+          <div className="min-w-0 space-y-2 sm:space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-x-3 sm:gap-y-1">
+                <h1 ref={titleRef} tabIndex={-1} className="font-serif text-xl font-bold tracking-tight text-foreground focus-visible:outline-ring sm:text-3xl"><span key={listKey} className="tasks-view-enter inline-block">{route.scope === 'all' && route.view !== 'recurring' ? 'All tasks' : heading}</span></h1>
                 {isYesterdayOpen && openDay && (
-                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                  <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 sm:text-xs">
                     Active day pinned to {formatTaskDate(openDay.dateId)} until closed
                   </span>
                 )}
-                {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
+                {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter min-w-0"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                 {isGridView && route.scope === 'view' ? (
                   <TaskWeekNavigation
                     todayId={todayId}
@@ -1260,7 +1260,7 @@ export default function TasksPage() {
               <Button variant={route.status !== 'dropped' ? 'secondary' : 'ghost'} size="sm" aria-pressed={route.status !== 'dropped'} onClick={() => updateRoute({ status: null })}>Completed</Button>
               <Button variant={route.status === 'dropped' ? 'secondary' : 'ghost'} size="sm" aria-pressed={route.status === 'dropped'} onClick={() => updateRoute({ status: 'dropped' })}>Dropped</Button>
             </div>}
-            <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
+            <div key={listKey} className="tasks-view-enter space-y-2 sm:space-y-3" aria-busy={tasks.loading || filtering}>
               {subtaskPick && (
                 <div role="status" aria-live="polite" tabIndex={-1} data-subtask-pick-bar className="tasks-subtask-pick-bar">
                   <div className="min-w-0 flex-1">

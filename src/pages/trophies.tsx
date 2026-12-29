@@ -5,7 +5,7 @@ export default function Trophies() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6 sm:gap-7">
+        <div className="w-full flex flex-col gap-3.5 sm:gap-7">
 
           {/* ── Hero ── */}
           <div className="ui-enter-surface">

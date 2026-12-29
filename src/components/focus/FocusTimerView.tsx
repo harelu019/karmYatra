@@ -18,10 +18,10 @@ const PRESETS = { pomodoro: [[25, 5], [50, 10], [45, 15]], ultradian: [[90, 20],
 export function FocusTechniquePicker({ timer }: { timer: FocusTimer }) {
   const mode = timer.activeSession?.mode ?? timer.lastFocusMode;
   const modeChangeAllowed = canChangeFocusMode(timer.activeSession);
-  return <div role="group" data-keyboard-tabs aria-label="Focus mode" className="app-glass-surface flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl border border-border/40 bg-muted/25 p-1">
-        {([{ id: 'pomodoro', label: 'Pomodoro', Icon: Flame }, { id: 'ultradian', label: 'Ultradian', Icon: Zap }, { id: 'flow', label: 'Flow', Icon: Sparkles }] as const).map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={mode === id} disabled={!modeChangeAllowed} onClick={() => timer.switchMode(id)} className={`relative isolate inline-flex items-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3 font-semibold transition-colors ${mode === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'} disabled:opacity-40 disabled:cursor-not-allowed`}>
+  return <div role="group" data-keyboard-tabs aria-label="Focus mode" className="app-glass-surface flex w-full max-w-full items-center gap-0.5 rounded-2xl border border-border/40 bg-muted/25 p-1 sm:w-fit sm:gap-1">
+        {([{ id: 'pomodoro', label: 'Pomodoro', Icon: Flame }, { id: 'ultradian', label: 'Ultradian', Icon: Zap }, { id: 'flow', label: 'Flow', Icon: Sparkles }] as const).map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={mode === id} disabled={!modeChangeAllowed} onClick={() => timer.switchMode(id)} className={`relative isolate inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors sm:flex-initial sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs ${mode === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'} disabled:opacity-40 disabled:cursor-not-allowed`}>
           {mode === id && <span aria-hidden="true" className="ui-enter-fade pointer-events-none absolute inset-0 -z-10 rounded-xl border border-border/50 bg-card/70 shadow-sm" />}
-          <Icon className="h-3.5 w-3.5 text-primary" />{label}</button>)}
+          <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />{label}</button>)}
       </div>;
 }
 
@@ -72,22 +72,22 @@ export function FocusAlertControls({ timer, immersive = false, resting = false }
   return (
     <AnchoredToolPanel label={heading} description={description} trigger={trigger} immersive={immersive} hideHeading hideClose alertEditor unpadded>
       <div>
-        <header className="flex items-start gap-3 border-b border-border/70 p-4 sm:p-5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Icon aria-hidden="true" className="size-5" />
+        <header className="flex items-start gap-2.5 border-b border-border/70 p-3 sm:gap-3 sm:p-5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary sm:size-10">
+            <Icon aria-hidden="true" className="size-4 sm:size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold" aria-hidden="true">{heading}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground" aria-hidden="true">{description}</p>
+            <p className="text-sm font-semibold sm:text-base" aria-hidden="true">{heading}</p>
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground sm:text-xs" aria-hidden="true">{description}</p>
           </div>
           <DialogClose asChild>
-            <Button type="button" size="icon" variant="ghost" aria-label="Close alert settings">
-              <X aria-hidden="true" />
+            <Button type="button" size="icon" variant="ghost" aria-label="Close alert settings" className="size-8 shrink-0 sm:size-9">
+              <X aria-hidden="true" className="size-4" />
             </Button>
           </DialogClose>
         </header>
         {bothVisible && (
-          <div className="border-b border-border/60 px-4 py-2.5 sm:px-5">
+          <div className="border-b border-border/60 px-3 py-1.5 sm:px-5 sm:py-2.5">
             <div role="tablist" aria-label="Alert type" className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1">
               {([
                 { id: 'focus' as const, label: focusLabel, summary: focusPolicy.summary },
@@ -101,12 +101,12 @@ export function FocusAlertControls({ timer, immersive = false, resting = false }
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setSelectedTab(tab.id)}
-                    className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-ring ${
+                    className={`flex min-h-8 flex-col items-center justify-center gap-0 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-ring sm:min-h-9 sm:flex-row sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs ${
                       selected ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    <span className="truncate">{tab.label}</span>
-                    <span className="shrink-0 text-[10px] font-medium opacity-65">{tab.summary}</span>
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    <span className="shrink-0 text-[9.5px] font-medium opacity-65 sm:text-[10px]">{tab.summary}</span>
                   </button>
                 );
               })}
@@ -119,15 +119,15 @@ export function FocusAlertControls({ timer, immersive = false, resting = false }
           override={activeOverride}
           onOverrideChange={activeOnChange}
         />
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 p-3 sm:px-5">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 p-2.5 sm:px-5 sm:py-3">
           <button
             type="button"
-            className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground sm:py-1.5"
             onClick={activePolicy.reset}
           >
             {session ? 'Use category default' : 'Restore defaults'}
           </button>
-          <DialogClose asChild><Button type="button" size="sm">Done</Button></DialogClose>
+          <DialogClose asChild><Button type="button" size="sm" className="h-8 px-3 text-xs sm:h-9 sm:text-sm">Done</Button></DialogClose>
         </footer>
       </div>
     </AnchoredToolPanel>
@@ -189,18 +189,18 @@ export function FocusTimerView({ timer }: {
         </div>
       )}
     </CssPresence>
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
-      <div key={mode} className="ui-enter-surface flex flex-wrap items-center gap-2">
+    <div className="flex shrink-0 items-center justify-between gap-2 overflow-x-auto text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div key={mode} className="ui-enter-surface flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
         {mode === 'flow' ? (
           <>
-            <span className="mr-1 text-muted-foreground">Chime</span>
+            <span className="mr-0.5 shrink-0 text-[11px] text-muted-foreground sm:mr-1 sm:text-xs">Chime</span>
             {[0, 30, 45, 60, 90].map((minutes) => (
               <button
                 key={minutes}
                 type="button"
                 aria-pressed={(settings.flowAlertIntervalMinutes ?? 45) === minutes}
                 onClick={() => updateSetting('flowAlertIntervalMinutes', minutes)}
-                className="focus-preset-neu rounded-xl px-2.5 py-1.5 text-xs font-semibold tabular-nums"
+                className="focus-preset-neu shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 text-[11px] font-semibold tabular-nums sm:py-1.5 sm:text-xs"
               >
                 {minutes ? `${minutes}m` : 'Off'}
               </button>
@@ -217,7 +217,7 @@ export function FocusTimerView({ timer }: {
                   disabled={running}
                   aria-pressed={selected}
                   onClick={() => timer.setTargetDuration(focus, rest)}
-                  className="focus-preset-neu rounded-xl px-3 py-1.5 text-xs font-semibold tabular-nums"
+                  className="focus-preset-neu shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 text-[11px] font-semibold tabular-nums sm:px-3 sm:py-1.5 sm:text-xs"
                 >
                   {focus} / {rest}
                 </button>
@@ -229,9 +229,9 @@ export function FocusTimerView({ timer }: {
               aria-expanded={cycleOpen}
               aria-haspopup="dialog"
               onClick={() => setCycleOpen((prev) => !prev)}
-              className="focus-preset-neu inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
+              className="focus-preset-neu inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1 text-[11px] font-semibold sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
             >
-              <Sliders className="h-3.5 w-3.5" />
+              <Sliders className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               Cycles
             </button>
           </>
@@ -239,11 +239,11 @@ export function FocusTimerView({ timer }: {
       </div>
 
     </div>
-    <div className="focus-timer-surface flex min-h-0 flex-1 flex-col overflow-y-auto rounded-3xl border border-border/60">
-      <div key={`${mode}:${session?.phase ?? "focus"}`} className="ui-enter-surface flex min-h-[275px] w-full flex-1">
+    <div className="focus-timer-surface flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-border/60 sm:rounded-3xl">
+      <div key={`${mode}:${session?.phase ?? "focus"}`} className="ui-enter-surface flex min-h-[250px] w-full flex-1 sm:min-h-[275px]">
         <FocusStage timer={timer} />
       </div>
-      <footer className="focus-utility-row flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border/40 px-4 py-2.5">
+      <footer className="focus-utility-row flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-border/40 px-2.5 py-2 sm:gap-2 sm:px-4 sm:py-2.5">
 
         <AmbientSoundPill />
         <FocusNotesPill timer={timer} />

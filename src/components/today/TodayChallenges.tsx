@@ -32,16 +32,16 @@ export function TodayChallengesEntry({ completed, count, open, subtitle, statusH
   onClick: () => void;
 }) {
   return <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={onClick}
-    className="app-panel group flex w-full min-w-0 items-center gap-3 p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-      <Flag className="size-4" aria-hidden="true" />
+    className="app-panel group flex w-full min-w-0 items-center gap-2.5 p-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-3 sm:p-4">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary sm:size-9 sm:rounded-xl">
+      <Flag className="size-3.5 sm:size-4" aria-hidden="true" />
     </span>
     <span className="min-w-0 flex-1">
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="text-sm font-semibold text-foreground">Today’s Challenges</span>
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2">
+        <span className="text-[13px] font-semibold text-foreground sm:text-sm">Today’s Challenges</span>
         {statusHint && <span className="text-[11px] font-medium text-muted-foreground">· {statusHint}</span>}
       </span>
-      <span className="mt-0.5 block text-xs text-muted-foreground">{subtitle ?? (count ? `${completed} of ${count} won` : 'Set a challenge for today')}</span>
+      <span className="block text-[11px] text-muted-foreground sm:mt-0.5 sm:text-xs">{subtitle ?? (count ? `${completed} of ${count} won` : 'Set a challenge for today')}</span>
     </span>
     <ChevronRight className="ui-chevron size-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5" aria-hidden="true" />
   </button>;
@@ -75,26 +75,26 @@ export function PinnedChallenges({ challenges }: { challenges: DayChallenge[] })
   const headingId = useId();
   return <CssCollapse open={pinned.length > 0}>
     {pinned.length > 0 && <section key="pinned-challenges" aria-labelledby={headingId}>
-      <div className="app-panel p-3 sm:p-3.5">
-        <h2 id={headingId} className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Pin aria-hidden="true" className="size-3.5 text-primary" />Pinned challenges
+      <div className="app-panel p-2.5 sm:p-3.5">
+        <h2 id={headingId} className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-foreground sm:mb-2 sm:text-xs">
+          <Pin aria-hidden="true" className="size-3 text-primary sm:size-3.5" />Pinned challenges
         </h2>
-        <ul className={cn('grid gap-2', pinned.length > 1 && 'sm:grid-cols-2')}>
+        <ul className={cn('grid gap-1.5 sm:gap-2', pinned.length > 1 && 'sm:grid-cols-2')}>
           {pinned.map(challenge => {
             const { Icon, card, iconBox, tone } = challengeSurface[challenge.status];
             return <li key={challenge.id} className={cn(
-              'flex min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors motion-reduce:transition-none',
+              'flex min-w-0 items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors motion-reduce:transition-none sm:gap-2.5 sm:rounded-xl sm:px-3 sm:py-2.5',
               card,
             )}>
-              <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', iconBox)}>
-                <Icon className="size-3.5" aria-hidden="true" />
+              <span className={cn('grid size-6 shrink-0 place-items-center rounded-md sm:size-7 sm:rounded-lg', iconBox)}>
+                <Icon className="size-3 sm:size-3.5" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                  <p className="min-w-0 break-words text-sm font-semibold leading-snug text-foreground">{challenge.title}</p>
-                  <span className={cn('shrink-0 text-[11px] font-medium', tone)}>{CHALLENGE_STATUS_LABELS[challenge.status]}</span>
+                  <p className="min-w-0 break-words text-[13px] font-semibold leading-snug text-foreground sm:text-sm">{challenge.title}</p>
+                  <span className={cn('shrink-0 text-[10.5px] font-medium sm:text-[11px]', tone)}>{CHALLENGE_STATUS_LABELS[challenge.status]}</span>
                 </div>
-                {challenge.notes && <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{challenge.notes}</p>}
+                {challenge.notes && <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[11.5px] leading-snug text-muted-foreground sm:mt-1 sm:text-xs sm:leading-relaxed">{challenge.notes}</p>}
               </div>
             </li>;
           })}
@@ -155,15 +155,15 @@ function ChallengeHistory({ todayId, onReuse, reusing, active, readOnly = false 
       <ul className="space-y-1.5">
         {challenges.map(challenge => {
           const { card } = challengeSurface[challenge.status];
-          return <li key={challenge.id} className={cn('space-y-1.5 rounded-xl border px-3 py-2.5', card)}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{challenge.title}</p>
+          return <li key={challenge.id} className={cn('space-y-1.5 rounded-xl border px-2.5 py-2 sm:px-3 sm:py-2.5', card)}>
+            <div className="flex flex-wrap items-start justify-between gap-1.5 sm:gap-2">
+              <p className="min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-snug sm:text-sm">{challenge.title}</p>
               <ChallengeOutcome status={challenge.status} />
             </div>
-            {challenge.notes && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{challenge.notes}</p>}
+            {challenge.notes && <p className="whitespace-pre-wrap break-words text-[11px] leading-snug text-muted-foreground sm:text-xs sm:leading-relaxed">{challenge.notes}</p>}
             {!readOnly && (
               <div className="pt-0.5">
-                <Button type="button" size="sm" variant="outline" className="h-7 gap-1 bg-background/60 px-2.5 text-[11px]" disabled={Boolean(reusing)} onClick={() => onReuse(challenge)} aria-label={`Use ${challenge.title} today`}>
+                <Button type="button" size="sm" variant="outline" className="h-7 gap-1 bg-background/60 px-2 text-[10.5px] sm:px-2.5 sm:text-[11px]" disabled={Boolean(reusing)} onClick={() => onReuse(challenge)} aria-label={`Use ${challenge.title} today`}>
                   <RotateCcw className="size-3" aria-hidden="true" />{reusing === challenge.id ? 'Adding…' : 'Use today'}
                 </Button>
               </div>
@@ -291,17 +291,17 @@ export function TodayChallengesPanel({
         'max-sm:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:top-auto max-sm:translate-y-0',
       )}
     >
-      <header className="shrink-0 space-y-2.5 border-b border-border/60 bg-card/65 px-4 pb-3 pt-4 sm:px-5">
-        <div className="flex items-center gap-2.5 pr-8">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-[hsl(38_85%_50%/0.35)] bg-[hsl(38_85%_50%/0.1)] text-amber-800 dark:text-amber-300">
-            <Flag className="size-4" aria-hidden="true" />
+      <header className="shrink-0 space-y-2 border-b border-border/60 bg-card/65 px-3 pb-2.5 pt-3 sm:space-y-2.5 sm:px-5 sm:pb-3 sm:pt-4">
+        <div className="flex items-center gap-2 pr-7 sm:gap-2.5 sm:pr-8">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-[hsl(38_85%_50%/0.35)] bg-[hsl(38_85%_50%/0.1)] text-amber-800 dark:text-amber-300 sm:size-8 sm:rounded-xl">
+            <Flag className="size-3.5 sm:size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate text-base leading-tight">
+            <DialogTitle className="truncate text-sm font-semibold leading-tight sm:text-base">
               {readOnly ? 'Closed Day Challenges' : 'Today’s Challenges'}
             </DialogTitle>
-            <DialogDescription className="truncate text-xs">
-              <time dateTime={todayId}>{formatTaskDate(todayId, true)}</time>
+            <DialogDescription className="text-[11px] leading-tight sm:truncate sm:text-xs">
+              <time dateTime={todayId}>{formatTaskDate(todayId)}</time>
               {summaryParts.length > 0 ? ` · ${summaryParts.join(' · ')}` : ''}
               {readOnly ? ' · Read-only' : outcomesLocked ? ' · Planning' : ''}
             </DialogDescription>
@@ -314,20 +314,20 @@ export function TodayChallengesPanel({
             size="sm"
             aria-pressed={history}
             onClick={() => setHistory(value => !value)}
-            className="-ml-1.5 h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            className="-ml-1 h-7 gap-1 rounded-lg px-2 text-[11px] font-medium sm:-ml-1.5 sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs"
           >
-            {history ? <ArrowLeft className="size-3.5" aria-hidden="true" /> : <History className="size-3.5" aria-hidden="true" />}
+            {history ? <ArrowLeft className="size-3 sm:size-3.5" aria-hidden="true" /> : <History className="size-3 sm:size-3.5" aria-hidden="true" />}
             {history ? (readOnly ? 'Back to ended day' : 'Back to today') : 'Past challenges'}
           </Button>
           {!readOnly && !history && (
-            <Button type="button" ref={addRef} size="sm" className="h-8 gap-1 rounded-lg px-3 text-xs" disabled={Boolean(draft)} onClick={() => beginEditing()}>
-              <Plus className="size-3.5" aria-hidden="true" />Add
+            <Button type="button" ref={addRef} size="sm" className="h-7 gap-1 rounded-lg px-2.5 text-[11px] sm:h-8 sm:px-3 sm:text-xs" disabled={Boolean(draft)} onClick={() => beginEditing()}>
+              <Plus className="size-3 sm:size-3.5" aria-hidden="true" />Add
             </Button>
           )}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5 sm:px-5 sm:py-4">
         {history ? <div className="ui-tab-content" data-state="active" key="history">
           <ChallengeHistory todayId={todayId} onReuse={challenge => { void reuse(challenge); }} reusing={reusing} active={open} readOnly={readOnly} />
         </div> : <div className="ui-tab-content space-y-2.5" data-state="active" key="today">
@@ -387,11 +387,11 @@ export function TodayChallengesPanel({
               const { card } = challengeSurface[challenge.status];
               const update = (action: () => Promise<void>) =>
                 run(challenge.id, action, () => toast.error('Could not change this challenge. Please retry.'));
-              return <li key={challenge.id} className={cn('space-y-2 rounded-xl border px-3 py-2.5 transition-colors motion-reduce:transition-none', card)}>
-                <div className="flex items-start justify-between gap-2">
+              return <li key={challenge.id} className={cn('space-y-1.5 rounded-xl border px-2.5 py-2 transition-colors motion-reduce:transition-none sm:space-y-2 sm:px-3 sm:py-2.5', card)}>
+                <div className="flex items-start justify-between gap-1.5 sm:gap-2">
                   <div className="min-w-0 flex-1">
-                    <h4 className="break-words text-sm font-semibold leading-snug text-foreground">{challenge.title}</h4>
-                    {challenge.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{challenge.notes}</p>}
+                    <h4 className="break-words text-[12.5px] font-semibold leading-snug text-foreground sm:text-sm">{challenge.title}</h4>
+                    {challenge.notes && <p className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-snug text-muted-foreground sm:text-xs sm:leading-relaxed">{challenge.notes}</p>}
                   </div>
                   {readOnly ? (
                     <ChallengeOutcome status={challenge.status} />
@@ -455,7 +455,7 @@ export function TodayChallengesPanel({
                   )}
                 </div>
                 {!readOnly && (
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-t border-border/40 pt-2">
+                  <div className="flex flex-wrap items-start justify-between gap-1.5 border-t border-border/40 pt-1.5 sm:gap-2 sm:pt-2">
                     <ChallengeOutcomeControls
                       compact
                       title={challenge.title}

@@ -105,7 +105,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
       style={{ '--contextual-max-width': `${width}px` } as CSSProperties}
       overlayClassName="z-[10700] bg-black/45"
       className={cn('z-[10701] block rounded-2xl outline-none',
-        immersive && 'immersive-popover', unpadded ? 'p-0' : 'p-4 sm:p-5')}
+        immersive && 'immersive-popover', unpadded ? 'p-0' : 'p-3 sm:p-5')}
       onPointerEnter={event => { if (event.pointerType === 'mouse') cancelClose(); }}
       onPointerLeave={event => { if (event.pointerType === 'mouse') closePreview(); }}
       onFocusCapture={() => { if (hoverPreview.current) setHoverPreviewMode(false); }}
@@ -130,8 +130,8 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
           interactedOutside.current = true;
         }
       }}>
-      <DialogTitle className={hideHeading ? 'sr-only' : 'mb-3 pr-8 text-sm'}>{label}</DialogTitle>
-      {description && <DialogDescription className={hideHeading ? 'sr-only' : 'mb-3 text-xs'}>{description}</DialogDescription>}
+      <DialogTitle className={hideHeading ? 'sr-only' : 'mb-2 pr-7 text-xs sm:mb-3 sm:pr-8 sm:text-sm'}>{label}</DialogTitle>
+      {description && <DialogDescription className={hideHeading ? 'sr-only' : 'mb-2 text-[11px] sm:mb-3 sm:text-xs'}>{description}</DialogDescription>}
       {children}
     </DialogContent>
   </Dialog>;

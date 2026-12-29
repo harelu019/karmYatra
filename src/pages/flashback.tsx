@@ -180,7 +180,7 @@ export default function Flashback() {
     return (
       <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
         <main className="workspace-page relative flex-1 w-full">
-        <div className="flex w-full flex-col gap-6" aria-label="Loading journal memories" aria-busy="true">
+        <div className="flex w-full flex-col gap-3.5 sm:gap-6" aria-label="Loading journal memories" aria-busy="true">
             <Skeleton className="h-14 w-64 rounded-xl bg-muted/50" />
             <Skeleton className="h-32 rounded-2xl border border-border/50 bg-card/45" />
             <Skeleton className="h-80 rounded-2xl border border-border/50 bg-card/45" />
@@ -197,7 +197,7 @@ export default function Flashback() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6 sm:gap-7">
+        <div className="w-full flex flex-col gap-3.5 sm:gap-7">
 
           {error && (
             <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">
@@ -274,12 +274,12 @@ export default function Flashback() {
           </section>
 
           {/* ── Content ── */}
-          <div className="ui-enter-surface app-glass-surface rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5">
+          <div className="ui-enter-surface app-glass-surface rounded-xl sm:rounded-2xl border border-border/60 bg-card p-3.5 sm:p-7 flex flex-col gap-3.5 sm:gap-5">
             {notEnoughTotal && (
-              <div className="flex flex-col items-center text-center gap-2 py-10">
-                <span className="text-3xl">🌱</span>
+              <div className="flex flex-col items-center text-center gap-2 py-6 sm:py-10">
+                <span className="text-2xl sm:text-3xl">🌱</span>
                 <p className="font-bold text-foreground">Keep journaling!</p>
-                <p className="text-sm text-muted-foreground max-w-[320px]">
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-[320px]">
                   Come back in 30 days to see your growth. You've logged{" "}
                   <span className="font-semibold text-foreground">{totalEntries}</span> /{" "}
                   {MIN_TOTAL_ENTRIES} entries so far.
@@ -288,24 +288,24 @@ export default function Flashback() {
             )}
 
             {noOldEntries && (
-              <div className="flex flex-col items-center text-center gap-2 py-10">
-                <span className="text-3xl">🌿</span>
+              <div className="flex flex-col items-center text-center gap-2 py-6 sm:py-10">
+                <span className="text-2xl sm:text-3xl">🌿</span>
                 <p className="font-bold text-foreground">You're still early in your journey</p>
-                <p className="text-sm text-muted-foreground max-w-[320px]">
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-[320px]">
                   Keep going! Once an entry passes the 30-day mark, it'll show up here.
                 </p>
               </div>
             )}
 
             {!notEnoughTotal && !noOldEntries && !currentPick && (
-              <div className="flex flex-col items-center text-center gap-4 py-10">
-                <span className="text-3xl">🎲</span>
-                <p className="text-sm text-muted-foreground max-w-[320px]">
+              <div className="flex flex-col items-center text-center gap-3 sm:gap-4 py-6 sm:py-10">
+                <span className="text-2xl sm:text-3xl">🎲</span>
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-[320px]">
                   Pull up a random entry from 30+ days ago and see how far you've come.
                 </p>
                 <button
                   onClick={pickRandom}
-                  className="flex items-center gap-2 h-11 px-5 rounded-2xl font-bold text-sm text-white bg-primary hover:bg-primary/90 shadow-lg shadow-primary/30 transition-[transform,background-color] active:scale-[0.98]"
+                  className="flex items-center gap-2 h-10 px-4 sm:h-11 sm:px-5 rounded-xl sm:rounded-2xl font-bold text-xs sm:text-sm text-white bg-primary hover:bg-primary/90 shadow-lg shadow-primary/30 transition-[transform,background-color] active:scale-[0.98]"
                 >
                   <Dice5 className="w-4 h-4" />
                   Remember This?

@@ -79,32 +79,32 @@ export function DayReviewSection({
         aria-expanded={isOpen}
         aria-controls={contentId}
         onClick={toggle}
-        className="day-review-section-trigger group flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:px-4"
+        className="day-review-section-trigger group flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl px-2.5 py-2 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-[52px] sm:gap-3 sm:px-4 sm:py-2.5"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {Icon && (
             <span
               aria-hidden="true"
               className={cn(
-                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors',
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors sm:h-8 sm:w-8 sm:rounded-xl',
                 ICON_TONE_CLASSES[tone],
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-sm font-semibold tracking-tight text-foreground">{title}</span>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-2">
+              <span className="text-[13px] font-semibold tracking-tight text-foreground sm:text-sm">{title}</span>
               {badge}
               {summary === undefined && count !== undefined && (
-                <span className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground sm:text-xs">
                   {count}
                 </span>
               )}
             </div>
             {summary !== undefined && (
-              <p className="mt-0.5 truncate text-xs font-normal tabular-nums text-muted-foreground">
+              <p className="mt-0.5 truncate text-[11px] font-normal tabular-nums text-muted-foreground sm:text-xs">
                 {summary}
               </p>
             )}
@@ -122,9 +122,9 @@ export function DayReviewSection({
       <CssCollapse open={isOpen}>
         <div
           id={contentId}
-          className="border-t border-border/45 px-3.5 pb-4 pt-3.5 sm:px-4"
+          className="border-t border-border/45 px-2.5 pb-3 pt-2.5 sm:px-4 sm:pb-4 sm:pt-3.5"
         >
-          <div className="space-y-3">{children}</div>
+          <div className="space-y-2 sm:space-y-3">{children}</div>
         </div>
       </CssCollapse>
     </section>

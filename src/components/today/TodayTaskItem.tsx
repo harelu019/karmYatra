@@ -83,7 +83,7 @@ export function TodayTaskItem({
     onStartFocus(task);
   };
 
-  const itemClassName = `group relative flex items-center justify-between gap-3 app-row p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-200 ${
+  const itemClassName = `group relative flex items-center justify-between gap-2 app-row px-2.5 py-2 sm:gap-3 sm:p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-200 ${
     selecting ? 'cursor-pointer' : ''
   } ${
     selected ? 'bg-primary/[0.07] shadow-[inset_2px_0_hsl(var(--primary))]' : ''

@@ -16,7 +16,7 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="w-full flex items-start gap-3.5 sm:gap-4 p-4 sm:p-5 text-left hover:bg-muted/40 transition-colors"
+        className="w-full flex items-start gap-2.5 sm:gap-4 p-3 sm:p-5 text-left hover:bg-muted/40 transition-colors"
       >
         <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
           <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
@@ -48,9 +48,9 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
       </button>
 
       <CssCollapse open={open}>
-        <div className="px-4 sm:px-5 pb-5 sm:pb-6 pt-1">
-          <div className="pl-[3.1rem] sm:pl-[3.4rem]">
-            <p className="text-sm text-foreground/80 leading-relaxed mb-4">
+        <div className="px-3 sm:px-5 pb-3.5 sm:pb-6 pt-1">
+          <div className="pl-0 sm:pl-[3.4rem]">
+            <p className="text-xs sm:text-sm text-foreground/80 leading-relaxed mb-3 sm:mb-4">
               {section.overview}
             </p>
 
@@ -106,7 +106,7 @@ export default function Guide() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6 sm:gap-7">
+        <div className="w-full flex flex-col gap-3.5 sm:gap-7">
 
           {/* ── Hero ── */}
           <div className="ui-enter-surface">
@@ -125,7 +125,7 @@ export default function Guide() {
 
           {/* ── Getting started ── */}
           <div
-            className="ui-enter-surface rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5"
+            className="ui-enter-surface rounded-xl sm:rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 sm:p-5"
           >
             <div className="flex items-center gap-2 mb-4">
               <Compass className="w-4 h-4 text-primary" />

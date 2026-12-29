@@ -23,7 +23,7 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
       const rect = trigger?.isConnected && !clipped && trigger.checkVisibility?.() !== false
         ? trigger.getBoundingClientRect() : null;
       const width = viewport?.width ?? window.innerWidth;
-      node.style.setProperty('--contextual-width', `${Math.max(1, width - 24)}px`);
+      node.style.setProperty('--contextual-width', `${Math.max(1, width - (width < 640 ? 16 : 24))}px`);
       const geometry = contextualPanelGeometry(rect, {
         left: viewport?.offsetLeft ?? 0,
         top: viewport?.offsetTop ?? 0,

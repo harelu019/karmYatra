@@ -222,7 +222,7 @@ export default function accomplishments() {
     return (
       <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
         <main className="workspace-page relative flex-1 w-full">
-        <div className="flex w-full flex-col gap-6" aria-label="Loading journal archive" aria-busy="true">
+        <div className="flex w-full flex-col gap-3.5 sm:gap-6" aria-label="Loading journal archive" aria-busy="true">
             <Skeleton className="h-14 w-56 rounded-xl bg-muted/50" />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64 rounded-2xl border border-border/50 bg-card/45" />)}
@@ -237,7 +237,7 @@ export default function accomplishments() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6">
+        <div className="w-full flex flex-col gap-3.5 sm:gap-6">
           {error && <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">{error}</div>}
           {/* ── Page Header ── */}
           <div className="ui-enter-surface">
@@ -348,7 +348,7 @@ export default function accomplishments() {
           {/* ── Grid or empty state ── */}
           {filteredEntries.length === 0 ? (
             <div
-              className="ui-enter-surface flex flex-col items-center justify-center py-20 gap-5 text-center"
+              className="ui-enter-surface flex flex-col items-center justify-center py-10 sm:py-20 gap-3.5 sm:gap-5 text-center"
             >
               <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
                 {showFavOnly ? (

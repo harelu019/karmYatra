@@ -42,12 +42,12 @@ test('long unshrunk route titles force atomic habit collapse rather than crowdin
 test('hysteresis prevents immediate flip-flop right on the collapse threshold', () => {
   // Exact width needed for 3 inline habits on >= 640px: 3*38+4 = 118.
   // overhead: horizontalPadding(48) + middleGutter(48) + dividerReserve(17) = 113.
-  const baseHeaderWidth = 150 + 132 + 113 + 118;
+  const baseHeaderWidth = 260 + 160 + 113 + 118;
 
   const fromInline = resolveHeaderCollapseLayout({
     headerWidth: baseHeaderWidth,
-    unshrunkTitleWidth: 150,
-    utilityWidth: 132,
+    unshrunkTitleWidth: 260,
+    utilityWidth: 160,
     habitCount: 3,
     goalTitles: [],
     previous: { showGoalsInline: false, showHabitsInline: true },
@@ -56,8 +56,8 @@ test('hysteresis prevents immediate flip-flop right on the collapse threshold', 
 
   const fromCollapsed = resolveHeaderCollapseLayout({
     headerWidth: baseHeaderWidth,
-    unshrunkTitleWidth: 150,
-    utilityWidth: 132,
+    unshrunkTitleWidth: 260,
+    utilityWidth: 160,
     habitCount: 3,
     goalTitles: [],
     previous: { showGoalsInline: false, showHabitsInline: false },
@@ -66,8 +66,8 @@ test('hysteresis prevents immediate flip-flop right on the collapse threshold', 
 
   const pastHysteresis = resolveHeaderCollapseLayout({
     headerWidth: baseHeaderWidth + HEADER_COLLAPSE_HYSTERESIS_PX,
-    unshrunkTitleWidth: 150,
-    utilityWidth: 132,
+    unshrunkTitleWidth: 260,
+    utilityWidth: 160,
     habitCount: 3,
     goalTitles: [],
     previous: { showGoalsInline: false, showHabitsInline: false },

@@ -24,6 +24,7 @@ export interface ScheduleLayerVisibilityOptions {
   showRecorded?: boolean;
   hasSidePanel?: boolean;
   weekTimelineFilter?: WeekTimelineFilter;
+  mobileLane?: 'planned' | 'recorded';
 }
 
 export interface ScheduleLayerVisibility {
@@ -42,10 +43,23 @@ export function resolveScheduleLayerVisibility(
     showRecorded = false,
     hasSidePanel = false,
     weekTimelineFilter = 'planned',
+    mobileLane,
   } = options;
 
   if (quick) {
     return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: false };
+  }
+
+  if (viewMode === 'month') {
+    return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: false };
+  }
+
+  // On narrow screens, show either Planned or Recorded at full width instead of cramming both lanes side-by-side.
+  if (mobileLane === 'planned') {
+    return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: viewMode === 'day' && !hasSidePanel };
+  }
+  if (mobileLane === 'recorded') {
+    return { showPlan: false, showLogged: true, showMonthRecorded: false, showForecast: false };
   }
 
   if (viewMode === 'week') {
@@ -55,10 +69,6 @@ export function resolveScheduleLayerVisibility(
       showMonthRecorded: false,
       showForecast: false,
     };
-  }
-
-  if (viewMode === 'month') {
-    return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: false };
   }
 
   return {

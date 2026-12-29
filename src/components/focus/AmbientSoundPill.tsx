@@ -17,7 +17,7 @@ export function AmbientSoundPill({ immersive = false, kind = 'focus' }: { immers
     : focusAmbientPlaybackBlock(timer.activeSession, settings, Boolean(timer.chill));
   const playing = !blocked && (resting ? timer.chillSoundPlaying : timer.soundPlaying);
 
-  return <AnchoredToolPanel {...shortcuts} label="Ambient sound options" width={380} immersive={immersive} previewOnHover hideHeading unpadded
+  return <AnchoredToolPanel {...shortcuts} label="Ambient sound options" width={360} immersive={immersive} previewOnHover hideHeading unpadded
     trigger={<><Headphones className="size-3.5 shrink-0" aria-hidden="true" /><span className="focus-utility-pill-label max-w-36 truncate">{playing ? ambientMixLabel(mix, settings.ambientPresets) : 'Ambient sound'}</span></>}>
     <FocusSoundController canPlay={!blocked} blockedReason={blocked ?? undefined} currentMix={mix} isPlaying={playing}
       onChangeMix={resting ? timer.selectChillMix : timer.setCurrentMix}

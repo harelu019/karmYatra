@@ -144,7 +144,7 @@ export default function PromisesPage() {
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6 sm:gap-7">
+        <div className="w-full flex flex-col gap-3 sm:gap-7">
           
           {/* Sync / status notices when relevant */}
           {canAccess && (pendingChanges > 0 || queuedChangeErrors.length > 0) && (
@@ -160,11 +160,11 @@ export default function PromisesPage() {
               <p className="text-xs text-muted-foreground">Checking security preferences...</p>
             </div>
           ) : securityError ? (
-            <div role="alert" className="app-glass-surface rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => retrySecurity()}>Retry</button></div>
+            <div role="alert" className="app-glass-surface rounded-xl sm:rounded-2xl border border-border bg-card p-4 sm:p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-3 sm:mt-4 rounded-xl border border-border px-3.5 py-2 text-xs sm:px-4 sm:text-sm" onClick={() => retrySecurity()}>Retry</button></div>
           ) : hasPIN && !canAccess ? (
             /* PIN LOCKED STATE */
             <div
-              className="ui-enter-surface app-glass-surface rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
+              className="ui-enter-surface app-glass-surface rounded-2xl sm:rounded-3xl border border-border bg-card p-5 sm:p-10 flex flex-col items-center text-center gap-3.5 sm:gap-5 mt-1 sm:mt-2"
             >
               <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
                 <Lock className="w-7 h-7" />
@@ -190,7 +190,7 @@ export default function PromisesPage() {
           ) : (
             /* ACTIVE PROMISES MAIN DASHBOARD */
             <div
-              className="ui-enter-surface flex flex-col gap-6"
+              className="ui-enter-surface flex flex-col gap-3.5 sm:gap-6"
             >
               {/* Tab Selector & Add button */}
               <div className="flex items-center justify-between gap-3 flex-wrap">

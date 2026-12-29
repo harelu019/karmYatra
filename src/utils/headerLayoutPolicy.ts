@@ -66,7 +66,7 @@ export function resolveHeaderCollapseLayout(input: HeaderCollapseInput): HeaderC
   const compactButtonWidth = isWide ? 38 : 46;
   const habitStepWidth = isWide ? 38 : 46;
 
-  let showHabitsInline = habitCount > 0;
+  let showHabitsInline = true;
   if (habitCount > 0) {
     const neededInlineHabits = habitCount * habitStepWidth + 4;
     // Reserve space for the compact Goals button while habits are being evaluated.

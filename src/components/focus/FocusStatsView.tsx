@@ -247,17 +247,17 @@ export function FocusStatsView({
   }, [sessions]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+    <div className="flex flex-col gap-3 sm:gap-6 max-w-6xl mx-auto">
       {/* Top Controls: Granularity tabs, Date Navigator, Export & Add buttons */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2.5 sm:gap-4 shrink-0">
         {/* Granularity tabs */}
-        <div className="app-glass-surface flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
+        <div className="app-glass-surface flex max-w-full overflow-x-auto items-center gap-1 bg-muted/60 p-1 rounded-xl sm:rounded-2xl border border-border/40">
           {(["day", "week", "month", "year", "all"] as const).map((g) => (
             <button
               key={g}
               type="button"
               onClick={() => openGranularity(g)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition ${
+              className={`shrink-0 whitespace-nowrap px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold capitalize transition ${
                 granularity === g
                   ? "bg-card text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -327,18 +327,18 @@ export function FocusStatsView({
       </div>
 
       {/* Summary KPI Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 shrink-0">
         {/* Total Focus Time */}
-        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium uppercase tracking-wider">Total Focus</span>
-            <Clock className="w-4 h-4 text-primary" />
+        <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1 text-muted-foreground">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider truncate">Total Focus</span>
+            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-primary" />
           </div>
-          <div className="mt-2">
-            <p className="font-mono text-2xl font-bold text-foreground">
+          <div className="mt-1.5 sm:mt-2">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-foreground tabular-nums">
               {formatDurationSeconds(metrics.totalFocusSeconds)}
             </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1">
               {metrics.percentageChange >= 0 ? (
                 <span className="text-emerald-500 font-semibold">+{metrics.percentageChange}%</span>
               ) : (
@@ -350,18 +350,18 @@ export function FocusStatsView({
         </div>
 
         {/* Daily Goal Progress */}
-        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium uppercase tracking-wider">Today's Goal</span>
-            <Target className="w-4 h-4 text-emerald-500" />
+        <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1 text-muted-foreground">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider truncate">Today's Goal</span>
+            <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-emerald-500" />
           </div>
-          <div className="mt-2">
-            <div className="flex items-baseline justify-between">
-              <p className="font-mono text-2xl font-bold text-foreground">{todayFocusMinutes}m</p>
-              <span className="text-xs text-muted-foreground">/ {dailyGoalMinutes}m ({goalProgressPercent}%)</span>
+          <div className="mt-1.5 sm:mt-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+              <p className="font-mono text-lg sm:text-2xl font-bold text-foreground tabular-nums">{todayFocusMinutes}m</p>
+              <span className="text-[10px] sm:text-xs text-muted-foreground">/ {dailyGoalMinutes}m ({goalProgressPercent}%)</span>
             </div>
             {/* Mini Progress Bar */}
-            <div className="w-full h-1.5 rounded-full bg-muted mt-2 overflow-hidden">
+            <div className="w-full h-1.5 rounded-full bg-muted mt-1.5 sm:mt-2 overflow-hidden">
               <div
                 className="h-full bg-emerald-500 rounded-full transition-all duration-500"
                 style={{ width: `${goalProgressPercent}%` }}
@@ -371,46 +371,46 @@ export function FocusStatsView({
         </div>
 
         {/* Focus Streak */}
-        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium uppercase tracking-wider">Focus Streak</span>
-            <Flame className="w-4 h-4 text-amber-500" />
+        <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1 text-muted-foreground">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider truncate">Focus Streak</span>
+            <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-amber-500" />
           </div>
-          <div className="mt-2">
-            <p className="font-mono text-2xl font-bold text-foreground">
-              {streaks.currentStreak} <span className="text-xs font-normal text-muted-foreground">days</span>
+          <div className="mt-1.5 sm:mt-2">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-foreground tabular-nums">
+              {streaks.currentStreak} <span className="text-[11px] sm:text-xs font-normal text-muted-foreground">days</span>
             </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5">
               Best: {streaks.longestStreak} days
             </p>
           </div>
         </div>
 
         {/* All-time completed focus blocks, derived from synced session records. */}
-        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium uppercase tracking-wider">Focus Cycles</span>
-            <CheckCircle className="w-4 h-4 text-teal-500" />
+        <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1 text-muted-foreground">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider truncate">Focus Cycles</span>
+            <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-teal-500" />
           </div>
-          <div className="mt-2">
-            <p className="font-mono text-2xl font-bold text-foreground">
+          <div className="mt-1.5 sm:mt-2">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-foreground tabular-nums">
               {totalFocusCycles.toLocaleString()}
             </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">completed focus blocks · all time</p>
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5">completed focus blocks · all time</p>
           </div>
         </div>
 
         {/* Sessions & Completion */}
-        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium uppercase tracking-wider">Completion</span>
-            <Award className="w-4 h-4 text-violet-500" />
+        <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between min-w-0">
+          <div className="flex items-center justify-between gap-1 text-muted-foreground">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider truncate">Completion</span>
+            <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-violet-500" />
           </div>
-          <div className="mt-2">
-            <p className="font-mono text-2xl font-bold text-foreground">
+          <div className="mt-1.5 sm:mt-2">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-foreground tabular-nums">
               {metrics.completionRate}%
             </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5">
               {metrics.completedCount} finished / {metrics.sessionCount} total
             </p>
           </div>
@@ -418,10 +418,10 @@ export function FocusStatsView({
       </div>
 
       {/* Visualizations Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-6 shrink-0">
         {/* Primary Activity Bar Chart */}
-        <div className="lg:col-span-8 p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-4">
-          <div className="flex items-center justify-between">
+        <div className="lg:col-span-8 p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-2.5 sm:gap-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-semibold text-sm text-foreground">
               {granularity === "day"
                 ? "Hourly Focus Distribution"
@@ -434,7 +434,7 @@ export function FocusStatsView({
             </span>
           </div>
 
-          <div className="h-64 w-full">
+          <div className="h-44 sm:h-64 [@media(max-height:559px)]:h-44 w-full">
             <MiniBarChart
               data={chartData}
               getLabel={(entry) => entry.label}
@@ -466,9 +466,9 @@ export function FocusStatsView({
         </div>
 
         {/* Subject & Peak Performance Highlights */}
-        <div className="lg:col-span-4 flex flex-col gap-4">
+        <div className="lg:col-span-4 flex flex-col gap-3 sm:gap-4 min-w-0">
           {/* Subject Distribution Donut */}
-          <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
+          <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-2.5 sm:gap-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
               {onAssignCategory && uncategorizedRangeSessionIds.length > 0 && (
@@ -522,7 +522,7 @@ export function FocusStatsView({
                 </div>
               )}
             </div>
-            <div className="h-40 w-full flex items-center justify-center">
+            <div className="h-32 sm:h-40 w-full flex items-center justify-center">
               <MiniDonutChart
                 data={subjectPieData}
                 innerRadius={45}
@@ -549,14 +549,14 @@ export function FocusStatsView({
           </div>
 
           {/* Peak Insight Cards */}
-          <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex items-center justify-between text-xs">
-            <div className="space-y-0.5">
-              <span className="text-[11px] text-muted-foreground uppercase font-semibold">Peak Flow Hour</span>
-              <p className="text-sm font-bold text-foreground">{metrics.bestHour}:00 - {metrics.bestHour + 1}:00</p>
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill flex items-center justify-between gap-2 text-xs">
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[10px] sm:text-[11px] text-muted-foreground uppercase font-semibold">Peak Flow Hour</span>
+              <p className="text-xs sm:text-sm font-bold text-foreground">{metrics.bestHour}:00 - {metrics.bestHour + 1}:00</p>
             </div>
-            <div className="space-y-0.5 text-right">
-              <span className="text-[11px] text-muted-foreground uppercase font-semibold">Top Focus Day</span>
-              <p className="text-sm font-bold text-foreground">{metrics.bestWeekday}</p>
+            <div className="space-y-0.5 text-right min-w-0">
+              <span className="text-[10px] sm:text-[11px] text-muted-foreground uppercase font-semibold">Top Focus Day</span>
+              <p className="text-xs sm:text-sm font-bold text-foreground">{metrics.bestWeekday}</p>
             </div>
           </div>
         </div>
@@ -564,23 +564,23 @@ export function FocusStatsView({
 
       {/* Task Time Breakdown Table */}
       {taskBreakdown.length > 0 && (
-        <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
+        <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-2.5 sm:gap-3 shrink-0">
           <h4 className="font-semibold text-sm text-foreground">Task Time Allocation</h4>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-border/50 text-muted-foreground uppercase tracking-wider text-[10px]">
-                  <th className="py-2.5 px-3">Task Name</th>
-                  <th className="py-2.5 px-3">Sessions</th>
-                  <th className="py-2.5 px-3">Total Focus Time</th>
+                  <th className="py-2 px-2 sm:py-2.5 sm:px-3">Task Name</th>
+                  <th className="py-2 px-2 sm:py-2.5 sm:px-3">Sessions</th>
+                  <th className="py-2 px-2 sm:py-2.5 sm:px-3">Total Focus Time</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/30">
                 {taskBreakdown.slice(0, 8).map((t, idx) => (
                   <tr key={idx} className="hover:bg-muted/20 transition">
-                    <td className="py-2.5 px-3 font-medium text-foreground">{t.title}</td>
-                    <td className="py-2.5 px-3 font-mono text-muted-foreground">{t.count}</td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-primary">
+                    <td className="py-2 px-2 sm:py-2.5 sm:px-3 font-medium text-foreground">{t.title}</td>
+                    <td className="py-2 px-2 sm:py-2.5 sm:px-3 font-mono text-muted-foreground">{t.count}</td>
+                    <td className="py-2 px-2 sm:py-2.5 sm:px-3 font-mono font-bold text-primary whitespace-nowrap">
                       {formatDurationSeconds(t.seconds)}
                     </td>
                   </tr>
@@ -592,24 +592,24 @@ export function FocusStatsView({
       )}
 
       {/* Session History Log Section */}
-      <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3 sm:gap-4 shrink-0">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3">
           <div>
-            <h4 className="font-semibold text-base text-foreground">Session History</h4>
-            <p className="text-xs text-muted-foreground">
+            <h4 className="font-semibold text-sm sm:text-base text-foreground">Session History</h4>
+            <p className="text-[11px] sm:text-xs text-muted-foreground">
               Complete chronological audit trail of logged sessions. Edit or remove sessions in Schedule.
             </p>
           </div>
 
           {/* Search & Filter Controls */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto flex-wrap items-center gap-1.5 sm:gap-2">
             <WorkspaceSearchInput
               value={historySearch}
               onValueChange={(val) => { setHistorySearch(val); setHistoryLimit(30); }}
               placeholder="Search sessions..."
               aria-label="Search sessions"
               variant="compact"
-              containerClassName="w-48 sm:w-56"
+              containerClassName="w-full sm:w-56"
             />
 
             <DateField value={historyDate} onChange={(event) => { setHistoryDate(event.target.value); setHistoryLimit(30); }} aria-label="Filter sessions by date" className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground" />
@@ -653,7 +653,7 @@ export function FocusStatsView({
               return (
                 <div
                   key={s.id}
-                  className="app-glass-surface group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-border/50 bg-muted/15 hover:bg-muted/30 transition text-xs"
+                  className="app-glass-surface group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3 p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border border-border/50 bg-muted/15 hover:bg-muted/30 transition text-xs"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div

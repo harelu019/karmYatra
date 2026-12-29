@@ -151,6 +151,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const addSelection = React.useRef<(() => void) | null>(null);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
   const [canDock, setCanDock] = useState(false);
+  const [isNarrowTimeline, setIsNarrowTimeline] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
+  const [mobileLane, setMobileLane] = useState<'planned' | 'recorded'>('planned');
   const [docked, setDocked] = useState<'tasks' | 'plans' | null>('tasks');
   const [activePanel, setActivePanel] = useState<'tasks' | 'plans'>('tasks');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
@@ -218,7 +220,11 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const { events, removeEvent } = calendarEventState;
   useEffect(() => {
     if (quick || !workspaceRef.current) return;
-    const observer = new ResizeObserver(([entry]) => setCanDock(entry.contentRect.width >= 690));
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      setCanDock(width >= 690);
+      setIsNarrowTimeline(width < 560);
+    });
     observer.observe(workspaceRef.current);
     return () => observer.disconnect();
   }, [quick]);
@@ -861,12 +867,14 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const manualBreak = chill ?? remoteChill;
   const breakDeadline = manualBreak?.mode === 'countdown' && manualBreak.durationSeconds
     ? manualBreak.startedAt + manualBreak.durationSeconds * 1000 : now;
+  const activeMobileLane = isNarrowTimeline && !quick && !sidePanel && viewMode !== 'month' ? mobileLane : undefined;
   const dayVisibility = resolveScheduleLayerVisibility({
     viewMode,
     quick,
     showRecorded,
     hasSidePanel: Boolean(sidePanel),
     weekTimelineFilter,
+    mobileLane: activeMobileLane,
   });
   const forecast = useMemo(() => dayVisibility.showForecast
     ? forecastFocusQueue(forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline)
@@ -907,6 +915,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       showRecorded,
       hasSidePanel: Boolean(sidePanel),
       weekTimelineFilter,
+      mobileLane: activeMobileLane,
     });
     const tasks = showPlan
       ? (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished')
@@ -1203,6 +1212,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     : viewMode === 'week'
       ? `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`
       : format(selectedDate, 'MMMM yyyy');
+  const mobileHeaderLabel = viewMode === 'day'
+    ? format(selectedDate, 'EEE, MMM d, yyyy')
+    : headerLabel;
   return (
     <div className={quick ? 'schedule-page schedule-page-quick' : 'workspace-page schedule-page w-full'}>
       {gesture.selectionCount > 0 && <div className="schedule-selection-bar" role="status" aria-live="polite">
@@ -1211,7 +1223,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       </div>}
       {!quick && <header className="schedule-toolbar">
         <div className="schedule-toolbar-heading">
-          <h1>{headerLabel}</h1>
+          <h1>
+            <span className="sm:hidden">{mobileHeaderLabel}</span>
+            <span className="hidden sm:inline">{headerLabel}</span>
+          </h1>
           {selectedDateId !== todayId && <Button variant="outline" size="sm" type="button"
             title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'day:today') : undefined}
             onClick={() => setSelectedDate(new Date())}>Today</Button>}
@@ -1370,7 +1385,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         {!quick ? <div className="schedule-action-bar">
           <div className="schedule-actions">
           <DropdownMenu open={addOpen} onOpenChange={setAddOpen}>
-            <DropdownMenuTrigger asChild><Button ref={addTrigger} size="sm" aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:add')}><Plus className="mr-1 size-4" /> Add <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button ref={addTrigger} size="sm" className="px-2 sm:px-3" aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:add')}><Plus className="mr-0.5 size-3.5 sm:mr-1 sm:size-4" /> Add <ChevronDown className="ml-0.5 size-3 sm:ml-1" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start" onCloseAutoFocus={() => {
               const selection = addSelection.current;
               addSelection.current = null;
@@ -1392,14 +1407,54 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             </DropdownMenuContent>
           </DropdownMenu>
             {viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
-              <Button size="sm" variant="ghost" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
-            {viewMode === 'day' && <Button ref={taskPanelTrigger} size="sm" variant="ghost" aria-expanded={dayTasksExpanded} aria-controls={`${calendarId}-day-tasks`}
+              <Button size="sm" variant="ghost" className="px-2 sm:px-3" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
+            {viewMode === 'day' && <Button ref={taskPanelTrigger} size="sm" variant="ghost" className="hidden sm:inline-flex" aria-expanded={dayTasksExpanded} aria-controls={`${calendarId}-day-tasks`}
               aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:tasks')} onClick={toggleTasksPanel}>Day’s Tasks</Button>}
-            <Button ref={plansPanelTrigger} size="sm" variant="ghost" aria-expanded={showTemplates}
+            <Button ref={plansPanelTrigger} size="sm" variant="ghost" className="hidden sm:inline-flex" aria-expanded={showTemplates}
               aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:plans')} onClick={togglePlansPanel}>Reusable Plans</Button>
-            <Button size="sm" variant="ghost" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Manage blocks</Button>
-            <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} aria-controls={summaryId} onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Back to calendar' : 'Summary'}</Button>
+            <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Manage blocks</Button>
+            <Button size="sm" variant="ghost" className="px-2 sm:px-3" aria-expanded={showPlannerSummary} aria-controls={summaryId} onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Calendar' : 'Summary'}</Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="ghost" className="ml-auto shrink-0 px-1.5 sm:hidden" aria-label="More schedule actions">
+                  More <ChevronDown className="ml-0.5 size-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {viewMode === 'day' && (
+                  <DropdownMenuItem onSelect={toggleTasksPanel}>
+                    {dayTasksExpanded ? 'Hide Day’s Tasks' : 'Show Day’s Tasks'}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={togglePlansPanel}>
+                  {showTemplates ? 'Hide Reusable Plans' : 'Reusable Plans'}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>
+                  Manage blocks
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
+          {activeMobileLane && !showPlannerSummary && (
+            <div role="tablist" aria-label="Schedule timeline view" className="schedule-mobile-lane-toggle">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileLane === 'planned'}
+                onClick={() => setMobileLane('planned')}
+              >
+                Planned
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileLane === 'recorded'}
+                onClick={() => setMobileLane('recorded')}
+              >
+                Recorded
+              </button>
+            </div>
+          )}
           {rangeFocusLoading && <span role="status" aria-live="polite" className="text-xs text-muted-foreground">Loading logged sessions…</span>}
           {rangeFocusError && <span role="status" aria-live="polite" className="text-xs text-amber-700 dark:text-amber-300">
             Some saved focus sessions could not be refreshed for this date range.

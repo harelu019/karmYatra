@@ -289,11 +289,11 @@ export default function BoardsPage() {
   };
 
   return (
-    <div className="workspace-page flex min-h-full w-full flex-col gap-5">
+    <div className="workspace-page flex min-h-full w-full flex-col gap-3 sm:gap-5">
       {/* Matrix range and view controls share a single compact row. */}
       <div
         data-keyboard-filter-bar
-        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2 sm:p-2.5"
       >
         <div className="flex flex-wrap items-center gap-2">
           <div data-keyboard-tabs className="app-glass-surface flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" role="group" aria-label="Matrix task range">
@@ -376,7 +376,7 @@ export default function BoardsPage() {
                 data-board-zone={quadrantIndex}
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDropToQuadrant(e, quadrant.id)}
-                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-colors surface-tint ${quadrant.borderClass}`}
+                className={`rounded-xl sm:rounded-2xl border p-3 sm:p-5 flex flex-col justify-between min-h-[200px] sm:min-h-[280px] transition-colors surface-tint ${quadrant.borderClass}`}
               >
                 <div>
                   {/* Quadrant Title Header */}

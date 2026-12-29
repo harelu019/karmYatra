@@ -81,20 +81,24 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
   const focusCount = session?.completedFocusCycles ?? 0;
   const breakCount = session?.completedBreakCycles ?? 0;
   const total = session?.mode === 'pomodoro' ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak) : 0;
-  return <section ref={stage} data-density={density} aria-label={resting ? 'Break timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
-    <aside className="relative flex min-h-0 items-center justify-center border-r border-current/10 text-muted-foreground">
-      <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 whitespace-nowrap font-mono text-lg font-medium tabular-nums tracking-[.15em] opacity-60 sm:text-2xl">{clockLabel}</time>
+  return <section ref={stage} data-density={density} aria-label={resting ? 'Break timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-1 overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
+    <aside className="relative hidden min-h-0 items-center justify-center border-r border-current/10 text-muted-foreground sm:flex">
+      <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 whitespace-nowrap font-mono text-2xl font-medium tabular-nums tracking-[.15em] opacity-60">{clockLabel}</time>
     </aside>
-    <div className="focus-stage-content flex min-h-0 flex-col items-center justify-center gap-[clamp(8px,2dvh,22px)] px-3 py-3 text-center sm:px-8">
+    <div className="focus-stage-content flex min-h-0 flex-col items-center justify-center gap-2.5 px-3 py-3 text-center sm:gap-[clamp(8px,2dvh,22px)] sm:px-8">
+      <div className="flex w-full items-center justify-between px-1 font-mono text-[10px] tracking-[.1em] opacity-55 sm:hidden">
+        <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="tabular-nums">{clockLabel}</time>
+        <span aria-hidden="true">{flow ? 'FLOW · OPEN ENDED' : `${focusCount}${total ? ` / ${total}` : ''} FOCUS · ${breakCount} BREAKS`}</span>
+      </div>
       {!immersive && <div className="focus-stage-heading">
-        <div className="focus-stage-emblem mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-current/15 bg-current/5">{resting ? <Coffee className="h-6 w-6" /> : <BrandIcon className="h-6 w-6" />}</div>
-        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long break' : 'Break' : flow ? 'Open-ended flow' : 'Focus'}</p>
-        <h2 className="mt-2 font-serif text-[clamp(20px,3.5dvh,36px)] font-semibold">{title}</h2>
+        <div className="focus-stage-emblem mx-auto mb-2 hidden h-11 w-11 items-center justify-center rounded-2xl border border-current/15 bg-current/5 sm:mb-3 sm:flex sm:h-12 sm:w-12">{resting ? <Coffee className="h-5 w-5 sm:h-6 sm:w-6" /> : <BrandIcon className="h-5 w-5 sm:h-6 sm:w-6" />}</div>
+        <p className="text-[10px] font-bold uppercase tracking-[.22em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long break' : 'Break' : flow ? 'Open-ended flow' : 'Focus'}</p>
+        <h2 className="mt-1 font-serif text-lg font-semibold sm:mt-2 sm:text-[clamp(20px,3.5dvh,36px)]">{title}</h2>
       </div>}
       {!resting && <FocusTaskPicker minimal immersive={immersive} />}
       <div className="w-full max-w-md">
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} immersive={immersive} />
-        <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{
+        <p className="focus-stage-hint mt-2 text-[11px] opacity-55 sm:mt-3">{
           running
             ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.'
             : idle
@@ -105,14 +109,14 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
         }</p>
       </div>
       <FocusStageControls timer={timer} idle={idle} running={running} resting={resting} flow={flow} chillRunning={chillRunning} reviewHold={Boolean(session?.reviewHold)} immersive={immersive} />
-      {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">
+      {!idle && <div className="focus-stage-extra flex flex-wrap items-center justify-center gap-2 text-[11px] opacity-65 sm:gap-4">
         {!flow && <button type="button" onClick={timer.removeFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Minus className="h-3 w-3" />5 minutes</button>}
         {!flow && <button type="button" onClick={timer.addFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Plus className="h-3 w-3" />5 minutes</button>}
         <button type="button" onClick={timer.endEarly} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><StopCircle className="h-3 w-3" />End session</button>
       </div>}
     </div>
-    <aside aria-label={flow ? 'Flow has no scheduled cycles' : `${focusCount} focus blocks and ${breakCount} breaks completed`} className="relative flex min-h-0 items-center justify-center border-l border-current/10">
-      <div aria-hidden="true" className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-90 items-center gap-3 whitespace-nowrap font-mono text-[10px] tracking-[.12em] opacity-40 sm:text-xs">{flow ? 'FLOW · OPEN ENDED' : <><span>{focusCount}{total ? ` / ${total}` : ''} FOCUS</span><span>·</span><span>{breakCount} BREAKS</span></>}</div>
+    <aside aria-label={flow ? 'Flow has no scheduled cycles' : `${focusCount} focus blocks and ${breakCount} breaks completed`} className="relative hidden min-h-0 items-center justify-center border-l border-current/10 sm:flex">
+      <div aria-hidden="true" className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-90 items-center gap-3 whitespace-nowrap font-mono text-xs tracking-[.12em] opacity-40">{flow ? 'FLOW · OPEN ENDED' : <><span>{focusCount}{total ? ` / ${total}` : ''} FOCUS</span><span>·</span><span>{breakCount} BREAKS</span></>}</div>
     </aside>
   </section>;
 }

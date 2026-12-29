@@ -65,18 +65,18 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
   return (
     <>
       <CssPresence open={overdueTasks.length > 0}>
-      {(state) => <div data-state={state} key="overdue-card" className="ui-presence-surface rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
+      {(state) => <div data-state={state} key="overdue-card" className="ui-presence-surface overdue-tasks-card rounded-2xl sm:rounded-3xl border p-3 sm:p-5 space-y-2.5 sm:space-y-3.5 shadow-sm">
         {/* Top Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-rose-500/15 text-rose-400">
-              <AlertCircle className="w-4 h-4" />
+        <div className="flex items-start sm:items-center justify-between gap-2">
+          <div className="flex items-start sm:items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-rose-500/15 text-rose-400 shrink-0">
+              <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <div>
-              <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-foreground leading-snug">
                 Overdue Tasks From Previous Days
               </h3>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[10.5px] sm:text-[11px] text-muted-foreground leading-snug">
                 Incomplete tasks carried over ({totalOverdueMins >= 60 ? `${Math.floor(totalOverdueMins / 60)}h ${totalOverdueMins % 60 ? `${totalOverdueMins % 60}m` : ''}` : `${totalOverdueMins}m`} backlog)
               </p>
             </div>
@@ -85,10 +85,10 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="py-1.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold transition flex items-center gap-1 border border-rose-500/30"
+            className="shrink-0 whitespace-nowrap py-1 px-2.5 sm:py-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] sm:text-xs font-semibold transition flex items-center gap-1 border border-rose-500/30"
           >
             <span>Review Hub</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           </button>
         </div>
 
@@ -102,7 +102,7 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
               <div
                 data-completing={completion.isCompleting(task.id)}
                 key={task.id}
-                className="ui-enter-surface app-row flex items-center justify-between p-2.5 gap-2 text-xs"
+                className="ui-enter-surface app-row flex items-center justify-between p-2 sm:p-2.5 gap-2 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
@@ -147,10 +147,10 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
                   type="button"
                   disabled={completion.isCompleting(task.id)}
                   onClick={() => handleMoveToToday(task.id, task.title)}
-                  className="py-1 px-2.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold transition flex items-center gap-1 shrink-0"
+                  className="whitespace-nowrap py-1 px-2 sm:px-2.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[10.5px] sm:text-[11px] font-bold transition flex items-center gap-1 shrink-0"
                 >
                   <span>Move Today</span>
-                  <ArrowRight className="w-3 h-3" />
+                  <ArrowRight className="w-3 h-3 shrink-0" />
                 </button>
               </div>
             );
@@ -162,7 +162,7 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="w-full py-2 rounded-xl border border-dashed border-rose-500/30 text-rose-400 text-xs font-semibold hover:bg-rose-500/5 transition text-center"
+            className="w-full py-1.5 sm:py-2 px-2.5 rounded-xl border border-dashed border-rose-500/30 text-rose-400 text-[11px] sm:text-xs font-semibold leading-snug hover:bg-rose-500/5 transition text-center"
           >
             + {overdueTasks.length - 3} more overdue tasks · Click to review all
           </button>

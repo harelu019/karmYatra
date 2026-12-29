@@ -22,8 +22,8 @@ const selectedStatusButtonColors: Record<ChallengeStatus, string> = {
 
 export function ChallengeOutcome({ status }: { status: ChallengeStatus }) {
   const Icon = statusIcons[status];
-  return <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium', statusColors[status])}>
-    <Icon aria-hidden="true" className="size-3" />{CHALLENGE_STATUS_LABELS[status]}
+  return <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium sm:px-2 sm:text-[11px]', statusColors[status])}>
+    <Icon aria-hidden="true" className="size-2.5 sm:size-3" />{CHALLENGE_STATUS_LABELS[status]}
   </span>;
 }
 
@@ -42,7 +42,7 @@ export function ChallengeOutcomeControls({ title, status, busy, disabled, disabl
       <Button key={option} type="button" size="sm" variant="outline" disabled={locked} title={disabled ? disabledReason : undefined} aria-pressed={status === option}
         className={cn(
           'shadow-none transition-colors',
-          compact ? 'h-7 rounded-lg px-2 text-[11px] font-medium' : 'min-h-8 px-2.5',
+          compact ? 'h-6 rounded-md px-1.5 text-[10.5px] font-medium sm:h-7 sm:rounded-lg sm:px-2 sm:text-[11px]' : 'h-7 px-2 text-[11px] sm:min-h-8 sm:px-2.5 sm:text-xs',
           status === option ? selectedStatusButtonColors[option] : 'bg-background/45 text-muted-foreground hover:text-foreground',
         )}
         onClick={event => {
@@ -77,19 +77,19 @@ export function ChallengeDateActions({ challenge, isToday, busy, compact = false
     ? isToday ? 'Plan again tomorrow' : `Plan again on ${nextLabel}`
     : isToday ? 'Move to tomorrow' : `Move to ${nextLabel}`;
   const compactMoveLabel = resolved ? 'Tomorrow again' : 'Move';
-  return <div role="group" aria-label={`Schedule for ${challenge.title}`} className={compact ? 'inline-flex flex-col items-end gap-1.5' : 'space-y-1.5'}>
+  return <div role="group" aria-label={`Schedule for ${challenge.title}`} className={compact ? 'inline-flex flex-col items-end gap-1' : 'space-y-1'}>
     <div className="flex flex-wrap items-center gap-1">
       {!compact && (
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setConfirm(false); onKeep(); }}>
-          <CalendarCheck aria-hidden="true" />{keepLabel}
+        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px] sm:h-8 sm:px-2.5 sm:text-xs" disabled={busy} onClick={() => { setConfirm(false); onKeep(); }}>
+          <CalendarCheck aria-hidden="true" className="size-3 sm:size-3.5" />{keepLabel}
         </Button>
       )}
       <Button ref={moveButton} type="button" size="sm" variant="ghost" disabled={busy || !nextDay} aria-expanded={confirm} aria-controls={confirm ? confirmationId : undefined}
         title={moveLabel}
         aria-label={moveLabel}
-        className={compact ? 'h-7 gap-1 rounded-lg px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground' : undefined}
+        className={compact ? 'h-6 gap-1 rounded-md px-1.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground sm:h-7 sm:rounded-lg sm:px-2 sm:text-[11px]' : 'h-7 px-2 text-[11px] sm:h-8 sm:px-2.5 sm:text-xs'}
         onClick={() => setConfirm(value => !value)}>
-        <ArrowRight aria-hidden="true" className={compact ? 'size-3' : undefined} />{compact ? compactMoveLabel : moveLabel}
+        <ArrowRight aria-hidden="true" className="size-3" />{compact ? compactMoveLabel : moveLabel}
       </Button>
     </div>
     {confirm && <div id={confirmationId} className="ui-tab-content w-full space-y-1.5 rounded-lg border border-border/60 bg-background/75 p-2 text-left" data-state="active">
@@ -97,8 +97,8 @@ export function ChallengeDateActions({ challenge, isToday, busy, compact = false
         ? `Your recorded outcome stays here. A fresh challenge starts on ${nextLabel}.`
         : `This challenge moves to ${nextLabel}. Its pin setting carries over.`}</p>
       <div className="flex flex-wrap gap-1">
-        <Button type="button" size="sm" variant="outline" className={compact ? 'h-7 px-2 text-[11px]' : undefined} onClick={() => { setConfirm(false); moveButton.current?.focus(); }}>Cancel</Button>
-        <Button type="button" size="sm" className={compact ? 'h-7 px-2 text-[11px]' : undefined} disabled={busy} onClick={() => { setConfirm(false); moveButton.current?.focus(); onMove(nextDay); }}>{resolved ? 'Schedule again' : 'Confirm move'}</Button>
+        <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-[10.5px] sm:h-7 sm:text-[11px]" onClick={() => { setConfirm(false); moveButton.current?.focus(); }}>Cancel</Button>
+        <Button type="button" size="sm" className="h-6 px-2 text-[10.5px] sm:h-7 sm:text-[11px]" disabled={busy} onClick={() => { setConfirm(false); moveButton.current?.focus(); onMove(nextDay); }}>{resolved ? 'Schedule again' : 'Confirm move'}</Button>
       </div>
     </div>}
   </div>;

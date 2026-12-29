@@ -1219,15 +1219,15 @@ export default function HomePage() {
   return (
     <div
       ref={homeRef}
-      className="workspace-page home-workspace flex min-h-full w-full flex-col gap-5"
+      className="workspace-page home-workspace flex min-h-full w-full flex-col gap-2.5 sm:gap-5"
       data-bulk-open={selectedTasks.length > 0 || undefined}
       data-bulk-expanded={bulkExpanded && selectedTasks.length > 0 ? 'true' : undefined}
     >
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={(dateId) => { setEndDayTargetDateId(dateId); setEndDayModalOpen(true); }} />
 
-      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid min-w-0 gap-2.5 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
+      <div className="flex min-w-0 flex-col gap-2.5 sm:gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
       {!isNotStartedView && !isTodayClosedView && <YesterdayReflectionBanner todayId={displayDateId} />}
@@ -1241,10 +1241,10 @@ export default function HomePage() {
           <div
             key="bedtime-banner"
             data-state={state}
-            className="ui-presence-surface app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.06] px-4 py-3"
+            className="ui-presence-surface app-panel flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/[0.06] px-3 py-2.5 sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 sm:h-9 sm:w-9 sm:rounded-xl">
                 <MoonStar className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -1269,8 +1269,8 @@ export default function HomePage() {
       </CssPresence>
 
       {/* ── 2. Time & Day Metrics Bar (Compact Modular Card Deck) ── */}
-      <div className="app-panel rounded-2xl border border-border/70 p-2.5 sm:p-3 shadow-xs">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+      <div className="app-panel rounded-xl border border-border/70 p-2 shadow-xs sm:rounded-2xl sm:p-3">
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between sm:gap-2.5">
           {/* Date & Active Task Status */}
           <div className="flex items-center justify-between gap-3 shrink-0 px-1 py-0.5 xl:justify-start">
             <div className="min-w-0">
@@ -1635,7 +1635,7 @@ export default function HomePage() {
           </div>
         </section>
       ) : (
-        <div key="active-day-workspace" className="ui-enter-surface flex flex-col gap-5">
+        <div key="active-day-workspace" className="ui-enter-surface flex flex-col gap-2.5 sm:gap-5">
             {/* ── 3. Subject / Category Filter Bar ── */}
             <SubjectFilterBar
               tasks={activeTasks}
@@ -1643,7 +1643,7 @@ export default function HomePage() {
               onSelectCategory={setSelectedCategoryId}
             />
 
-            <div className="space-y-6" data-keyboard-primary tabIndex={-1}>
+            <div className="space-y-3 sm:space-y-6" data-keyboard-primary tabIndex={-1}>
             {subtaskPick && (
               <div role="status" aria-live="polite" tabIndex={-1} data-subtask-pick-bar className="tasks-subtask-pick-bar">
                 <div className="min-w-0 flex-1">
@@ -1796,12 +1796,12 @@ export default function HomePage() {
             )}
 
             {/* ── 7. Finish Day Anchor Button ── */}
-            <div className="pt-8 pb-4 flex justify-center">
+            <div className="flex justify-center pb-2 pt-4 sm:pb-4 sm:pt-8">
               <button
                 type="button"
                 onClick={openDayClosure}
                 title={showKeyboardHints ? shortcutBinding(settings.keyboardBindings, 'nav:close-day') : undefined}
-                className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:scale-[1.02] active:scale-[0.98] transition-[transform,opacity,background-color]"
+                className="group flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-[transform,opacity,background-color] hover:scale-[1.02] active:scale-[0.98] sm:rounded-2xl sm:px-6 sm:py-3 sm:text-sm"
               >
                 <MoonStar className="w-4 h-4 group-hover:-rotate-12 transition-transform" />
                 <span>Day Closure</span>
@@ -1811,10 +1811,10 @@ export default function HomePage() {
         )}
       </div>
 
-      <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
+      <aside className="flex flex-col gap-2.5 sm:gap-4 xl:sticky xl:top-4 xl:self-start">
         <div ref={desktopChallengeTrigger} className="hidden xl:block">{challengesEntry}</div>
 
-        <section aria-live="polite" className="app-panel p-5">
+        <section aria-live="polite" className="app-panel p-3.5 sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Current block</p>
             {currentBlock && <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" /> Live</span>}
@@ -1874,7 +1874,7 @@ export default function HomePage() {
             </>
           )}
         </section>
-        <section className="app-panel p-5">
+        <section className="app-panel p-3.5 sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground"><BookOpen className="h-4 w-4" /></span>

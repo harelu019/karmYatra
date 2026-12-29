@@ -57,7 +57,7 @@ html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]
   width: 100%;
   max-width: 1440px;
   margin-inline: auto;
-  padding: 20px 16px;
+  padding: 12px 10px;
 }
 @media (min-width: 640px) {
   .workspace-page { padding: 28px 24px; }
@@ -75,7 +75,7 @@ html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]
   border-inline: 0;
   border-radius: 0;
 }
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   #today-agenda {
     right: var(--navigation-workspace-edge, 8px);
     bottom: var(--navigation-workspace-edge, 8px);
@@ -1390,6 +1390,30 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
 .sidebar-header, .sidebar-navigation, .sidebar-footer {
   transition: padding var(--ui-motion-standard) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion);
 }
+.sidebar-navigation {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / .28) transparent;
+}
+.sidebar-mobile-drawer {
+  background: transparent;
+}
+.sidebar-mobile-drawer .sidebar-glass,
+.dark .sidebar-mobile-drawer .sidebar-glass {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-right: 1px solid hsl(var(--border) / .75);
+  border-radius: 0 20px 20px 0;
+  background: hsl(var(--card));
+  box-shadow: 0 20px 52px -12px rgb(0 0 0 / .55);
+  animation: none;
+}
+.sidebar-mobile-drawer .sidebar-glass::before {
+  display: none;
+}
+.sidebar-mobile-drawer .sidebar-link[aria-current="page"] {
+  box-shadow: inset 3px 0 0 hsl(var(--primary));
+}
 .sidebar-brandmark {
   position: relative;
   overflow: hidden;
@@ -1863,7 +1887,7 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 }
 
 .day-review-bento {
-  --day-review-gap: .65rem;
+  --day-review-gap: .45rem;
   display: block;
   columns: 1;
   column-gap: var(--day-review-gap);
@@ -1938,7 +1962,7 @@ html:is(.reduce-motion, .performance-mode) .day-review-result,
 html:is(.reduce-motion, .performance-mode) .day-review-section-card { transition: none; }
 .day-review-bento-item:focus-within { border-color: hsl(var(--primary) / .6); }
 @container (min-width: 520px) {
-  .day-review-bento { columns: 2; }
+  .day-review-bento { --day-review-gap: .65rem; columns: 2; }
   /* Avoid orphan narrow columns when only one card exists. */
   .day-review-bento:has(> :only-child) { columns: 1; }
 }
@@ -2069,9 +2093,17 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
   .focus-workspace-tabs { justify-self: end; }
 }
 @media (max-width: 639px) {
-  .focus-workspace-toolbar { grid-template-areas: "tabs" "techniques" "actions"; grid-template-columns: minmax(0, 1fr); }
+  .focus-workspace-toolbar { grid-template-areas: "tabs" "techniques" "actions"; grid-template-columns: minmax(0, 1fr); gap: .375rem; }
   .focus-workspace-toolbar:not(:has(.focus-workspace-techniques)) { grid-template-areas: "tabs" "actions"; }
-  .focus-workspace-toolbar :is(.focus-workspace-tabs, .focus-workspace-actions) { justify-self: start; }
+  .focus-workspace-toolbar :is(.focus-workspace-tabs, .focus-workspace-actions) { justify-self: stretch; }
+  .focus-workspace-actions { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+  .focus-workspace-actions .focus-utility-pill { min-height: 2rem; padding: .25rem .625rem; font-size: .7rem; gap: .3rem; }
+}
+@media (max-height: 559px) {
+  .focus-workspace-toolbar { gap: .3rem .5rem; }
+  .focus-workspace-actions { flex-wrap: nowrap; overflow-x: auto; }
+  .focus-workspace-actions .focus-utility-pill { min-height: 1.875rem; padding: .2rem .55rem; font-size: .7rem; gap: .25rem; }
+  .focus-stage { min-height: 13.5rem; }
 }
 .standalone-break-primary {
   display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem;
@@ -2307,10 +2339,16 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
 .journal-answer {
   min-width: 0;
   color: hsl(var(--muted-foreground));
-  font-size: .875rem;
-  line-height: 1.5;
+  font-size: .78125rem;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .journal-answer {
+    font-size: .875rem;
+    line-height: 1.5;
+  }
 }
 .journal-answer-editor {
   position: relative;

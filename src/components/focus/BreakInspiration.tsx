@@ -70,7 +70,7 @@ export function BreakInspirationButton() {
   return <button type="button" aria-haspopup="dialog" title={binding ? `Break inspiration (${binding})` : 'Break inspiration'}
     onClick={event => window.dispatchEvent(new CustomEvent(OPEN_INSPIRATION_EVENT, { detail: event.currentTarget }))}
     className="focus-utility-pill whitespace-nowrap shrink-0">
-    <Settings2 aria-hidden="true" className="size-3.5" />Break inspiration
+    <Settings2 aria-hidden="true" className="size-3.5 shrink-0" /><span className="focus-utility-pill-label">Break inspiration</span>
   </button>;
 }
 

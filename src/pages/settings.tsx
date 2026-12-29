@@ -1039,9 +1039,9 @@ export default function SettingsPage() {
   return (
     <div className="app-glass-canvas flex min-h-0 flex-col bg-background lumina-mesh-bg text-foreground">
       <main className="workspace-page relative flex flex-1">
-        <div className="flex w-full flex-1 flex-col gap-6">
+        <div className="flex w-full flex-1 flex-col gap-3.5 sm:gap-6">
           {/* Header */}
-          <div className="flex flex-col gap-4 border-b border-border/40 pb-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-2.5 sm:gap-4 border-b border-border/40 pb-2.5 sm:pb-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground">karmyatra. · Workspace Settings</p>
               <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-foreground">
@@ -1059,7 +1059,7 @@ export default function SettingsPage() {
           </div>
 
           {/* Main 2-Column Layout */}
-          <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-12">
+          <div className="grid grid-cols-1 items-start gap-3.5 sm:gap-6 md:grid-cols-12">
             {/* 7-Tab Navigation Sidebar */}
             <div
               role="tablist"
@@ -1098,10 +1098,10 @@ export default function SettingsPage() {
             </div>
 
             {/* Content Column */}
-            <div className="flex flex-col gap-5 md:col-span-8 lg:col-span-9">
+            <div className="flex flex-col gap-3 sm:gap-5 md:col-span-8 lg:col-span-9">
               {searchQuery.trim() ? (
                 /* Search Results View */
-                <div className="app-panel p-5 space-y-4">
+                <div className="app-panel p-3 sm:p-5 space-y-3 sm:space-y-4">
                   <div className="flex items-center justify-between border-b border-border/40 pb-2.5">
                     <p className="text-xs font-semibold text-foreground">
                       {searchResults.length} setting{searchResults.length === 1 ? "" : "s"} matching &ldquo;{searchQuery.trim()}&rdquo;
@@ -1119,7 +1119,7 @@ export default function SettingsPage() {
                       No settings found matching &ldquo;{searchQuery.trim()}&rdquo;.
                     </p>
                   ) : (
-                    <div className="space-y-5">
+                    <div className="space-y-3.5 sm:space-y-5">
                       {groupBySection(searchResults).map((group) => {
                         const cat = group.items[0]?.category;
                         return (
@@ -1175,9 +1175,9 @@ export default function SettingsPage() {
 
                   {/* Account, Data & About Tab */}
                   {activeCategory === "accountData" ? (
-                    <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-3 sm:gap-5">
                       {/* Account & Security */}
-                      <section className="app-panel space-y-5 p-5">
+                      <section className="app-panel space-y-3.5 sm:space-y-5 p-3 sm:p-5">
                         <div className="border-b border-border/40 pb-2.5">
                           <h3 className="text-sm font-semibold text-foreground">Account &amp; Security</h3>
                           <p className="text-xs text-muted-foreground">
@@ -1257,7 +1257,7 @@ export default function SettingsPage() {
                       </section>
 
                       {/* Backups, Trash & Storage */}
-                      <section className="app-panel space-y-5 p-5">
+                      <section className="app-panel space-y-3.5 sm:space-y-5 p-3 sm:p-5">
                         <div className="border-b border-border/40 pb-2.5">
                           <h3 className="text-sm font-semibold text-foreground">Backups, Trash &amp; Storage</h3>
                           <p className="text-xs text-muted-foreground">
@@ -1374,7 +1374,7 @@ export default function SettingsPage() {
                       </section>
 
                       {/* About & Updates */}
-                      <section className="app-panel space-y-4 p-5">
+                      <section className="app-panel space-y-3 sm:space-y-4 p-3 sm:p-5">
                         <div className="flex flex-wrap items-center justify-between gap-4">
                           <div className="flex items-center gap-3">
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-sm font-bold text-primary-foreground">
@@ -1433,7 +1433,7 @@ export default function SettingsPage() {
                         </React.Suspense>
                       )}
 
-                      <section className="rounded-3xl border border-rose-500/30 bg-rose-500/5 p-5 space-y-4">
+                      <section className="rounded-2xl sm:rounded-3xl border border-rose-500/30 bg-rose-500/5 p-3.5 sm:p-5 space-y-3 sm:space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-4">
                           <div className="max-w-md space-y-0.5">
                             <h3 className="text-sm font-semibold text-rose-500 dark:text-rose-300">Danger Zone</h3>
@@ -1509,9 +1509,9 @@ export default function SettingsPage() {
                     </div>
                   ) : (
                     /* Sub-sectioned Settings Sections */
-                    <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-3 sm:gap-5">
                       {activeCategorySections.map(({ section, items }) => (
-                        <section key={section} className="app-panel space-y-3 p-5">
+                        <section key={section} className="app-panel space-y-2.5 sm:space-y-3 p-3 sm:p-5">
                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
                             <h3 className="text-sm font-semibold text-foreground">{section}</h3>
                             {activeCategory === "focusSound" && section === "Pomodoro & Ultradian Timers" && (
@@ -1612,14 +1612,14 @@ export default function SettingsPage() {
 
                       {/* Embedded Shared Categories Ecosystem inside Tasks & Commitments */}
                       {activeCategory === "tasksPlanner" && (
-                        <section className="app-panel p-5">
+                        <section className="app-panel p-3 sm:p-5">
                           <CategoryManager />
                         </section>
                       )}
 
                       {/* Embedded Audio Alerts Permissions & Category Rules inside Notifications & Reminders */}
                       {activeCategory === "notifications" && (
-                        <section className="app-panel p-5">
+                        <section className="app-panel p-3 sm:p-5">
                           <h3 className="mb-1 text-sm font-semibold text-foreground">
                             Permissions, Delivery &amp; Alert Channels
                           </h3>

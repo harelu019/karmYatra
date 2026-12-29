@@ -156,13 +156,13 @@ export function ChillTimerView() {
     return () => window.removeEventListener('keydown', keydown);
   }, [chill, chillPreferences, settings.enableCharacterShortcuts, settings.enableShortcuts, settings.keyboardBindings, timer, valid]);
 
-  return <div data-keyboard-primary tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto outline-none">
-    <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
-      <div className="flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={17} /> Break Time</div>
+  return <div data-keyboard-primary tabIndex={-1} className="flex min-h-0 flex-col gap-3 sm:gap-4 overflow-y-auto [@media(max-height:559px)]:overflow-visible outline-none">
+    <section aria-label="Break timer" className="app-panel-fill shrink-0 flex flex-col items-center gap-3 sm:gap-5 rounded-2xl sm:rounded-3xl border border-teal-600/25 px-3 py-4 sm:px-8 sm:py-8 [@media(max-height:559px)]:gap-2.5 [@media(max-height:559px)]:py-3.5">
+      <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={16} /> Break Time</div>
       <CssCollapse open={!chill}><div role="group" data-keyboard-tabs aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
         {(['count-up', 'countdown'] as const).map(item => <Button key={item} size="sm" variant={mode === item ? 'secondary' : 'ghost'} aria-pressed={mode === item} onClick={() => updateChillPreferences({ mode: item })}>{item === 'count-up' ? 'Count up' : 'Countdown'}</Button>)}
       </div></CssCollapse>
-      <div className="font-mono text-5xl font-semibold tracking-tight text-foreground tabular-nums sm:text-7xl">
+      <div className="font-mono text-4xl sm:text-7xl [@media(max-height:559px)]:text-4xl font-semibold tracking-tight text-foreground tabular-nums">
         {chill ? <ChillClock session={chill} /> : mode === 'countdown' && validChillDuration(durationSeconds) ? <span>{formatChillClock(durationSeconds)}</span> : '00:00'}
       </div>
       <CssCollapse open={!chill && mode === 'countdown'}><div className="flex flex-wrap items-center justify-center gap-2">
@@ -191,7 +191,7 @@ export function ChillTimerView() {
       </div>
       <CssCollapse open={Boolean(chill)}>{chill && <ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} />}</CssCollapse>
     </section>
-    <section className="app-panel-fill rounded-2xl border border-border p-4">
+    <section className="app-panel-fill shrink-0 rounded-xl sm:rounded-2xl border border-border p-3 sm:p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Break history</h2>
         <TodayBreakTotal
           sessions={sessions}

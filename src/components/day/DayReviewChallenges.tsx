@@ -93,7 +93,7 @@ export function DayReviewChallenges({
               className={`day-review-result day-review-result--${challenge.status === 'met' ? 'success' : challenge.status === 'unmet' ? 'skipped' : 'pending'}`}
               detail={<ChallengeOutcome status={challenge.status} />}
               actions={
-                <div className="space-y-1.5">
+                <div className="space-y-1 sm:space-y-1.5">
                   <ChallengeOutcomeControls
                     title={challenge.title}
                     status={challenge.status}

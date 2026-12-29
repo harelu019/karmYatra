@@ -258,9 +258,9 @@ export default function Analysis() {
   return (
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex-1 w-full">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-10">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 sm:gap-5 pb-8 sm:pb-10">
           {/* Top Telemetry Control Bar */}
-          <header className="flex flex-col gap-3 rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-5">
+          <header className="flex flex-col gap-2.5 sm:gap-3 rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-3 sm:p-5">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -329,7 +329,7 @@ export default function Analysis() {
                   event.preventDefault();
                   items[(index + (event.key === 'ArrowLeft' ? -1 : 1) + items.length) % items.length]?.focus();
                 }}
-                className="inline-flex w-fit rounded-xl border border-border/60 bg-muted/35 p-1"
+                className="inline-flex max-w-full overflow-x-auto w-fit rounded-xl border border-border/60 bg-muted/35 p-1"
               >
                 {RANGE_PRESETS.map((item) => (
                   <button
@@ -386,16 +386,16 @@ export default function Analysis() {
           ) : (
             <section
               aria-label="Key telemetry metrics"
-              className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+              className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 lg:grid-cols-5"
             >
               {/* KPI 1: Focus Time */}
-              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Focus Time</span>
-                  <Clock className="h-3.5 w-3.5 text-primary" />
+              <div className="flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2.5 sm:p-4 min-w-0">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider truncate">Focus Time</span>
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-primary" />
                 </div>
-                <div className="mt-2">
-                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                <div className="mt-1.5 sm:mt-2">
+                  <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-foreground">
                     {formatDurationSeconds(kpis.focusSeconds)}
                   </p>
                   <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -416,13 +416,13 @@ export default function Analysis() {
               </div>
 
               {/* KPI 2: Chill Recovery */}
-              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Break Time</span>
-                  <Coffee className="h-3.5 w-3.5 text-teal-500" />
+              <div className="flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2.5 sm:p-4 min-w-0">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider truncate">Break Time</span>
+                  <Coffee className="h-3.5 w-3.5 shrink-0 text-teal-500" />
                 </div>
-                <div className="mt-2">
-                  <p className="font-mono text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300">
+                <div className="mt-1.5 sm:mt-2">
+                  <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300">
                     {kpis.chillSeconds > 0 && kpis.chillSeconds < 60
                       ? `${kpis.chillSeconds}s`
                       : formatDurationSeconds(kpis.chillSeconds)}
@@ -434,13 +434,13 @@ export default function Analysis() {
               </div>
 
               {/* KPI 3: Habit Consistency */}
-              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Habits</span>
-                  <Flame className="h-3.5 w-3.5 text-emerald-500" />
+              <div className="flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2.5 sm:p-4 min-w-0">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider truncate">Habits</span>
+                  <Flame className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                 </div>
-                <div className="mt-2">
-                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                <div className="mt-1.5 sm:mt-2">
+                  <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-foreground">
                     {kpis.habitAdherenceRate !== null ? `${kpis.habitAdherenceRate}%` : '—'}
                   </p>
                   <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -463,13 +463,13 @@ export default function Analysis() {
               </div>
 
               {/* KPI 4: Task Completion */}
-              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Tasks Done</span>
-                  <ListChecks className="h-3.5 w-3.5 text-primary" />
+              <div className="flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2.5 sm:p-4 min-w-0">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider truncate">Tasks Done</span>
+                  <ListChecks className="h-3.5 w-3.5 shrink-0 text-primary" />
                 </div>
-                <div className="mt-2">
-                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                <div className="mt-1.5 sm:mt-2">
+                  <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-foreground">
                     {kpis.taskCompletionRate !== null ? `${kpis.taskCompletionRate}%` : '—'}
                   </p>
                   <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -492,13 +492,13 @@ export default function Analysis() {
               </div>
 
               {/* KPI 5: Day & Focus Rating */}
-              <div className="col-span-2 flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4 sm:col-span-1">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Avg Rating</span>
-                  <Star className="h-3.5 w-3.5 text-amber-500" />
+              <div className="col-span-2 flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border/60 app-panel-fill p-2.5 sm:p-4 sm:col-span-1 min-w-0">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider truncate">Avg Rating</span>
+                  <Star className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                 </div>
-                <div className="mt-2">
-                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                <div className="mt-1.5 sm:mt-2">
+                  <p className="font-mono text-lg sm:text-2xl font-bold tabular-nums text-foreground">
                     {kpis.avgDayRating !== null ? kpis.avgDayRating : kpis.avgSessionRating ?? '—'}
                     <span className="ml-1 text-xs font-normal text-muted-foreground">/ 5</span>
                   </p>
@@ -590,7 +590,7 @@ export default function Analysis() {
       />
 
       <Dialog open={contextModalOpen} onOpenChange={setContextModalOpen}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl p-6">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-1.25rem)] max-w-2xl overflow-y-auto rounded-2xl sm:rounded-3xl p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>Personal Context Card</DialogTitle>
             <DialogDescription>

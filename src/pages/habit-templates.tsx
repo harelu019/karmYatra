@@ -71,17 +71,17 @@ export function HabitTemplatesPanel({ dateId: targetDate, embedded = false }: Ha
   }
 
   return (
-    <div id="schedule-templates" className="flex w-full flex-col gap-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div id="schedule-templates" className="flex w-full flex-col gap-3 sm:gap-5">
+      <div className="flex flex-col gap-2 sm:gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          {!embedded && <p className="font-serif text-xl font-semibold text-foreground">Reusable plans</p>}
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Templates are blueprints. They only become part of your habit history after you apply and track them.</p>
+          {!embedded && <p className="font-serif text-lg sm:text-xl font-semibold text-foreground">Reusable plans</p>}
+          <p className="mt-1 max-w-2xl text-xs sm:text-sm text-muted-foreground">Templates are blueprints. They only become part of your habit history after you apply and track them.</p>
         </div>
         <span className="text-xs font-medium text-muted-foreground tabular-nums">Selected day · {format(new Date(`${targetDate}T12:00:00`), 'MMM d')}</span>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className="rounded-2xl border border-border/70 app-panel-fill p-4 shadow-sm sm:p-5">
+      <div className="grid gap-3 sm:gap-5 xl:grid-cols-2">
+        <section className="rounded-xl sm:rounded-2xl border border-border/70 app-panel-fill p-3 shadow-sm sm:p-5">
           <div className="mb-4 flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <CalendarDays className="h-5 w-5" />
@@ -142,7 +142,7 @@ export function HabitTemplatesPanel({ dateId: targetDate, embedded = false }: Ha
           </div>
         </section>
 
-        <section className="rounded-2xl border border-border/70 app-panel-fill p-4 shadow-sm sm:p-5">
+        <section className="rounded-xl sm:rounded-2xl border border-border/70 app-panel-fill p-3 shadow-sm sm:p-5">
           <div className="mb-4 flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <LayoutTemplate className="h-5 w-5" />

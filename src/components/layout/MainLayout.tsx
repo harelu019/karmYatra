@@ -87,16 +87,16 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
         <AppHeader
           onOpenMobileMenu={() => setIsMobileOpen(true)}
         />
-        <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-hidden pb-14 md:pb-0' : 'overflow-y-auto pb-[calc(3.25rem+env(safe-area-inset-bottom))] md:pb-0'}`}>
+        <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-y-auto pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:[@media(min-height:560px)]:overflow-hidden md:pb-0' : 'overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'}`}>
           {children}
         </main>
       </div>
-      <nav aria-label="Primary navigation" data-workspace-bottom-nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/70 bg-card/95 px-1 pb-[env(safe-area-inset-bottom)] pt-0.5 surface-tint md:hidden">
+      <nav aria-label="Primary navigation" data-workspace-bottom-nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-card px-1 pb-[env(safe-area-inset-bottom)] pt-0.5 shadow-[0_-6px_20px_-10px_rgb(0_0_0/.45)] md:hidden">
         {mobileItems.map(({ href, label, icon: Icon }) => {
           const active = location === href || (href !== '/' && location.startsWith(href));
-          return <Link key={href} href={href} aria-current={active ? 'page' : undefined} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition-colors ${active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-4 w-4" /><span>{label}</span></Link>;
+          return <Link key={href} href={href} aria-current={active ? 'page' : undefined} className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition-colors sm:min-h-12 ${active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-4 w-4" /><span>{label}</span></Link>;
         })}
-        <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="More navigation" className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground"><MoreHorizontal className="h-4 w-4" /><span>More</span></button>
+        <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="More navigation" className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground sm:min-h-12"><MoreHorizontal className="h-4 w-4" /><span>More</span></button>
       </nav>
     </div>
   );

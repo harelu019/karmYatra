@@ -85,24 +85,24 @@ function InspectorTile({ title, icon: Icon, summary, tone, wide, children }: {
 }) {
   return <Collapsible defaultOpen className="task-inspector-tile min-w-0" data-tone={tone} data-wide={wide || undefined}>
     <h3>
-      <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2.5 rounded-[inherit] px-3.5 py-3 text-left focus-visible:outline-ring">
-        <span className="task-inspector-tile-icon grid size-8 shrink-0 place-items-center rounded-lg">
-          <Icon aria-hidden="true" className="size-4" />
+      <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2 rounded-[inherit] px-2.5 py-2 text-left focus-visible:outline-ring sm:gap-2.5 sm:px-3.5 sm:py-3">
+        <span className="task-inspector-tile-icon grid size-6 shrink-0 place-items-center rounded-md sm:size-8 sm:rounded-lg">
+          <Icon aria-hidden="true" className="size-3.5 sm:size-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold leading-tight">{title}</span>
-          {summary && <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{summary}</span>}
+          <span className="block text-[13px] font-semibold leading-tight sm:text-sm">{title}</span>
+          {summary && <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground sm:text-xs">{summary}</span>}
         </span>
-        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none sm:size-4" />
       </CollapsibleTrigger>
     </h3>
     <CollapsibleContent>
-      <div className="space-y-3 border-t border-border/50 px-3.5 py-3.5">{children}</div>
+      <div className="space-y-2 border-t border-border/50 px-2.5 py-2.5 sm:space-y-3 sm:px-3.5 sm:py-3.5">{children}</div>
     </CollapsibleContent>
   </Collapsible>;
 }
 
-const fieldSelect = 'min-h-9 w-full min-w-0 rounded-xl border border-input bg-background px-2.5 text-sm focus-visible:outline-ring';
+const fieldSelect = 'min-h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-ring sm:min-h-9 sm:rounded-xl sm:px-2.5 sm:text-sm';
 
 interface InspectorNavFrame {
   taskId: string;
@@ -591,20 +591,20 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const repeatStart = getOccurrenceDate(task);
   const canSave = dirty.size > 0 && !saving && !movingDate;
   const content = <>
-    <header className="task-inspector-header flex items-start justify-between gap-4 border-b border-border/60 px-4 py-3.5 sm:px-5">
-      <div className="min-w-0 pr-8">
+    <header className="task-inspector-header flex items-start justify-between gap-2 border-b border-border/60 px-3 py-2 sm:gap-4 sm:px-5 sm:py-3.5">
+      <div className="min-w-0 pr-7 sm:pr-8">
         {navStack.length > 0 && (
           <button
             type="button"
             onClick={close}
-            className="mb-1 inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-ring"
+            className="mb-1 inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10 focus-visible:outline-ring sm:text-xs"
           >
-            <ArrowLeft aria-hidden="true" className="size-3.5 shrink-0" />
+            <ArrowLeft aria-hidden="true" className="size-3 shrink-0 sm:size-3.5" />
             <span className="truncate">Back to {parentTask?.title || 'parent task'}</span>
           </button>
         )}
-        {inline ? <h2 className="text-base font-semibold">{isChildSubtask ? 'Subtask details' : 'Task details'}</h2> : <SheetTitle tabIndex={-1} className="text-base focus:outline-none">{isChildSubtask ? 'Subtask details' : 'Task details'}</SheetTitle>}
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+        {inline ? <h2 className="text-[13px] font-semibold sm:text-base">{isChildSubtask ? 'Subtask details' : 'Task details'}</h2> : <SheetTitle tabIndex={-1} className="text-[13px] focus:outline-none sm:text-base">{isChildSubtask ? 'Subtask details' : 'Task details'}</SheetTitle>}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground sm:mt-1 sm:gap-x-2 sm:text-xs">
           <span>{plannedDate}</span>
           <span aria-hidden="true">·</span>
           <span>{task.status === 'finished' ? 'Completed' : task.status === 'dropped' ? 'Dropped' : 'Pending'}</span>
@@ -614,11 +614,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       {inline && <button type="button" onClick={close} aria-label={navStack.length > 0 ? 'Return to parent task' : 'Close task details'} className="rounded-lg p-1 focus-visible:ring-2 focus-visible:ring-ring"><X className="size-4" /></button>}
     </header>
 
-    <div ref={bodyRef} className="task-inspector-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" aria-busy={saving || movingDate}>
-      <div className="task-inspector-grid grid items-start gap-2.5" key={task.id}>
-        <section className="task-inspector-tile task-inspector-title min-w-0 space-y-3 p-3.5" data-wide>
+    <div ref={bodyRef} className="task-inspector-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2 sm:px-5 sm:py-4" aria-busy={saving || movingDate}>
+      <div className="task-inspector-grid grid items-start gap-1.5 sm:gap-2.5" key={task.id}>
+        <section className="task-inspector-tile task-inspector-title min-w-0 space-y-2 p-2.5 sm:space-y-3 sm:p-3.5" data-wide>
           {isChildSubtask && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs">
               {parentTask ? (
                 <button
                   type="button"
@@ -644,29 +644,29 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               </button>
             </div>
           )}
-          <div className="space-y-1.5">
-            <Label htmlFor={controlsId + '-title'}>Title</Label>
+          <div className="space-y-1 sm:space-y-1.5">
+            <Label htmlFor={controlsId + '-title'} className="text-[11px] sm:text-xs">Title</Label>
             <Input ref={titleInput} id={controlsId + '-title'} value={draft.title} disabled={saving} autoComplete="off"
-              aria-invalid={error === 'Enter a task title.' || undefined} onChange={(event) => update('title', event.target.value)} className="min-w-0 font-semibold" />
+              aria-invalid={error === 'Enter a task title.' || undefined} onChange={(event) => update('title', event.target.value)} className="h-8 min-w-0 rounded-lg px-2.5 text-[13px] font-semibold sm:h-9 sm:rounded-xl sm:px-3 sm:text-sm" />
           </div>
-          <div className="flex flex-wrap gap-2">
-            {task.status === 'pending' && <Button type="button" size="sm" disabled={saving || movingDate} onClick={() => void startFocus()}>
-              <Play aria-hidden="true" /> Start Focus
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {task.status === 'pending' && <Button type="button" size="sm" className="h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[11.5px] sm:h-9 sm:flex-initial sm:rounded-xl sm:px-3 sm:text-xs" disabled={saving || movingDate} onClick={() => void startFocus()}>
+              <Play aria-hidden="true" className="size-3 sm:size-3.5" /> Start Focus
             </Button>}
-            <Button type="button" size="sm" variant="outline" disabled={saving || movingDate || duplicating} onClick={() => void duplicate()}>
-              <Copy aria-hidden="true" /> {duplicating ? 'Duplicating…' : 'Duplicate task'}
+            <Button type="button" size="sm" variant="outline" className="h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[11.5px] sm:h-9 sm:flex-initial sm:rounded-xl sm:px-3 sm:text-xs" disabled={saving || movingDate || duplicating} onClick={() => void duplicate()}>
+              <Copy aria-hidden="true" className="size-3 sm:size-3.5" /> {duplicating ? 'Duplicating…' : 'Duplicate'}
             </Button>
           </div>
-          {dirty.size > 0 && <p className="text-xs text-muted-foreground">Duplicates use the last saved version.</p>}
+          {dirty.size > 0 && <p className="text-[11px] text-muted-foreground sm:text-xs">Duplicates use the last saved version.</p>}
         </section>
 
         <div className="task-inspector-planning" data-date-open={dateOpen || undefined}>
           <InspectorTile title="Schedule & reminders" icon={CalendarClock} tone="timing"
             summary={[draft.scheduledTime, estimatePreview.effectiveEstimatedMinutes ? estimatePreview.effectiveEstimatedMinutes + ' min' : '', draft.reminderEnabled ? 'Reminder on' : ''].filter(Boolean).join(' · ') || plannedDate}>
-            <fieldset disabled={saving} className="min-w-0 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <div><p className="text-xs text-muted-foreground">Planned date</p><p className="font-medium">{plannedDate}</p></div>
-                <Button ref={rescheduleButton} type="button" size="sm" variant="outline" disabled={movingDate} onClick={event => {
+            <fieldset disabled={saving} className="min-w-0 space-y-2 sm:space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                <div><p className="text-[11px] text-muted-foreground sm:text-xs">Planned date</p><p className="font-medium">{plannedDate}</p></div>
+                <Button ref={rescheduleButton} type="button" size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px] sm:h-8 sm:px-3 sm:text-xs" disabled={movingDate} onClick={event => {
                   if (onReschedule) onReschedule(event.currentTarget);
                   else { setDateError(''); setDateOpen((open) => !open); }
                 }}
@@ -679,13 +679,13 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   {dateError && <p role="alert" className="mt-2 text-xs text-destructive">{dateError}</p>}
                 </CollapsibleContent>
               </Collapsible>}
-              <div className="space-y-1.5">
-                <Label htmlFor={controlsId + '-time'}>Scheduled start</Label>
-                <Input id={controlsId + '-time'} type="time" value={draft.scheduledTime} onChange={(event) => update('scheduledTime', event.target.value)} />
+              <div className="space-y-1 sm:space-y-1.5">
+                <Label htmlFor={controlsId + '-time'} className="text-[11px] sm:text-xs">Scheduled start</Label>
+                <Input id={controlsId + '-time'} type="time" value={draft.scheduledTime} onChange={(event) => update('scheduledTime', event.target.value)} className="h-8 rounded-lg px-2.5 text-xs sm:h-9 sm:rounded-xl sm:px-3 sm:text-sm" />
               </div>
               {!isChildSubtask && (
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-muted-foreground">Time estimate mode</span>
+                <div className="space-y-1 sm:space-y-1.5">
+                  <span className="block text-[11px] font-medium text-muted-foreground sm:text-xs">Time estimate mode</span>
                   <div
                     role="radiogroup"
                     aria-label="Time estimate mode"
@@ -730,14 +730,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   </div>
                 </div>
               )}
-              <div className="space-y-1.5">
+              <div className="space-y-1 sm:space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <Label htmlFor={controlsId + '-estimate'}>
+                  <Label htmlFor={controlsId + '-estimate'} className="text-[11px] sm:text-xs">
                     {!isChildSubtask && draft.estimateMode === 'sum_with_subtasks'
                       ? 'Own / buffer estimate (minutes)'
                       : 'Estimate (minutes)'}
                   </Label>
-                  <button type="button" onClick={() => setDurationOpen(true)} className="text-xs font-semibold text-primary hover:underline">Use dial</button>
+                  <button type="button" onClick={() => setDurationOpen(true)} className="text-[11px] font-semibold text-primary hover:underline sm:text-xs">Use dial</button>
                 </div>
                 <Input
                   id={controlsId + '-estimate'}
@@ -746,6 +746,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   max="600"
                   value={draft.estimatedMinutes === 0 && !(!isChildSubtask && draft.estimateMode === 'sum_with_subtasks') ? '' : draft.estimatedMinutes}
                   onChange={(event) => update('estimatedMinutes', Number(event.target.value))}
+                  className="h-8 rounded-lg px-2.5 text-xs sm:h-9 sm:rounded-xl sm:px-3 sm:text-sm"
                 />
                 {!isChildSubtask && draft.estimateMode === 'sum_with_subtasks' && (
                   <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-2.5 py-1.5 font-mono text-[11px] font-medium tabular-nums text-foreground/90">
@@ -753,18 +754,18 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   </p>
                 )}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={controlsId + '-deadline'} className="block">Deadline</Label>
-                <DateField id={controlsId + '-deadline'} value={draft.dueDate} onDraftChange={(value) => update('dueDate', value)} />
+              <div className="space-y-1 sm:space-y-1.5">
+                <Label htmlFor={controlsId + '-deadline'} className="block text-[11px] sm:text-xs">Deadline</Label>
+                <DateField id={controlsId + '-deadline'} value={draft.dueDate} onDraftChange={(value) => update('dueDate', value)} className="h-8 text-xs sm:h-9 sm:text-sm" />
               </div>
-              <label className="flex items-center justify-between gap-2 text-sm">
+              <label className="flex items-center justify-between gap-2 text-xs sm:text-sm">
                 <span>Remind me before this task</span>
                 <input type="checkbox" checked={draft.reminderEnabled} className="size-4 shrink-0 accent-primary" onChange={(event) => {
                   update('reminderEnabled', event.target.checked);
                   if (event.target.checked && settings.taskRemindersEnabled) void requestFocusNotificationPermission().catch(() => false);
                 }} />
               </label>
-              <label className="block space-y-1.5 text-sm">
+              <label className="block space-y-1 text-xs sm:space-y-1.5 sm:text-sm">
                 <span>Reminder lead time</span>
                 <select value={draft.reminderMinutesBefore} onChange={(event) => update('reminderMinutesBefore', Number(event.target.value) as 5 | 15 | 30)} className={fieldSelect}>
                   <option value={5}>5 minutes</option>
@@ -772,14 +773,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   <option value={30}>30 minutes</option>
                 </select>
               </label>
-              {!settings.taskRemindersEnabled && <p className="text-xs text-muted-foreground">Enable scheduled task reminders in Settings to receive them.</p>}
+              {!settings.taskRemindersEnabled && <p className="text-[11px] text-muted-foreground sm:text-xs">Enable scheduled task reminders in Settings to receive them.</p>}
             </fieldset>
           </InspectorTile>
 
-          <div className="grid min-w-0 content-start gap-2.5">
+          <div className="grid min-w-0 content-start gap-1.5 sm:gap-2.5">
             <InspectorTile title="Organization" icon={Layers3} tone="organize"
               summary={[effectivePriority ? ['High priority', 'Medium priority', 'Low priority'][effectivePriority - 1] : '', categoryName, goalName].filter(Boolean).join(' · ') || 'Priority, category, goal'}>
-              <fieldset disabled={saving} className="min-w-0 space-y-3">
+              <fieldset disabled={saving} className="min-w-0 space-y-2 sm:space-y-3">
                 {isChildSubtask ? (
                   <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -888,7 +889,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
 
         <InspectorTile title="Notes & equations" icon={FileText} tone="notes" wide
           summary={draft.notes.trim() ? draft.notes.trim().replace(/\s+/g, ' ').slice(0, 96) : undefined}>
-          <Textarea aria-label="Notes and equations" rows={4} value={draft.notes} disabled={saving}
+          <Textarea aria-label="Notes and equations" rows={3} className="min-h-[4.5rem] text-xs sm:min-h-[6rem] sm:text-sm" value={draft.notes} disabled={saving}
             placeholder="Add notes or equations…" onChange={(event) => update('notes', event.target.value)} />
         </InspectorTile>
 
@@ -901,7 +902,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
           wide
         >
           {linkedChildTasks.length > 0 && (
-            <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2.5">
+            <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2 sm:px-2.5">
               {linkedChildTasks.map((child) => {
                 const done = child.status === 'finished';
                 const dropped = child.status === 'dropped';
@@ -909,7 +910,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                 const childPaused = activeSession?.taskId === child.id && activeSession?.phase === 'focus' && activeSession?.status === 'paused'
                   && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted));
                 return (
-                  <li key={child.id} className="flex items-center gap-2 py-2">
+                  <li key={child.id} className="flex items-center gap-1.5 py-1.5 sm:gap-2 sm:py-2">
                     <button
                       type="button"
                       disabled={saving || movingDate}
@@ -935,7 +936,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                         else subtaskTitleRefs.current.delete(child.id);
                       }}
                       onClick={() => openChildOrRelatedTask(child.id, child.id)}
-                      className="group flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                      className="group flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:text-sm"
                       title="Open subtask details"
                     >
                       <span className={done || dropped ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
@@ -992,8 +993,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               })}
             </ul>
           )}
-          {subtasks.length > 0 && <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2.5">
-            {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-2">
+          {subtasks.length > 0 && <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2 sm:px-2.5">
+            {subtasks.map((item) => <li key={item.id} className="flex items-center gap-1.5 py-1.5 sm:gap-2 sm:py-2">
               <button type="button" onClick={(event) => void toggleInspectorSubtask(
                 { kind: 'checklist', id: item.id },
                 !item.completed,
@@ -1021,7 +1022,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                     toast.error('Could not open subtask details');
                   }
                 }}
-                className="group flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:text-sm"
                 title="Open subtask details"
               >
                 <span className={item.completed ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
@@ -1052,8 +1053,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                 toast.error('Could not add subtask');
               }
             }}>
-              <Input aria-label="New subtask" className="min-w-0" placeholder="Add subtask" value={subtaskTitle} onChange={(event) => setSubtaskTitle(event.target.value)} />
-              <Button type="submit" size="sm" variant="secondary" disabled={!subtaskTitle.trim()}>Add</Button>
+              <Input aria-label="New subtask" className="h-8 min-w-0 text-xs sm:h-9 sm:text-sm" placeholder="Add subtask" value={subtaskTitle} onChange={(event) => setSubtaskTitle(event.target.value)} />
+              <Button type="submit" size="sm" variant="secondary" className="h-8 px-2.5 text-xs sm:h-9 sm:px-3" disabled={!subtaskTitle.trim()}>Add</Button>
             </form>
           )}
         </InspectorTile>
@@ -1065,17 +1066,17 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               {formatDurationSeconds(focusSeconds)} direct + {formatDurationSeconds(subtaskFocusSeconds)} subtasks = {formatDurationSeconds(combinedFocusSeconds)} total
             </p>
           )}
-          {focusHistory.length > 0 ? <ul className="divide-y divide-border/50 text-sm">
-            {focusHistory.slice(0, 5).map((session) => <li className="flex justify-between gap-2 py-1.5" key={session.id}>
+          {focusHistory.length > 0 ? <ul className="divide-y divide-border/50 text-xs sm:text-sm">
+            {focusHistory.slice(0, 5).map((session) => <li className="flex justify-between gap-2 py-1 sm:py-1.5" key={session.id}>
               <time dateTime={session.startedAt}>{new Date(session.startedAt).toLocaleDateString()}</time>
-              <span>{formatDurationSeconds(session.seconds)}</span>
+              <span className="tabular-nums">{formatDurationSeconds(session.seconds)}</span>
             </li>)}
-          </ul> : focusSeconds > 0 ? <p className="text-sm">{formatDurationSeconds(focusSeconds)} recorded</p> : <p className="text-xs text-muted-foreground">No direct sessions on this parent task yet.</p>}
+          </ul> : focusSeconds > 0 ? <p className="text-xs sm:text-sm">{formatDurationSeconds(focusSeconds)} recorded</p> : <p className="text-xs text-muted-foreground">No direct sessions on this parent task yet.</p>}
         </InspectorTile>}
       </div>
     </div>
 
-    <footer className="task-inspector-footer shrink-0 space-y-2.5 border-t border-border/60 px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-5">
+    <footer className="task-inspector-footer shrink-0 space-y-1.5 border-t border-border/60 px-3 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:space-y-2.5 sm:px-5 sm:pt-3 sm:pb-[max(.625rem,env(safe-area-inset-bottom))]">
       {error && <div role="alert" className="space-y-2 rounded-xl border border-destructive/25 bg-destructive/5 p-2.5 text-xs text-destructive">
         <p>{error}</p>
         {dirty.size > 0 && error.startsWith('This field was changed elsewhere') && <div className="flex flex-wrap gap-2">
@@ -1085,35 +1086,35 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       </div>}
       {isRepeating && dirty.size > 0 && <div className="space-y-1.5">
         <div className="task-inspector-save-grid grid gap-1.5">
-          <Button type="button" size="sm" variant="outline" disabled={!canSave} onClick={() => void save('occurrence')}>Save this occurrence</Button>
-          <Button type="button" size="sm" disabled={!canSave} aria-describedby={controlsId + '-repeat-scope'} onClick={() => void save('future')}>
+          <Button type="button" size="sm" variant="outline" className="h-8 text-xs sm:h-9" disabled={!canSave} onClick={() => void save('occurrence')}>Save this occurrence</Button>
+          <Button type="button" size="sm" className="h-8 text-xs sm:h-9" disabled={!canSave} aria-describedby={controlsId + '-repeat-scope'} onClick={() => void save('future')}>
             {saving ? 'Saving…' : 'Save this and future'}
           </Button>
         </div>
-        <p id={controlsId + '-repeat-scope'} className="text-xs text-muted-foreground">
+        <p id={controlsId + '-repeat-scope'} className="text-[11px] text-muted-foreground sm:text-xs">
           {repeatStart !== task.dateId || repeatStart < todayId
             ? 'Future edits start at the original repeat date, ' + formatTaskDate(repeatStart, true) + '. '
             : ''}
           Fields customized on later occurrences keep their values.
         </p>
       </div>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={saving || movingDate} onClick={() => void remove()}>
-          <Trash2 aria-hidden="true" /> Delete
+      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs text-muted-foreground hover:text-destructive sm:h-9 sm:px-3" disabled={saving || movingDate} onClick={() => void remove()}>
+          <Trash2 aria-hidden="true" className="size-3.5" /> Delete
         </Button>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-          <Button type="button" size="sm" variant="ghost" disabled={saving || movingDate} onClick={close}>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
+          <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-xs sm:h-9 sm:px-3" disabled={saving || movingDate} onClick={close}>
             {navStack.length > 0 ? 'Back' : 'Close'}
           </Button>
           {isRepeating ? dirty.size > 0 && <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="outline" disabled={!canSave}>More save options <ChevronDown aria-hidden="true" /></Button>
+              <Button type="button" size="sm" variant="outline" className="h-8 px-2.5 text-xs sm:h-9 sm:px-3" disabled={!canSave}>More save options <ChevronDown aria-hidden="true" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => void save('series')}>Save to all occurrences</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void save('others')}>Save to all except this occurrence</DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu> : <Button type="button" size="sm" disabled={!canSave} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button>}
+          </DropdownMenu> : <Button type="button" size="sm" className="h-8 rounded-lg px-3 text-xs sm:h-9 sm:rounded-xl sm:px-4" disabled={!canSave} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button>}
         </div>
       </div>
     </footer>
