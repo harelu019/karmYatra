@@ -4,10 +4,11 @@ import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { FocusLabel } from '@/components/FocusLabel';
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useLocation } from 'wouter';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 import { cn } from '@/lib/utils';
+import { resolveHeaderCollapseLayout, type HeaderCollapseResult } from '@/utils/headerLayoutPolicy';
 import {
   Menu,
   Timer,
@@ -63,6 +64,9 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const leftRef = useRef<HTMLDivElement>(null);
   const utilityRef = useRef<HTMLDivElement>(null);
   const goalsTriggerRef = useRef<HTMLButtonElement>(null);
+  const previousLayoutRef = useRef<HeaderCollapseResult>({ showGoalsInline: false, showHabitsInline: true });
+  const goalsPopoverId = useId();
+  const habitsPopoverId = useId();
   const [layoutMetrics, setLayoutMetrics] = useState<{ headerWidth: number; leftWidth: number; utilityWidth: number }>({
     headerWidth: 1280,
     leftWidth: 200,
@@ -99,10 +103,22 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   }, [savedHabits]);
   const headerGoals = goals.filter((goal) => goal.status === 'active' && goal.showInHeader);
 
-  useEffect(() => {
+  // Mirror AppSidebar's ResizeObserver sync so --navigation-header-height tracks exact
+  // rendered header height under browser zoom, DPI scaling, or minimum-font overrides.
+  useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
+    const frame = header.closest('.connected-navigation') as HTMLElement | null;
     const measure = () => {
+      if (frame) {
+        const renderedHeight = Math.round(header.offsetHeight);
+        if (renderedHeight > 0) {
+          const nextValue = `${renderedHeight}px`;
+          if (frame.style.getPropertyValue('--navigation-header-height') !== nextValue) {
+            frame.style.setProperty('--navigation-header-height', nextValue);
+          }
+        }
+      }
       setLayoutMetrics((prev) => {
         const next = {
           headerWidth: header.clientWidth,
@@ -129,42 +145,20 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (leftRef.current) observer.observe(leftRef.current);
     if (utilityRef.current) observer.observe(utilityRef.current);
     return () => observer.disconnect();
-  }, [location]);
+  }, [location, headerGoals.length, headerHabits.length]);
 
-  // Decide inline vs compact modal icon deterministically from fixed slot widths (zero feedback jitter).
+  // Decide inline vs compact popover deterministically with hysteresis to prevent edge flicker.
   const { showGoalsInline, showHabitsInline } = useMemo(() => {
-    const { headerWidth, leftWidth, utilityWidth } = layoutMetrics;
-    // Reserve a clear title-to-controls gutter so the page heading never crowds shortcut icons.
-    const paddingAndGaps = headerWidth >= 640 ? 96 : 56;
-    const titleReserve = Math.min(Math.max(leftWidth, 128), headerWidth >= 1024 ? 260 : 188);
-    let available = headerWidth - titleReserve - utilityWidth - paddingAndGaps;
-
-    let habitsInline = true;
-    if (headerHabits.length > 0) {
-      const habitsButtonStep = headerWidth >= 640 ? 46 : 46;
-      const neededHabitsWidth = headerHabits.length * habitsButtonStep + 14;
-      const singleHabitButtonWidth = 48;
-      // Reserve space for the single Goals button if goals are pinned.
-      const goalsReserve = headerGoals.length > 0 ? 48 : 0;
-      if (available - goalsReserve >= neededHabitsWidth) {
-        habitsInline = true;
-        available -= neededHabitsWidth;
-      } else {
-        habitsInline = false;
-        available -= singleHabitButtonWidth;
-      }
-    }
-
-    let goalsInline = false;
-    if (headerGoals.length > 0) {
-      const estimatedGoalsWidth = headerGoals.reduce(
-        (sum, goal) => sum + Math.min(182, Math.max(88, goal.title.length * 7.2 + 42)),
-        0,
-      );
-      goalsInline = headerWidth >= 1024 && available >= estimatedGoalsWidth;
-    }
-
-    return { showGoalsInline: goalsInline, showHabitsInline: habitsInline };
+    const next = resolveHeaderCollapseLayout({
+      headerWidth: layoutMetrics.headerWidth,
+      unshrunkTitleWidth: layoutMetrics.leftWidth,
+      utilityWidth: layoutMetrics.utilityWidth,
+      habitCount: headerHabits.length,
+      goalTitles: headerGoals.map((goal) => goal.title),
+      previous: previousLayoutRef.current,
+    });
+    previousLayoutRef.current = next;
+    return next;
   }, [headerGoals, headerHabits.length, layoutMetrics]);
 
   // Close compact popovers if layout expands back to inline chips/icons.
@@ -241,23 +235,23 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
 
   return (
     <>
-      <header ref={headerRef} className="app-header sticky top-0 z-20 w-full overflow-x-clip border-b border-border/50 bg-background/80 surface-tint">
-        <div className="flex h-14 min-w-0 items-center justify-between gap-4 px-3 pt-[3px] sm:gap-6 sm:px-6 md:h-16 md:pt-1">
-          {/* Left: Mobile hamburger & Page Title */}
-          <div ref={leftRef} className="flex min-w-0 shrink items-center gap-1.5 sm:gap-3">
+      <header ref={headerRef} className="app-header sticky top-0 z-20 box-border h-[56px] w-full shrink-0 overflow-x-clip border-b border-border/50 bg-background/80 surface-tint md:h-[64px]">
+        <div className="flex h-full min-w-0 items-center justify-between gap-3 px-3 sm:gap-5 sm:px-6">
+          {/* Left: Mobile hamburger & uncrushable Page Title */}
+          <div ref={leftRef} className="flex min-w-0 shrink items-center gap-1.5 min-[400px]:shrink-0 sm:gap-3">
             <button
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="md:hidden flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              className="touch-target-expand md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="flex min-w-0 items-center gap-2 whitespace-nowrap font-serif text-xl font-semibold tracking-tight text-foreground sm:text-2xl lg:text-[28px]">
-              <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-xl bg-muted/60 p-1.5 ${headerInfo.color}`}>
-                <HeaderIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+            <h1 className="flex min-w-0 items-center gap-2 whitespace-nowrap font-serif text-[clamp(1.0625rem,2.4vw,1.5rem)] font-semibold leading-none tracking-tight text-foreground lg:text-[26px]">
+              <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-[10px] bg-muted/60 p-1.5 ${headerInfo.color}`}>
+                <HeaderIcon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
               </span>
-              <span className="truncate">{headerInfo.titleNode ?? headerInfo.title}</span>
+              <span className="truncate min-[400px]:overflow-visible min-[400px]:text-clip">{headerInfo.titleNode ?? headerInfo.title}</span>
             </h1>
           </div>
 
@@ -294,8 +288,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                     ref={goalsTriggerRef}
                     type="button"
                     aria-label={`Pinned goals (${headerGoals.length})`}
+                    aria-expanded={goalsMenuOpen}
+                    aria-controls={goalsPopoverId}
                     title="Pinned goals"
-                    className="touch-target-expand relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9"
+                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8"
                   >
                     <Target className="h-4 w-4" />
                     {headerGoals.length > 1 && (
@@ -305,7 +301,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                     )}
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 max-w-[calc(100vw-1.5rem)] p-2">
+                <PopoverContent id={goalsPopoverId} align="end" className="w-72 max-w-[calc(100vw-1.5rem)] p-2">
                   <div className="flex items-center justify-between px-2 py-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Pinned goals
@@ -346,8 +342,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   <button
                     type="button"
                     aria-label={`Pinned habits (${headerHabits.length})`}
+                    aria-expanded={habitsMenuOpen}
+                    aria-controls={habitsPopoverId}
                     title="Pinned habits"
-                    className="touch-target-expand relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9"
+                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8"
                   >
                     <Activity className="h-4 w-4" />
                     {headerHabits.length > 1 && (
@@ -357,7 +355,19 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                     )}
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1.5rem)] p-2">
+                <PopoverContent
+                  id={habitsPopoverId}
+                  align="end"
+                  onEscapeKeyDown={(event) => {
+                    // Close the nested numeric editor before dismissing the entire habits popover.
+                    if (habitEditor) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setHabitEditor(null);
+                    }
+                  }}
+                  className="w-80 max-w-[calc(100vw-1.5rem)] p-2"
+                >
                   <div className="flex items-center justify-between px-2 py-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Pinned habits
@@ -508,7 +518,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
                   const isEditingThis = habitEditor?.id === habit.id;
 
-                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
+                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-8 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
 
                   if (numeric) {
                     return (

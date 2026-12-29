@@ -695,7 +695,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
       },
       (err) => {
         if (currentDayScope.current !== dayScope) return;
-        console.error('[useHabits] Firestore listener error:', err);
+        reportNonFatal('useHabits.listener', err);
         setError('Failed to load habits. Please try again.');
         setLoading(false);
       }
@@ -724,7 +724,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
         setPreviousDaySegments(overflow);
       },
       (err) => {
-        console.error('[useHabits] Previous-day listener error:', err);
+        reportNonFatal('useHabits.previousDayListener', err);
       }
     );
 
@@ -788,7 +788,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
         setTemplatesError(null);
       },
       (err) => {
-        console.error('[useHabits] Template listener error:', err);
+        reportNonFatal('useHabits.templateListener', err);
         setTemplatesError('Failed to load habit templates. Please try again.');
         setTemplatesLoading(false);
       }

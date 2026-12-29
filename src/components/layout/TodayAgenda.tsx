@@ -89,7 +89,7 @@ export function TodayAgenda() {
   return <>
     <button ref={trigger} type="button" onClick={() => open ? close() : setOpen(true)} aria-expanded={open}
       aria-controls="today-agenda" aria-label="Today’s schedule" aria-keyshortcuts={hint || undefined} title={hint ? `Today’s schedule · ${hint}` : 'Today’s schedule'}
-      className="touch-target-expand relative flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-9">
+      className="touch-target-expand relative flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-8">
       <CalendarClock className="size-4" aria-hidden="true" />
     </button>
     {createPortal(

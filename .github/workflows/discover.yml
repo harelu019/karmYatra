@@ -1,11 +1,7 @@
 name: Discover and Release
 
 on:
-  schedule:
-    - cron: '0 */6 * * *'
-  push:
-    branches:
-      - main
+  # Manual-only: pushing to main/work must never trigger automatic desktop releases.
   workflow_dispatch:
     inputs:
       force_release:

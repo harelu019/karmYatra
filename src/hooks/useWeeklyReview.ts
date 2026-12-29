@@ -11,6 +11,7 @@ import {
 } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import { localCache } from '@/lib/localCache';
+import { reportNonFatal } from '@/lib/diagnostics';
 import { useAuth } from '@/context/AuthContext';
 import { useLocalDateId } from './useWallClock';
 import { getWeekId, getWeekDates } from '@/utils/weeklyReviewDates';
@@ -93,7 +94,7 @@ export function useWeeklyReview() {
         setReviewState({ uid, reviews: cached });
         setError(null);
       } else {
-        console.error('[useWeeklyReview] Failed to fetch reviews:', err);
+        reportNonFatal('useWeeklyReview.fetch', err);
         setError('Failed to load weekly reviews.');
       }
     } finally {

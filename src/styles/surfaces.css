@@ -404,7 +404,8 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
 }
 
 /* One painted navigation sheet avoids a double-alpha seam where the two arms
-   meet without ResizeObserver or dynamic SVG clip-path layout reads. */
+   meet. AppSidebar syncs desktop sidebar width and AppHeader syncs exact
+   rendered header height live via ResizeObserver so zoom never drifts the seam. */
 .connected-navigation {
   --navigation-header-height: 56px;
   --navigation-sidebar-width: 0px;

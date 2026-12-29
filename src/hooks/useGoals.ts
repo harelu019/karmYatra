@@ -16,6 +16,7 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
+import { reportNonFatal } from '@/lib/diagnostics';
 import type { Goal, GoalTerm, NewGoal } from '../types/goals';
 import { normalizeGoalHealth, termFromHorizon } from '../types/goals';
 import { normalizeGoalCalendarFields } from '@/utils/goalCalendar';
@@ -154,7 +155,7 @@ function useGoalsState() {
         setError(null);
       },
       (err) => {
-        console.error('[useGoals] Firestore listener error:', err);
+        reportNonFatal('useGoals.listener', err);
         setError('Failed to load goals. Please try again.');
         setLoading(false);
       }

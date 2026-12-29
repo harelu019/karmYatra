@@ -20,6 +20,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { enqueueOfflineIntent, listOfflineIntents } from '@/lib/offlineIntentQueue';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '../lib/localCache';
+import { reportNonFatal } from '@/lib/diagnostics';
 import { normalizePromiseHealLimit, promiseHealLimit, promiseHealCount, promiseBreakCount } from '@/utils/promiseHealing';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 
@@ -147,7 +148,7 @@ export function usePromises(options: { enabled?: boolean } = {}) {
         setError(null);
       },
       (err) => {
-        console.error('[usePromises] Firestore listener error:', err);
+        reportNonFatal('usePromises.listener', err);
         setError('Failed to load promises. Please try again.');
         setLoading(false);
       }

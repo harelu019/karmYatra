@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/firebase';
 import { localCache } from '../lib/localCache';
+import { reportNonFatal } from '@/lib/diagnostics';
 import type { SavedAiCoachingResponse, SavedAnalysisReport } from '../types/reports';
 import type { AnalysisTelemetrySnapshot } from '../utils/analysisTelemetry';
 import { compileFivePillarDigest } from '../utils/generateAnalysisPrompt';
@@ -169,7 +170,7 @@ export function useAnalysisReports() {
         maybeDoneHistory();
       },
       (err) => {
-        console.error('[useAnalysisReports] Firestore reports listener error:', err);
+        reportNonFatal('useAnalysisReports.listener', err);
         setError('Failed to load analysis reports.');
         setLoading(false);
         reportsSettled = true;

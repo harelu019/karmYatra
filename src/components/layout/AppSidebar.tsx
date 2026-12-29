@@ -239,13 +239,13 @@ export function AppSidebar({
     <div data-collapsed={collapsed} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
       <SidebarSelectionMarker route={location} collapsed={collapsed} reduceMotion={settings.reduceMotion} />
       {/* Brand Header */}
-      <div className="sidebar-header relative z-10 flex min-h-[72px] items-center justify-between gap-1 border-b border-border/40 p-3.5 shrink-0">
+      <div className="sidebar-header relative z-10 box-border flex h-[var(--navigation-header-height)] shrink-0 items-center justify-between gap-1 border-b border-border/40 px-3.5">
         <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="karmyatra. home">
-          <div className="sidebar-brandmark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-primary-foreground">
+          <div className="sidebar-brandmark flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-primary-foreground">
             <BrandIcon />
           </div>
           {!collapsed && (
-            <div className="ui-enter-fade flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap">
+            <div className="ui-enter-fade flex min-w-0 flex-col items-start gap-0.5 overflow-visible whitespace-nowrap">
               <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">karmyatra.</span>
               <span className="text-[9px] font-mono font-medium tracking-wide text-muted-foreground">v{__APP_VERSION__}</span>
             </div>
@@ -257,7 +257,7 @@ export function AppSidebar({
           type="button"
           onClick={onMobileClose}
           aria-label="Close navigation"
-          className="md:hidden flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70"
+          className="touch-target-expand md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="w-4 h-4" />
         </button>

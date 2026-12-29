@@ -7,6 +7,16 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+### Changed
+- **Unified header & sidebar seam (`64px` desktop / `56px` mobile)**: synchronized `.navigation-frame-header`, curved frame corner cutouts, `.sidebar-header`, and `<AppHeader>` to one exact vertical coordinate with live `ResizeObserver` tracking so zoomed displays never leave a dead band above `#workspace-main`.
+- **Title-first header rhythm & atomic pinned habits collapse**: protected the active route title from shrinking into fragments (`"T..."`), standardized desktop header controls (`Pinned goals`, `Pinned habits`, inline habit chips, `AlertCenter`, `LateNightNotice`, `PWAInstallButton`, `TodayAgenda`) to sleek centered `32px` targets (`44px+` touch hit boxes via `.touch-target-expand`), compacted mobile `PWAInstallButton` to icon-only below `sm`, and collapsed all inline pinned habits atomically into **Pinned habits** when horizontal room tightens.
+- **Manual-only desktop CI & release workflows**: gated `.github/workflows/discover.yml`, `.github/workflows/release.yml`, and `.github/workflows/verify-platforms.yml` to `workflow_dispatch` (keeping `workflow_call` on `release.yml`) so pushes never start desktop/Tauri/Rust/Arch/release runs automatically.
+
+### Fixed
+- **Unclipped capture & search syntax palettes**: portaled `FloatingSyntaxGuide` onto `document.body` (`z-[10050]`, `data-floating-layer="true"`) with auto top/bottom collision flipping, `8px` viewport clamping, RAF scroll/resize tracking, selection-preserving token inserts, capture-phase `Escape` handling, and extra top clearance inside **Quick Task Capture**.
+- **Modal calm, keyboard polish & quieter diagnostics**: hid the passive bottom-right `UntrackedTimeReminder` card while unrelated modal dialogs are open (leaving `AssignUntrackedModal` unaffected), removed unconditional asymmetric `scrollbar-gutter: stable` from `.responsive-popup-body`, ensured `Escape` exits an open numeric editor inside **Pinned habits** before dismissing the popover, and routed background domain-hook listener/history errors through `reportNonFatal` (`src/lib/diagnostics.ts`).
+- **Tests**: added pure unit tests for `headerLayoutPolicy` and `floatingSyntaxPosition`, and aligned header button contract assertions in `tests/workspaceUiContracts.test.ts`.
+
 ## [1.19.39] - 2026-12-29
 
 ### Added

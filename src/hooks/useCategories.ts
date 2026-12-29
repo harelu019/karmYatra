@@ -15,6 +15,7 @@ import { isTransientNetworkError } from "@/lib/firebaseNetwork";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
+import { reportNonFatal } from '@/lib/diagnostics';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { Category, DEFAULT_CATEGORIES } from "../types/categories";
 import {
@@ -121,7 +122,7 @@ function useCategoriesState() {
         if (isTransientNetworkError(err) && categoriesRef.current.length > 0) {
           console.warn("Transient network pause while using local categories.");
         } else {
-          console.error("Error fetching categories:", err);
+          reportNonFatal('useCategories.listener', err);
           setError(err.message);
         }
         setLoading(false);

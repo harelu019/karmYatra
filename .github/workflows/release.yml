@@ -1,9 +1,7 @@
 name: Desktop Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Manual-only: trigger explicitly via workflow_dispatch (or discover.yml workflow_call).
   workflow_dispatch:
     inputs:
       tag_name:

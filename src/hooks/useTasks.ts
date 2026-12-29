@@ -368,7 +368,7 @@ function useTasksState(): UseTasksReturn {
           if (isTransientNetworkError(err) && latestTasks.current.length > 0) {
             console.warn('[useTasks] Transient network pause while using cached tasks.');
           } else {
-            console.error('[useTasks] Firestore listener error:', err);
+            reportNonFatal('useTasks.listener', err);
             setError('Failed to load tasks. Please try again.');
           }
           setLoading(false);
@@ -432,7 +432,7 @@ function useTasksState(): UseTasksReturn {
         setTasks(merged);
         return merged;
       } catch (err) {
-        console.error('[useTasks] Failed to load full task history:', err);
+        reportNonFatal('useTasks.loadFullHistory', err);
         return latestTasks.current;
       } finally {
         if (activeUid.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);

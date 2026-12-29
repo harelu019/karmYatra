@@ -21,6 +21,7 @@ import {
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
+import { reportNonFatal } from '@/lib/diagnostics';
 import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { sessionTimestampIso } from "../utils/sessionTime";
@@ -235,7 +236,7 @@ function useFocusSessionsState() {
       },
       (err) => {
         if (activeUidRef.current !== uid) return;
-        console.error("[useFocusSessions] Firestore error:", err);
+        reportNonFatal('useFocusSessions.listener', err);
         setError("Failed to sync focus sessions.");
         setLoading(false);
       }
@@ -273,7 +274,7 @@ function useFocusSessionsState() {
         setSessions(merged);
         return merged;
       } catch (err) {
-        console.error("[useFocusSessions] Failed to load full history:", err);
+        reportNonFatal('useFocusSessions.loadFullHistory', err);
         return sessionsRef.current;
       } finally {
         if (activeUidRef.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);

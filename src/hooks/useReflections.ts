@@ -7,6 +7,7 @@ import {
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
+import { reportNonFatal } from "@/lib/diagnostics";
 import { useOfflineIntentRecords } from "./useOfflineIntentRecords";
 import { projectCheckInNotes } from "@/utils/checkInNotesProjection";
 import { HOT_DATA_WINDOW_DAYS } from "@/utils/analysisHistoryWindow";
@@ -170,7 +171,7 @@ function useReflectionsState() {
         setReflections(merged);
         return merged;
       } catch (err) {
-        console.error('[useReflections] Failed to load full history:', err);
+        reportNonFatal('useReflections.loadFullHistory', err);
         return reflectionsRef.current;
       } finally {
         if (activeUidRef.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
@@ -239,7 +240,7 @@ function useReflectionsState() {
         hasPagedOlderEntriesRef.current = hasOlder;
         setHasOlderEntries(hasFullHistoryRef.current ? false : hasOlder);
       } catch (err) {
-        console.error('[useReflections] Failed to load older archive entries:', err);
+        reportNonFatal('useReflections.loadOlderArchive', err);
         if (activeUidRef.current === targetUid) setError('Older journal entries could not be loaded. Please try again.');
       } finally {
         if (activeUidRef.current === targetUid) setLoadingOlderEntries(false);
@@ -263,7 +264,7 @@ function useReflectionsState() {
       setReflections(mergeReflectionSources(hotReflectionsRef.current, pagedArchiveReflectionsRef.current, fullArchiveReflectionsRef.current));
       return entry;
     } catch (err) {
-      console.error('[useReflections] Failed to load linked archive entry:', err);
+      reportNonFatal('useReflections.loadLinkedArchiveEntry', err);
       return null;
     }
   }, [uid]);

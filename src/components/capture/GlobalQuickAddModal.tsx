@@ -97,7 +97,7 @@ export function GlobalQuickAddModal({
         </Dialog.Header>
 
         {/* Task capture content */}
-        <Dialog.Body className="space-y-3 pt-4">
+        <Dialog.Body className="space-y-3 pt-8">
           <SmartCaptureInput
             captureScope="quick-add"
             autoFocus

@@ -41,11 +41,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
         onClick={install}
         title="Install karmyatra. on your desktop or device"
         aria-label="Install karmyatra. App"
-        className={`touch-target-expand h-8 sm:h-9 px-3 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/25 transition-[transform,background-color] flex items-center gap-1.5 active:scale-95 ${className}`}
+        className={`touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-primary text-xs font-semibold text-primary-foreground shadow-sm shadow-primary/25 transition-[transform,background-color] hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-95 sm:h-8 sm:w-auto sm:px-2.5 ${className}`}
       >
-        <Download className="w-3.5 h-3.5" />
-        <span className="hidden sm:inline">Install App</span>
-        <span className="sm:hidden">Install</span>
+        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="hidden sm:inline whitespace-nowrap">Install App</span>
       </button>
     );
   }
@@ -58,11 +57,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
           onClick={() => setShowIOSGuide(true)}
           title="Install karmyatra. on iPhone or iPad"
           aria-label="Install karmyatra. on iOS"
-          className={`touch-target-expand h-8 sm:h-9 px-3 rounded-xl text-xs font-medium border border-border/80 text-foreground hover:bg-muted transition-colors flex items-center gap-1.5 ${className}`}
+          className={`touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-border/80 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-8 sm:w-auto sm:px-2.5 ${className}`}
         >
-          <Share className="w-3.5 h-3.5 text-primary" />
-          <span className="hidden sm:inline">Add to Home Screen</span>
-          <span className="sm:hidden">Install</span>
+          <Share className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className="hidden sm:inline whitespace-nowrap">Add to Home Screen</span>
         </button>
 
         <CaptureDialog

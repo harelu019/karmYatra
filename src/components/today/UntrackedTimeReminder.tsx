@@ -15,6 +15,7 @@ import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useImmersiveActive } from '@/hooks/useImmersiveActive';
+import { useHasOpenDialog } from '@/hooks/useOpenDialog';
 import { focusKeyboardElement } from '@/utils/workspaceKeyboardFocus';
 
 const AssignUntrackedModal = lazy(() => import('./AssignUntrackedModal').then((module) => ({ default: module.AssignUntrackedModal })));
@@ -29,6 +30,7 @@ export function UntrackedTimeReminder() {
   const { sessions } = useFocusSessions();
   const { activeDayRecord, currentDayState } = useDayCycle();
   const immersiveActive = useImmersiveActive();
+  const hasOpenDialog = useHasOpenDialog();
   const isDayActive = currentDayState === 'open' || Boolean(activeDayRecord?.startedAt && !activeDayRecord?.endedAt);
   const actualStartMs = activeDayRecord?.startedAt ? Date.parse(activeDayRecord.startedAt) : null;
   const actualEndMs = activeDayRecord?.endedAt ? Date.parse(activeDayRecord.endedAt) : null;
@@ -125,7 +127,9 @@ export function UntrackedTimeReminder() {
     : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
-  const showReminder = Boolean((enabled && !running && isDayActive && currentInterval && seconds >= threshold) || (assignment && !assignment.initialTaskId));
+  // Hide only the passive floating card when an unrelated modal dialog is open;
+  // AssignUntrackedModal (triggered directly or via Alt+S) stays completely unaffected.
+  const showReminder = Boolean((enabled && !running && isDayActive && !hasOpenDialog && currentInterval && seconds >= threshold) || (assignment && !assignment.initialTaskId));
 
   function openAssignment() {
     if (!isDayActive) return;
