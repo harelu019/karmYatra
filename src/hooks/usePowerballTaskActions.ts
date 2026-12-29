@@ -108,6 +108,10 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
       }
 
       if (action.zone === 'category') {
+        if (task.parentTaskId) {
+          notify('Subtasks inherit category from their parent task.');
+          return;
+        }
         if (action.createNew) {
           setNewCategoryTarget({ id: taskId, categoryId: task.categoryId });
           return;
@@ -119,6 +123,10 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
       }
 
       if (action.zone === 'priority') {
+        if (task.parentTaskId) {
+          notify('Subtasks inherit priority from their parent task.');
+          return;
+        }
         const level = action.level;
         if (!level) return;
         const targetDate = isUnscheduledTask(task) ? (fallbackDateId || activeTodayId) : (task.dateId || activeTodayId);

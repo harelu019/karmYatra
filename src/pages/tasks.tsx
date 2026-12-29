@@ -1397,6 +1397,7 @@ export default function TasksPage() {
         <PowerballActionIsland
           open={!selecting && Boolean(powerballDrag.activeId)}
           activeTaskId={powerballDrag.activeId}
+          isSubtask={Boolean(powerballDrag.activeId && tasks.getTaskById(powerballDrag.activeId)?.parentTaskId)}
           isTodayPriority={Boolean(
             powerballDrag.activeId
             && (() => {

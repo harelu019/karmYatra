@@ -25,7 +25,7 @@ test('previews future dates with independent status and no copied completion his
     assert.equal(task.completedAt, undefined);
     assert.equal(task.completionDates, undefined);
     assert.equal(task.actualMinutes, undefined);
-    assert.equal(task.subtasks?.[0].completed, false);
+    assert.equal(task.subtasks, undefined);
     assert.equal(task.scheduledTime, '10:00');
   }
 });

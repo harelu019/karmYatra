@@ -70,10 +70,10 @@ test('header preview formatters emit concise live summaries across all Day Closu
   assert.equal(formatTomorrowTasksPreview({ total: 4, carriedCount: 2 }), '4 tasks (2 carried)');
   assert.equal(formatTomorrowTasksPreview({ total: 0, carriedCount: 0 }), 'None planned');
 
-  assert.equal(formatTomorrowPrioritiesPreview({ selectedCount: 2, limit: 3, candidateCount: 5 }), '2/3 chosen');
+  assert.equal(formatTomorrowPrioritiesPreview({ selectedCount: 2, candidateCount: 5 }), '2 chosen');
   assert.equal(
-    formatTomorrowPrioritiesPreview({ selectedCount: 4, limit: 3, candidateCount: 5 }),
-    '4/3 chosen · Over limit',
+    formatTomorrowPrioritiesPreview({ selectedCount: 4, candidateCount: 5 }),
+    '4 chosen',
   );
 
   assert.equal(

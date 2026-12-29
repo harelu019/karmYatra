@@ -335,5 +335,111 @@ test('computeTodayWakingTimelineSummary measures elapsed and untracked time from
     actualEndTime: actualEndIso,
   });
   assert.equal(closed.elapsedWakingMinutes, 750);
+  assert.equal(closed.isOpenOverrun, false);
 });
 
+test('open unclosed day continues tracking Focus, Break, Day Spent, and Untracked past expected bedtime and dayBoundaryHour', () => {
+  const settings = {
+    dayBoundaryHour: 4,
+    dayStartTime: '07:00',
+    dayEndTime: '23:00',
+    sleepBlockEnabled: true,
+    sleepBlockStart: '23:00',
+    sleepBlockEnd: '07:00',
+  };
+
+  // Started Nov 20 at 09:00, still open at Nov 21 06:00 (past both 23:00 bedtime and 04:00 boundaryHour)
+  const actualStartIso = new Date(2026, 10, 20, 9, 0, 0).toISOString();
+  const lateFocus = focusRecord('late_f', new Date(2026, 10, 21, 4, 30, 0).toISOString(), 60 * 60); // 04:30-05:30
+  const lateBreak = chillRecord('late_b', new Date(2026, 10, 21, 5, 30, 0).toISOString(), 15 * 60); // 05:30-05:45
+  const nowNextMorning = new Date(2026, 10, 21, 6, 0, 0).getTime();
+
+  const openTimeline = computeTodayWakingTimelineSummary({
+    sessions: [lateFocus],
+    pendingFocusRecords: [],
+    chillSessions: [lateBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  // 21 hours = 1260m elapsed, 75m tracked (60m focus + 15m break), 1185m untracked; sleep cutout suspended
+  assert.equal(openTimeline.isOpenOverrun, true);
+  assert.equal(openTimeline.elapsedWakingMinutes, 21 * 60);
+  assert.equal(openTimeline.trackedWakingMinutes, 75);
+  assert.equal(openTimeline.untrackedMinutes, 21 * 60 - 75);
+
+  const openFocus = computeTodayFocusSummary({
+    sessions: [lateFocus],
+    pendingFocusRecords: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  assert.equal(openFocus.totalMinutes, 60);
+
+  const openBreak = computeTodayBreakSummary({
+    chillSessions: [lateBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  assert.equal(openBreak.totalMinutes, 15);
+
+  // Once closed at 05:00, recorded window locks permanently at actualStart -> actualEnd (20h)
+  const closedAtIso = new Date(2026, 10, 21, 5, 0, 0).toISOString();
+  const lockedTimeline = computeTodayWakingTimelineSummary({
+    sessions: [lateFocus],
+    pendingFocusRecords: [],
+    chillSessions: [lateBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    actualEndTime: closedAtIso,
+    isDayOpen: false,
+  });
+  assert.equal(lockedTimeline.isOpenOverrun, false);
+  assert.equal(lockedTimeline.effectiveEndMs, Date.parse(closedAtIso));
+
+  const lockedFocus = computeTodayFocusSummary({
+    sessions: [lateFocus],
+    pendingFocusRecords: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    actualEndTime: closedAtIso,
+    isDayOpen: false,
+  });
+  // Only 04:30 -> 05:00 (30m) falls inside the locked window
+  assert.equal(lockedFocus.totalMinutes, 30);
+
+  const lockedBreak = computeTodayBreakSummary({
+    chillSessions: [lateBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: nowNextMorning,
+    actualStartTime: actualStartIso,
+    actualEndTime: closedAtIso,
+    isDayOpen: false,
+  });
+  assert.equal(lockedBreak.totalMinutes, 0);
+});

@@ -97,6 +97,7 @@ export function UntrackedTimeReminder() {
         endTime,
         state.actualStartMs,
         state.actualEndMs,
+        state.isDayActive,
       );
       if (!interval || interval.endedAt - interval.startedAt < MANUAL_ALLOCATE_MIN_MS) {
         toast.info('No untracked time to allocate right now (less than 1 minute since last activity).');
@@ -120,7 +121,7 @@ export function UntrackedTimeReminder() {
 
   const { wakeTime, endTime } = resolveDayBoundaryTimes(settings);
   const currentInterval = enabled && !running && isDayActive
-    ? untrackedWorkInterval(now, idleSince, wakeTime, endTime, actualStartMs, actualEndMs)
+    ? untrackedWorkInterval(now, idleSince, wakeTime, endTime, actualStartMs, actualEndMs, isDayActive)
     : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
@@ -129,7 +130,7 @@ export function UntrackedTimeReminder() {
   function openAssignment() {
     if (!isDayActive) return;
     // A late click can occur between the last visible clock tick and bedtime.
-    const interval = untrackedWorkInterval(Date.now(), idleSince, wakeTime, endTime, actualStartMs, actualEndMs);
+    const interval = untrackedWorkInterval(Date.now(), idleSince, wakeTime, endTime, actualStartMs, actualEndMs, isDayActive);
     if (interval && interval.endedAt - interval.startedAt >= threshold * 1000) {
       setAssignment({ startedAt: interval.startedAt, endedAt: interval.endedAt, allowTimeAdjustment: true });
     }

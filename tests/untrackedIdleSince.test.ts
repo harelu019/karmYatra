@@ -55,3 +55,30 @@ test('workspaces are isolated and corrupt or future baselines safely start fresh
   }
   assert.equal(untrackedActivityBoundary(null, [{ endedAt: 'invalid' }, { endedAt: new Date(start + 1).toISOString() }], start), 0);
 });
+
+test('open unclosed day keeps reporting untracked intervals past expected bedtime until closed', () => {
+  const actualStart = new Date(2026, 10, 12, 9, 0).getTime();
+  const lateIdleSince = new Date(2026, 10, 12, 22, 30).getTime();
+  const afterBedtime = new Date(2026, 10, 13, 1, 15).getTime();
+  const closedAt = new Date(2026, 10, 12, 23, 30).getTime();
+
+  // Default (closed / non-sticky) stops returning past 23:00 bedtime
+  assert.equal(untrackedWorkInterval(afterBedtime, lateIdleSince, '07:00', '23:00', actualStart, undefined, false), null);
+
+  // Open sticky day continues tracking untracked time up to now
+  assert.deepEqual(
+    untrackedWorkInterval(afterBedtime, lateIdleSince, '07:00', '23:00', actualStart, undefined, true),
+    { startedAt: lateIdleSince, endedAt: afterBedtime },
+  );
+
+  // Once actualEndMs is recorded and passed, live reminder stops immediately.
+  assert.equal(untrackedWorkInterval(afterBedtime, lateIdleSince, '07:00', '23:00', actualStart, closedAt, true), null);
+
+  // Before actualEndMs, the interval still accrues up to now.
+  const beforeClose = new Date(2026, 10, 12, 23, 15).getTime();
+  assert.deepEqual(
+    untrackedWorkInterval(beforeClose, lateIdleSince, '07:00', '23:00', actualStart, closedAt, true),
+    { startedAt: lateIdleSince, endedAt: beforeClose },
+  );
+});
+

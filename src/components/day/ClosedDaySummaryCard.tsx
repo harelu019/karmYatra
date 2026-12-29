@@ -31,7 +31,7 @@ import { journalFields, journalRatingOutOfFive, journalRatingScale } from '@/uti
 import { dayRatingLabel } from '@/utils/dayRating';
 import { formatShortClock } from '@/utils/dayWindow';
 import { shiftTaskDate } from '@/utils/taskLists';
-import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
+import { togglePriorityFamily } from '@/utils/startDayPriorities';
 import { toast } from '@/lib/toast';
 import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 
@@ -95,17 +95,11 @@ export function ClosedDaySummaryCard({
   useEffect(() => {
     setOptimisticTomorrowPriorities(null);
   }, [tomorrowId, tomorrowRecord?.topPriorities]);
-  const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
   const selectedTomorrowPriorities = optimisticTomorrowPriorities ?? tomorrowRecord?.topPriorities ?? [];
 
   const handleToggleTomorrowPriority = async (taskId: string) => {
     if (!tomorrowId || savingTomorrowPriorities) return;
-    const result = toggleStartDayPriority(selectedTomorrowPriorities, taskId, recommendedPrioritiesLimit);
-    if (result.added && result.isOverRecommendedLimit) {
-      toast.warning(
-        `You’ve chosen ${result.next.length} priorities for tomorrow (recommended limit is ${recommendedPrioritiesLimit}).`,
-      );
-    }
+    const result = togglePriorityFamily(selectedTomorrowPriorities, taskId, tomorrowPendingTasks);
     setOptimisticTomorrowPriorities(result.next);
     setSavingTomorrowPriorities(true);
     try {
@@ -527,7 +521,6 @@ export function ClosedDaySummaryCard({
               onTogglePriority={handleToggleTomorrowPriority}
               onQuickAddTask={handleQuickAddTomorrowTask}
               categories={allCategories}
-              recommendedLimit={recommendedPrioritiesLimit}
               saving={savingTomorrowPriorities}
               subtitle="Set tomorrow’s top targets before sleep — they’ll pre-fill at Start Day and float to the top of your lists."
             />

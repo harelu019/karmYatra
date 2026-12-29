@@ -17,6 +17,7 @@ export function untrackedWorkInterval(
   bedtime: string,
   actualStartTime?: number | null,
   actualEndTime?: number | null,
+  isDayOpen?: boolean,
 ) {
   const wake = minutesOfDay(wakeTime);
   const bed = minutesOfDay(bedtime);
@@ -24,13 +25,22 @@ export function untrackedWorkInterval(
 
   const date = new Date(now);
   const dayOffset = now < timeOnDay(date, 0, wake) ? -1 : 0;
-  const wakeAt = (actualStartTime !== undefined && actualStartTime !== null && Number.isFinite(actualStartTime))
+  const hasActualStart = actualStartTime !== undefined && actualStartTime !== null && Number.isFinite(actualStartTime);
+  const hasActualEnd = actualEndTime !== undefined && actualEndTime !== null && Number.isFinite(actualEndTime);
+  const wakeAt = hasActualStart
     ? actualStartTime
     : timeOnDay(date, dayOffset, wake);
-  const bedAt = (actualEndTime !== undefined && actualEndTime !== null && Number.isFinite(actualEndTime))
+  const bedAt = hasActualEnd
     ? actualEndTime
     : timeOnDay(date, dayOffset + Number(bed < wake), bed);
-  if (now < wakeAt || now >= bedAt) return null;
+  if (now < wakeAt) return null;
+  // Once Day Closure sets actualEndTime, lock strictly to it. While the day stays open,
+  // keep accruing untracked time past the expected bedtime until the user closes the day.
+  if (hasActualEnd) {
+    if (now >= bedAt) return null;
+  } else if (!isDayOpen && now >= bedAt) {
+    return null;
+  }
   return { startedAt: Math.min(now, Math.max(wakeAt, idleSince)), endedAt: now };
 }
 

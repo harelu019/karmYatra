@@ -29,6 +29,8 @@ import { useWallClock } from '@/hooks/useWallClock';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { CssPresence } from '@/components/ui/css-motion';
+import { orderPriorityTasksWithSubtasks } from '@/utils/startDayPriorities';
+import { resolveEffectiveTaskMetadata } from '@/utils/taskHierarchy';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
@@ -96,7 +98,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     [today],
   );
   const normalizedSearch = deferredSearch.trim().toLowerCase();
-  const tasks = React.useMemo(() => {
+  const rawTasks = React.useMemo(() => {
     if (!open || kind !== 'Tasks') return [];
     return allTasks
       .filter((item) =>
@@ -106,6 +108,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       )
       .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
   }, [allTasks, bucket, classify, kind, normalizedSearch, open]);
+  const orderedTaskRows = React.useMemo(() => orderPriorityTasksWithSubtasks(rawTasks), [rawTasks]);
+  const tasks = React.useMemo(() => orderedTaskRows.map((row) => row.task), [orderedTaskRows]);
+  const allTasksById = React.useMemo(() => new Map(allTasks.map((item) => [item.id, item])), [allTasks]);
   const visibleTaskLimit = useProgressiveRenderCount(tasks.length, `${open}:${bucket}:${normalizedSearch}`, 30, 35);
   const draftIds = React.useMemo(() => new Set(draft.map((target) => target.taskId)), [draft]);
   const matchingHabits = React.useMemo(() => {
@@ -605,41 +610,67 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             {/* Single-scroll items list */}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 space-y-2">
               {kind === 'Tasks' ? (
-                tasks.length ? tasks.slice(0, visibleTaskLimit).map(item => {
+                orderedTaskRows.length ? orderedTaskRows.slice(0, visibleTaskLimit).map(({ task: item, depth, childCount }) => {
                   const selected = draftIds.has(item.id);
                   const focusedSeconds = getFocusSecondsForTask(item.id);
+                  const parentTask = item.parentTaskId ? allTasksById.get(item.parentTaskId) : undefined;
+                  const meta = resolveEffectiveTaskMetadata(item, allTasksById);
+                  const showOrphanParent = depth === 0 && Boolean(item.parentTaskId);
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      data-focus-picker-item="Tasks"
-                      data-focus-picker-id={item.id}
-                      aria-pressed={selected}
-                      disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
-                      onClick={(event) => handleTaskClick(item, event)}
-                      className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        selected
-                          ? 'border-primary/40 bg-primary/10 shadow-xs'
-                          : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'
-                      }`}
+                      className={depth === 1 ? 'ml-3 border-l-2 border-border/60 pl-3' : undefined}
                     >
-                      <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                        selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'
-                      }`}>
-                        {selected && <Check className="h-3.5 w-3.5" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
-                        <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground tabular-nums">
-                          {item.parentTaskId && (
-                            <span className="font-semibold text-primary/90 mr-1.5">
-                              Subtask of {getTaskById(item.parentTaskId)?.title || 'parent'} ·
-                            </span>
-                          )}
-                          {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
+                      <button
+                        type="button"
+                        data-focus-picker-item="Tasks"
+                        data-focus-picker-id={item.id}
+                        aria-pressed={selected}
+                        disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
+                        onClick={(event) => handleTaskClick(item, event)}
+                        className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          depth === 1 ? 'py-2.5 sm:px-3.5 sm:py-2.5' : 'py-3 sm:px-4 sm:py-3.5'
+                        } ${
+                          selected
+                            ? 'border-primary/40 bg-primary/10 shadow-xs'
+                            : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'
+                        }`}
+                      >
+                        <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'
+                        }`}>
+                          {selected && <Check className="h-3.5 w-3.5" />}
                         </span>
-                      </span>
-                    </button>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className={`truncate font-semibold text-foreground ${depth === 1 ? 'text-[13px]' : 'text-sm'}`}>{item.title}</span>
+                            {depth === 1 && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                Subtask
+                              </span>
+                            )}
+                            {childCount > 0 && (
+                              <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-muted-foreground">
+                                {childCount} sub
+                              </span>
+                            )}
+                            {meta.effectivePriority && (
+                              <span className="shrink-0 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                                P{meta.effectivePriority}
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground tabular-nums">
+                            {showOrphanParent && (
+                              <span className="font-semibold text-primary/90 mr-1.5">
+                                Subtask of {parentTask?.title || 'parent'} ·
+                              </span>
+                            )}
+                            {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
+                          </span>
+                        </span>
+                      </button>
+                    </div>
                   );
                 }) : <p className="py-10 text-center text-sm text-muted-foreground">No matching tasks found.</p>
               ) : kind === 'Habits' ? (

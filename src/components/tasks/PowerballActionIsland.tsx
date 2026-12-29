@@ -18,6 +18,7 @@ export interface PowerballActionIslandProps {
   categories: readonly Category[];
   hoveredAction: PowerballActionIslandZone | null;
   isTodayPriority?: boolean;
+  isSubtask?: boolean;
   currentPriority?: TaskPriority;
   currentCategoryId?: string;
 }
@@ -78,6 +79,7 @@ export function PowerballActionIsland({
   activeTaskId,
   categories,
   hoveredAction,
+  isSubtask = false,
   currentPriority,
   currentCategoryId,
 }: PowerballActionIslandProps) {
@@ -104,7 +106,7 @@ export function PowerballActionIsland({
   const hoveredCreateNew = hoveredAction && 'createNew' in hoveredAction ? hoveredAction.createNew : undefined;
 
   useEffect(() => {
-    if (!open) {
+    if (!open || isSubtask) {
       setExpandedDrawer(null);
       return;
     }
@@ -129,7 +131,7 @@ export function PowerballActionIsland({
       const timer = window.setTimeout(() => setExpandedDrawer(null), DRAWER_CLOSE_LINGER_MS);
       return () => window.clearTimeout(timer);
     }
-  }, [open, expandedDrawer, hoveredZone, hoveredLevel, hoveredCategoryId, hoveredCreateNew]);
+  }, [open, isSubtask, expandedDrawer, hoveredZone, hoveredLevel, hoveredCategoryId, hoveredCreateNew]);
 
   const portalTarget = typeof document === 'undefined'
     ? null
@@ -230,23 +232,27 @@ export function PowerballActionIsland({
             )}
 
             <div className="powerball-action-island app-popup-surface">
-              <div
-                data-action-island-zone="priority"
-                data-active={activeZone === 'priority' || undefined}
-                className="powerball-island-zone"
-              >
-                <Star className="size-4 shrink-0" />
-                <span>Priority</span>
-              </div>
+              {!isSubtask && (
+                <>
+                  <div
+                    data-action-island-zone="priority"
+                    data-active={activeZone === 'priority' || undefined}
+                    className="powerball-island-zone"
+                  >
+                    <Star className="size-4 shrink-0" />
+                    <span>Priority</span>
+                  </div>
 
-              <div
-                data-action-island-zone="category"
-                data-active={activeZone === 'category' || undefined}
-                className="powerball-island-zone"
-              >
-                <Tag className="size-4 shrink-0" />
-                <span>Category</span>
-              </div>
+                  <div
+                    data-action-island-zone="category"
+                    data-active={activeZone === 'category' || undefined}
+                    className="powerball-island-zone"
+                  >
+                    <Tag className="size-4 shrink-0" />
+                    <span>Category</span>
+                  </div>
+                </>
+              )}
 
               <div
                 data-action-island-zone="tomorrow"

@@ -16,6 +16,7 @@ import { openImmersion } from '@/components/focus/FocusStage';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { chillAlertTime, chillSecondsWithin, formatChillClock, validChillDuration } from '@/utils/chillTime';
 import { computeTodayBreakSummary, msUntilNextTodayDurationMinute } from '@/utils/todayDurationTotals';
@@ -38,8 +39,15 @@ function ChillAlertStatus({ session, onRepeat }: { session: ActiveChill; onRepea
   </div>;
 }
 
-function TodayBreakTotal({ sessions, chill, activeSession, todayId, boundaryHour }: {
-  sessions: ChillSession[]; chill: ActiveChill | null; activeSession: ActiveFocusSession | null; todayId: string; boundaryHour: number;
+function TodayBreakTotal({ sessions, chill, activeSession, todayId, boundaryHour, isDayOpen, actualStartTime, actualEndTime }: {
+  sessions: ChillSession[];
+  chill: ActiveChill | null;
+  activeSession: ActiveFocusSession | null;
+  todayId: string;
+  boundaryHour: number;
+  isDayOpen?: boolean;
+  actualStartTime?: string;
+  actualEndTime?: string;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -47,7 +55,17 @@ function TodayBreakTotal({ sessions, chill, activeSession, todayId, boundaryHour
     const update = () => {
       window.clearTimeout(timeout);
       if (document.hidden) return;
-      const summary = computeTodayBreakSummary({ chillSessions: sessions, activeSession, chill, todayId, dayBoundaryHour: boundaryHour, now: Date.now() });
+      const summary = computeTodayBreakSummary({
+        chillSessions: sessions,
+        activeSession,
+        chill,
+        todayId,
+        dayBoundaryHour: boundaryHour,
+        now: Date.now(),
+        isDayOpen,
+        actualStartTime,
+        actualEndTime,
+      });
       setSeconds(summary.totalMinutes * 60);
       const next = msUntilNextTodayDurationMinute({ status: 'idle', totalSeconds: 0 }, summary);
       if (next !== null) timeout = window.setTimeout(update, next);
@@ -55,7 +73,7 @@ function TodayBreakTotal({ sessions, chill, activeSession, todayId, boundaryHour
     update();
     document.addEventListener('visibilitychange', update);
     return () => { window.clearTimeout(timeout); document.removeEventListener('visibilitychange', update); };
-  }, [sessions, activeSession, chill, todayId, boundaryHour]);
+  }, [sessions, activeSession, chill, todayId, boundaryHour, isDayOpen, actualStartTime, actualEndTime]);
   return <span className="text-sm text-muted-foreground">{formatDurationSeconds(seconds)} today</span>;
 }
 
@@ -65,7 +83,13 @@ export function ChillTimerView() {
   const { settings } = useSettings();
   const { sessions: focusSessions } = useFocusSessions();
   const { sessions, loading, error, pendingCount, syncFailed, retry, remove: removeChillSession } = useChillSessions();
-  const { todayId, boundaryHour } = useActivityDay();
+  const { todayId: clockTodayId, boundaryHour } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
+  const activeDayRecord = dayCycle?.openDay ?? dayCycle?.todayRecord;
+  const isDayOpen = Boolean(activeDayRecord?.status === 'open' && !activeDayRecord?.endedAt);
+  const actualStartTime = activeDayRecord?.startedAt;
+  const actualEndTime = activeDayRecord?.status === 'closed' ? activeDayRecord.endedAt : undefined;
   const { chill, activeSession, chillPreferences, updateChillPreferences, updateChillAlerts } = timer;
   const { mode } = chillPreferences;
   const cycleBreak = Boolean(activeSession && activeSession.phase !== 'focus');
@@ -169,7 +193,16 @@ export function ChillTimerView() {
     </section>
     <section className="app-panel-fill rounded-2xl border border-border p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Break history</h2>
-        <TodayBreakTotal sessions={sessions} chill={chill} activeSession={activeSession} todayId={todayId} boundaryHour={boundaryHour} />
+        <TodayBreakTotal
+          sessions={sessions}
+          chill={chill}
+          activeSession={activeSession}
+          todayId={todayId}
+          boundaryHour={boundaryHour}
+          isDayOpen={isDayOpen}
+          actualStartTime={actualStartTime}
+          actualEndTime={actualEndTime}
+        />
       </div>
       <p className="mb-3 text-xs text-muted-foreground">Includes breaks between focus phases and breaks you start here.</p>
       {loading && <p role="status" className="text-sm text-muted-foreground">Loading Break sessions…</p>}

@@ -106,6 +106,7 @@ export function TodayTaskItem({
       childFocusMinutes={childFocusMinutes}
       onToggleChildTask={onToggleChildTask}
       onInspectChildTask={(child) => onInspect(child)}
+      onStartChildFocus={onStartFocus}
       onUnnestChildTask={onUnnestChildTask}
       onToggleChecklistItem={onToggleChecklistItem}
       onInspectChecklistItem={onInspectChecklistItem}

@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { format, parseISO, subDays } from 'date-fns';
 import {
-  AlertTriangle,
   ArrowRight,
   BookOpen,
   CheckCircle2,
@@ -29,11 +28,11 @@ import { formatShortClock } from '@/utils/dayWindow';
 import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
 import { dayRatingLabel } from '@/utils/dayRating';
 import {
-  classifyStartDayPriority,
+  countPriorityFamilies,
   filterPriorityTasksByTitleAndCategory,
+  getPriorityFamilyRank,
   orderPriorityTasksWithSubtasks,
-  START_DAY_RECOMMENDED_PRIORITIES,
-  toggleStartDayPriority,
+  togglePriorityFamily,
 } from '@/utils/startDayPriorities';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { toast } from '@/lib/toast';
@@ -71,7 +70,6 @@ export function StartDayCard({
   const { settings } = useSettings();
   const nowMs = useWallClock(30_000);
 
-  const recommendedLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
 
   const pendingTodayTasks = useMemo(
     () => todayTasks.filter((task) => task.status === 'pending' && !task.deletedAt),
@@ -158,6 +156,10 @@ export function StartDayCard({
     () => orderPriorityTasksWithSubtasks(filteredPendingTodayTasks),
     [filteredPendingTodayTasks],
   );
+  const selectedFamilyCount = useMemo(
+    () => countPriorityFamilies(selectedPriorities, pendingTodayTasks),
+    [selectedPriorities, pendingTodayTasks],
+  );
   const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 
   const yesterdayDateId = useMemo(() => {
@@ -195,17 +197,7 @@ export function StartDayCard({
 
   const togglePriority = (taskId: string) => {
     userTouchedRef.current = true;
-    setSelectedPriorities((prev) => {
-      const result = toggleStartDayPriority(prev, taskId, recommendedLimit);
-      if (result.added && result.isOverRecommendedLimit) {
-        toast.warning(
-          result.next.length === recommendedLimit + 1
-            ? `You’ve picked a ${recommendedLimit + 1}th priority — recommended limit is ${recommendedLimit}.`
-            : `You’ve selected ${result.next.length} priorities (recommended limit is ${recommendedLimit}).`,
-        );
-      }
-      return result.next;
-    });
+    setSelectedPriorities((prev) => togglePriorityFamily(prev, taskId, pendingTodayTasks).next);
   };
 
   const handleStart = async (priorities: string[] = selectedPriorities, skipPriorities = false) => {
@@ -387,7 +379,7 @@ export function StartDayCard({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                   <Target className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                  <span>Choose up to {recommendedLimit} Top Priorities</span>
+                  <span>Choose Top Priorities</span>
                 </h3>
                 {prefilledFromNightBefore && (
                   <span className="text-xs font-medium text-primary">
@@ -395,29 +387,10 @@ export function StartDayCard({
                   </span>
                 )}
               </div>
-              <span
-                className={cn(
-                  'font-mono text-xs tabular-nums',
-                  selectedPriorities.length > recommendedLimit
-                    ? 'font-semibold text-rose-600 dark:text-rose-400'
-                    : 'text-muted-foreground',
-                )}
-              >
-                {selectedPriorities.length}/{recommendedLimit} selected
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                {selectedFamilyCount} selected
               </span>
             </div>
-
-            {selectedPriorities.length > recommendedLimit && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
-                <span>
-                  You’ve chosen {selectedPriorities.length} priorities (recommended max is {recommendedLimit}). Selections past {recommendedLimit} are highlighted in red.
-                </span>
-              </div>
-            )}
 
             {pendingTodayTasks.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-border/60 px-4 py-5 text-center text-xs text-muted-foreground">
@@ -454,13 +427,9 @@ export function StartDayCard({
                 ) : (
                   <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                     {orderedPriorityRows.map(({ task, depth, childCount }) => {
-                      const { isSelected, isOverLimit } = classifyStartDayPriority(
-                        selectedPriorities,
-                        task.id,
-                        recommendedLimit,
-                      );
+                      const priorityRank = getPriorityFamilyRank(selectedPriorities, task.id, pendingTodayTasks);
+                      const isSelected = priorityRank !== null;
                       const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
-                      const priorityRank = isSelected ? selectedPriorities.indexOf(task.id) + 1 : null;
                       const orphanParentTitle = depth === 0 && task.parentTaskId
                         ? pendingTasksById.get(task.parentTaskId)?.title
                         : undefined;
@@ -477,11 +446,9 @@ export function StartDayCard({
                             className={cn(
                               'flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               depth === 1 ? 'min-h-10 py-2' : 'min-h-11 py-2.5',
-                              isOverLimit
-                                ? 'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:text-rose-300 font-medium'
-                                : isSelected
-                                  ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
-                                  : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
+                              isSelected
+                                ? 'border-primary/60 bg-primary/10 text-foreground font-medium'
+                                : 'border-border/60 bg-background/45 text-foreground hover:bg-muted/40',
                             )}
                           >
                             <div className="min-w-0 flex-1">
@@ -503,7 +470,7 @@ export function StartDayCard({
                                   </span>
                                 )}
                               </div>
-                              {(category || task.priority) && (
+                              {depth === 0 && (category || task.priority) && (
                                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
                                   {category && <span>{category.name}</span>}
                                   {category && task.priority && <span aria-hidden="true">·</span>}
@@ -514,12 +481,7 @@ export function StartDayCard({
 
                             <div className="flex shrink-0 items-center gap-2.5">
                               {priorityRank !== null && (
-                                <span
-                                  className={cn(
-                                    'font-mono text-[11px] font-semibold tabular-nums',
-                                    isOverLimit ? 'text-rose-600 dark:text-rose-300' : 'text-primary',
-                                  )}
-                                >
+                                <span className="font-mono text-[11px] font-semibold tabular-nums text-primary">
                                   #{priorityRank}
                                 </span>
                               )}
@@ -531,11 +493,9 @@ export function StartDayCard({
                               <span
                                 className={cn(
                                   'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
-                                  isOverLimit
-                                    ? 'border-rose-500 bg-rose-500 text-white'
-                                    : isSelected
-                                      ? 'border-primary bg-primary text-primary-foreground'
-                                      : 'border-border bg-background/60',
+                                  isSelected
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border bg-background/60',
                                 )}
                               >
                                 {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}

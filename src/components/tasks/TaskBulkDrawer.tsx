@@ -109,6 +109,9 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   const [error, setError] = useState('');
   const staged = fieldKeys.filter((key) => key in draft);
   const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task));
+  const subtaskCount = tasks.filter((task) => Boolean(task.parentTaskId)).length;
+  const allSubtasksSelected = tasks.length > 0 && subtaskCount === tasks.length;
+  const isInheritedField = field === 'categoryId' || field === 'priority';
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
   const busy = saving || !ready;
   const hasMoveOverlap = draft.dateId && draft.dateId !== 'inbox' ? moveReplacesOccurrence(draft.dateId) : false;
@@ -191,16 +194,17 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
     switch (field) {
       case 'categoryId':
       case 'goalId': {
+        const lockedByInheritance = field === 'categoryId' && allSubtasksSelected;
         const options = field === 'categoryId' ? categories.map((item) => [item.id, item.name]) : goals.map((item) => [item.id, item.title]);
-        return <select id={inputId} className={controlClass} value={selectValue} onChange={(event) => stage(field, event.target.value === 'clear' ? null : event.target.value)}>
-          <option value="" disabled>{value === mixed ? 'Mixed values' : 'Choose ' + fields[field].toLowerCase()}</option>
+        return <select id={inputId} disabled={lockedByInheritance} className={controlClass} value={selectValue} onChange={(event) => stage(field, event.target.value === 'clear' ? null : event.target.value)}>
+          <option value="" disabled>{lockedByInheritance ? 'Inherited from parent' : value === mixed ? 'Mixed values' : 'Choose ' + fields[field].toLowerCase()}</option>
           <option value="clear">Clear {fields[field].toLowerCase()}</option>
           {options.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
         </select>;
       }
       case 'priority':
-        return <select id={inputId} className={controlClass} value={selectValue} onChange={(event) => stage(field, event.target.value === 'clear' ? null : Number(event.target.value) as SegmentTask['priority'])}>
-          <option value="" disabled>{value === mixed ? 'Mixed values' : 'Choose a priority'}</option>
+        return <select id={inputId} disabled={allSubtasksSelected} className={controlClass} value={selectValue} onChange={(event) => stage(field, event.target.value === 'clear' ? null : Number(event.target.value) as SegmentTask['priority'])}>
+          <option value="" disabled>{allSubtasksSelected ? 'Inherited from parent' : value === mixed ? 'Mixed values' : 'Choose a priority'}</option>
           <option value="clear">Clear priority</option>
           {Object.entries(priorities).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>;
@@ -303,6 +307,13 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
                 <span className="min-w-0 truncate">Current value · {summarize(field, original)}</span>
                 {(['scheduledTime', 'estimatedMinutes', 'dueDate'] as Field[]).includes(field) && <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => stage(field, null)}>Clear value</button>}
               </div>
+              {isInheritedField && subtaskCount > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {allSubtasksSelected
+                    ? 'Subtasks inherit priority and category from their parent task.'
+                    : `${subtaskCount} selected ${subtaskCount === 1 ? 'subtask inherits' : 'subtasks inherit'} this from its parent and will be skipped.`}
+                </p>
+              )}
             </div>
             {repeatSelection && <label className="tasks-bulk-field">
               <span>Apply to repeating tasks</span>

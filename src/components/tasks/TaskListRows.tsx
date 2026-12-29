@@ -123,6 +123,7 @@ const TaskRow = memo(function TaskRow({
         childFocusMinutes={childFocusMinutes}
         onToggleChildTask={onToggleChildTask}
         onInspectChildTask={(child, source) => onInspect(child.id, source)}
+        onStartChildFocus={(child) => onAction(child.id, 'focus')}
         onUnnestChildTask={onUnnestChildTask}
         onToggleChecklistItem={onToggleChecklistItem ? (subId) => onToggleChecklistItem(task.id, subId) : undefined}
         onInspectChecklistItem={onInspectChecklistItem ? (item, source) => onInspectChecklistItem(task.id, item, source) : undefined}

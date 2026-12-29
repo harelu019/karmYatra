@@ -21,7 +21,6 @@ test('duplicating an occurrence copies its details without sharing its progress 
   assert.equal(copy.reminderEnabled, true);
   assert.deepEqual(copy.tags, ['jee']);
   assert.notEqual(copy.tags, source.tags);
-  assert.equal(copy.subtasks?.[0].completed, false);
-  assert.notEqual(copy.subtasks?.[0].id, 'first');
+  assert.equal(copy.subtasks, undefined);
   for (const field of ['id', 'status', 'actualMinutes', 'completionDates', 'recurrence', 'recurrenceSeriesId', 'createdAt']) assert.equal(field in copy, false);
 });

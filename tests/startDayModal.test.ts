@@ -3,61 +3,97 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
   classifyStartDayPriority,
+  countPriorityFamilies,
   filterPriorityTasksByTitleAndCategory,
-  START_DAY_RECOMMENDED_PRIORITIES,
+  getPriorityFamilyMemberIds,
+  getPriorityFamilyRank,
+  orderPriorityTasksWithSubtasks,
+  togglePriorityFamily,
   toggleStartDayPriority,
 } from '../src/utils/startDayPriorities';
 
-test('Start Day allows selecting more than 1 and more than 3 priorities, flagging 4th+ selections as over-limit', () => {
+test('Priority selection allows unlimited items with zero >3 warning flags', () => {
   let selected: string[] = [];
 
-  for (const id of ['t1', 't2', 't3']) {
+  for (const id of ['t1', 't2', 't3', 't4', 't5', 't6']) {
     const res = toggleStartDayPriority(selected, id);
     assert.equal(res.added, true);
     assert.equal(res.isOverRecommendedLimit, false);
     selected = res.next;
   }
-  assert.deepEqual(selected, ['t1', 't2', 't3']);
+  assert.deepEqual(selected, ['t1', 't2', 't3', 't4', 't5', 't6']);
 
-  const fourth = toggleStartDayPriority(selected, 't4');
-  assert.equal(fourth.added, true);
-  assert.equal(fourth.isOverRecommendedLimit, true);
-  selected = fourth.next;
+  for (const id of selected) {
+    assert.equal(classifyStartDayPriority(selected, id).isOverLimit, false);
+  }
 
-  const fifth = toggleStartDayPriority(selected, 't5');
-  assert.equal(fifth.added, true);
-  assert.equal(fifth.isOverRecommendedLimit, true);
-  selected = fifth.next;
-
-  assert.equal(START_DAY_RECOMMENDED_PRIORITIES, 3);
-  assert.equal(classifyStartDayPriority(selected, 't1').isOverLimit, false);
-  assert.equal(classifyStartDayPriority(selected, 't3').isOverLimit, false);
-  assert.equal(classifyStartDayPriority(selected, 't4').isOverLimit, true);
-  assert.equal(classifyStartDayPriority(selected, 't5').isOverLimit, true);
-
-  // Removing an earlier item promotes the 4th item into 3rd slot (no longer over limit)
   const afterRemove = toggleStartDayPriority(selected, 't2');
   assert.equal(afterRemove.added, false);
-  assert.deepEqual(afterRemove.next, ['t1', 't3', 't4', 't5']);
-  assert.equal(classifyStartDayPriority(afterRemove.next, 't4').isOverLimit, false);
-  assert.equal(classifyStartDayPriority(afterRemove.next, 't5').isOverLimit, true);
-  assert.equal(afterRemove.isOverRecommendedLimit, true);
-
-  // Removing 5th brings total back to recommended 3
-  const backToThree = toggleStartDayPriority(afterRemove.next, 't5');
-  assert.equal(backToThree.isOverRecommendedLimit, false);
+  assert.equal(afterRemove.isOverRecommendedLimit, false);
+  assert.deepEqual(afterRemove.next, ['t1', 't3', 't4', 't5', 't6']);
 });
 
-test('StartDayModal is non-dismissible except via Start Today or Skip Priorities and renders red highlight classes', () => {
+test('Atomic priority families select/deselect parent and children together and count as one unit', () => {
+  const tasks = [
+    { id: 'p1', parentTaskId: null },
+    { id: 'c1', parentTaskId: 'p1' },
+    { id: 'c2', parentTaskId: 'p1' },
+    { id: 'c3', parentTaskId: 'p1' },
+    { id: 'p2', parentTaskId: null },
+    { id: 'p3', parentTaskId: null },
+  ];
+
+  // Clicking a subtask selects parent + all siblings atomically
+  assert.deepEqual(getPriorityFamilyMemberIds(tasks, 'c2'), {
+    rootId: 'p1',
+    memberIds: ['p1', 'c1', 'c2', 'c3'],
+  });
+  const selectByChild = togglePriorityFamily([], 'c2', tasks);
+  assert.equal(selectByChild.added, true);
+  assert.equal(selectByChild.isOverRecommendedLimit, false);
+  assert.deepEqual(selectByChild.next, ['p1', 'c1', 'c2', 'c3']);
+  assert.equal(countPriorityFamilies(selectByChild.next, tasks), 1);
+
+  // Adding a second root family gives count 2 and shared family rank numbers
+  const withSecond = togglePriorityFamily(selectByChild.next, 'p2', tasks);
+  assert.equal(countPriorityFamilies(withSecond.next, tasks), 2);
+  assert.equal(getPriorityFamilyRank(withSecond.next, 'p1', tasks), 1);
+  assert.equal(getPriorityFamilyRank(withSecond.next, 'c1', tasks), 1);
+  assert.equal(getPriorityFamilyRank(withSecond.next, 'p2', tasks), 2);
+  assert.equal(getPriorityFamilyRank(withSecond.next, 'p3', tasks), null);
+
+  // Clicking parent deselects the whole family while preserving other families
+  const deselectFamily = togglePriorityFamily(withSecond.next, 'p1', tasks);
+  assert.equal(deselectFamily.added, false);
+  assert.deepEqual(deselectFamily.next, ['p2']);
+  assert.equal(countPriorityFamilies(deselectFamily.next, tasks), 1);
+  assert.equal(getPriorityFamilyRank(deselectFamily.next, 'p2', tasks), 1);
+
+  // Hierarchical ordering places children directly under their parent at depth 1
+  const ordered = orderPriorityTasksWithSubtasks(tasks);
+  assert.deepEqual(
+    ordered.map((r) => [r.task.id, r.depth]),
+    [['p1', 0], ['c1', 1], ['c2', 1], ['c3', 1], ['p2', 0], ['p3', 0]],
+  );
+});
+
+test('StartDayModal is non-dismissible except via Start Today or Skip Priorities and removes >3 warning UI', () => {
   const modalSource = readFileSync('src/components/day/StartDayModal.tsx', 'utf8');
+  const cardSource = readFileSync('src/components/day/StartDayCard.tsx', 'utf8');
+  const pickerSource = readFileSync('src/components/day/TomorrowPrioritiesPicker.tsx', 'utf8');
   const shellSource = readFileSync('src/components/day/EveningReviewShell.tsx', 'utf8');
 
   assert.match(modalSource, /dismissible=\{false\}/);
   assert.doesNotMatch(modalSource, /aria-label="Close Start Day"/);
   assert.match(modalSource, /Skip Priorities/);
   assert.match(modalSource, /Start Today/);
-  assert.match(modalSource, /bg-rose-500\/15/);
-  assert.match(modalSource, /role="alert"/);
+  assert.match(modalSource, /orderedPriorityRows/);
+  assert.doesNotMatch(modalSource, /role="alert"/);
+  assert.doesNotMatch(modalSource, /recommended max/i);
+  assert.doesNotMatch(cardSource, /role="alert"/);
+  assert.doesNotMatch(cardSource, /recommended max/i);
+  assert.doesNotMatch(pickerSource, /role="alert"/);
+  assert.doesNotMatch(pickerSource, /recommended max/i);
   assert.match(shellSource, /if \(dismissible && !next && !busy && !closing\) onClose\(\)/);
   assert.match(shellSource, /if \(!dismissible \|\| busy \|\| closing\) event\.preventDefault\(\)/);
   assert.match(modalSource, /task\.status === 'pending' && !task\.deletedAt/);

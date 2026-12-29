@@ -108,6 +108,6 @@ test('focus queue bounds large-list rendering and ignores hidden cached routes',
   assert.match(picker, /if \(!open \|\| kind !== 'Tasks'\) return \[\]/);
   assert.match(picker, /if \(!open \|\| kind !== 'Habits'\) return \[\]/);
   assert.match(picker, /useProgressiveRenderCount\(tasks\.length,[\s\S]*?, 30, 35\)/);
-  assert.match(picker, /tasks\.slice\(0, visibleTaskLimit\)/);
+  assert.match(picker, /(?:tasks|orderedTaskRows)\.slice\(0, visibleTaskLimit\)/);
   assert.ok((picker.match(/closest\('\[inert\], \[data-route-inactive\]'\)/g) ?? []).length >= 2);
 });

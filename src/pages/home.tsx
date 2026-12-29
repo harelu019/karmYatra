@@ -806,6 +806,11 @@ export default function HomePage() {
     onRedo: () => { void taskApi.redoLastTaskAction().then(() => toast.success('Task action redone.')).catch((e) => toast.error(e instanceof Error ? e.message : 'Redo failed')); },
   };
 
+  const isDayNotStarted = isNotStartedView && !displayDayRecord?.startedAt;
+  const isDisplayDayOpen = displayDayRecord?.status === 'open' && !displayDayRecord?.endedAt;
+  const displayActualStartTime = displayDayRecord?.startedAt;
+  const displayActualEndTime = displayDayRecord?.status === 'closed' ? displayDayRecord.endedAt : undefined;
+
   const focusSummary = useMemo(
     () =>
       computeTodayFocusSummary({
@@ -817,8 +822,11 @@ export default function HomePage() {
         todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: effectiveDurationNow,
+        isDayOpen: isDisplayDayOpen,
+        actualStartTime: displayActualStartTime,
+        actualEndTime: displayActualEndTime,
       }),
-    [sessions, pendingFocusRecords, activeSession, chill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow],
+    [sessions, pendingFocusRecords, activeSession, chill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow, isDisplayDayOpen, displayActualStartTime, displayActualEndTime],
   );
 
   const breakSummary = useMemo(
@@ -832,11 +840,12 @@ export default function HomePage() {
         todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: effectiveDurationNow,
+        isDayOpen: isDisplayDayOpen,
+        actualStartTime: displayActualStartTime,
+        actualEndTime: displayActualEndTime,
       }),
-    [chillSessions, activeSession, chill, remoteChill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow],
+    [chillSessions, activeSession, chill, remoteChill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow, isDisplayDayOpen, displayActualStartTime, displayActualEndTime],
   );
-
-  const isDayNotStarted = isNotStartedView && !displayDayRecord?.startedAt;
 
   const wakingTimelineSummary = useMemo(
     () =>
@@ -851,9 +860,10 @@ export default function HomePage() {
         todayId: displayDateId,
         settings,
         now: effectiveDurationNow,
-        actualStartTime: displayDayRecord?.startedAt,
-        actualEndTime: displayDayRecord?.endedAt,
+        actualStartTime: displayActualStartTime,
+        actualEndTime: displayActualEndTime,
         isDayNotStarted,
+        isDayOpen: isDisplayDayOpen,
       }),
     [
       sessions,
@@ -866,9 +876,10 @@ export default function HomePage() {
       displayDateId,
       settings,
       effectiveDurationNow,
-      displayDayRecord?.startedAt,
-      displayDayRecord?.endedAt,
+      displayActualStartTime,
+      displayActualEndTime,
       isDayNotStarted,
+      isDisplayDayOpen,
     ],
   );
 
@@ -878,12 +889,12 @@ export default function HomePage() {
   );
   const wakingEndLabel = useMemo(
     () => {
-      if (displayDayRecord?.endedAt) {
-        return format(new Date(displayDayRecord.endedAt), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a');
+      if (displayActualEndTime) {
+        return format(new Date(displayActualEndTime), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a');
       }
       return formatShortClock(endTime, settings.timeFormat);
     },
-    [displayDayRecord?.endedAt, endTime, settings.timeFormat],
+    [displayActualEndTime, endTime, settings.timeFormat],
   );
 
   const metricsTrackRef = React.useRef<HTMLDivElement>(null);
@@ -947,6 +958,9 @@ export default function HomePage() {
         todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: currentNow,
+        isDayOpen: isDisplayDayOpen,
+        actualStartTime: displayActualStartTime,
+        actualEndTime: displayActualEndTime,
       });
       const currentBreak = computeTodayBreakSummary({
         chillSessions,
@@ -957,6 +971,9 @@ export default function HomePage() {
         todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: currentNow,
+        isDayOpen: isDisplayDayOpen,
+        actualStartTime: displayActualStartTime,
+        actualEndTime: displayActualEndTime,
       });
       const delay = msUntilNextTodayDurationMinute(currentFocus, currentBreak);
       if (delay === null) return;
@@ -993,6 +1010,9 @@ export default function HomePage() {
     remoteConflict,
     displayDateId,
     settings.dayBoundaryHour,
+    isDisplayDayOpen,
+    displayActualStartTime,
+    displayActualEndTime,
   ]);
 
   const reorderVisible = (order: typeof taskOrder, visibleTasks: SegmentTask[], visibleOrder: string[]) => {
@@ -1478,6 +1498,8 @@ export default function HomePage() {
                 title={
                   isDayNotStarted
                     ? 'Untracked time tracking begins when you start your day.'
+                    : wakingTimelineSummary.isOpenOverrun
+                    ? `Ongoing unlogged time since ${wakingStartLabel} (past expected ${wakingEndLabel} end, excluding Focus and Break sessions)`
                     : `Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`
                 }
               >
@@ -1493,6 +1515,8 @@ export default function HomePage() {
                 <span className="text-[10px] text-muted-foreground truncate tabular-nums">
                   {isDayNotStarted
                     ? 'starts with day'
+                    : wakingTimelineSummary.isOpenOverrun
+                    ? `past ${wakingEndLabel}`
                     : wakingTimelineSummary.elapsedWakingMinutes > 0
                     ? `${workHoursPercent(wakingTimelineSummary.untrackedMinutes, wakingTimelineSummary.elapsedWakingMinutes)} unlogged`
                     : wakingTimelineSummary.beforeWakeWindow
@@ -1507,8 +1531,10 @@ export default function HomePage() {
                 title={
                   isDayNotStarted
                     ? 'Day has not been started yet. Start your day to begin tracking day spent.'
-                    : displayDayRecord?.endedAt
+                    : displayActualEndTime
                     ? `Day closed at ${wakingEndLabel}. Time spent between ${wakingStartLabel} and close.`
+                    : wakingTimelineSummary.isOpenOverrun
+                    ? `Ongoing · from ${wakingStartLabel} (past expected ${wakingEndLabel} end until you close the day)`
                     : `Waking time spent since actual day start (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`
                 }
               >
@@ -1526,8 +1552,10 @@ export default function HomePage() {
                     ? 'day not started'
                     : wakingTimelineSummary.beforeWakeWindow
                     ? `wake ${wakingStartLabel}`
-                    : displayDayRecord?.endedAt
+                    : displayActualEndTime
                     ? `closed at ${wakingEndLabel}`
+                    : wakingTimelineSummary.isOpenOverrun
+                    ? `Ongoing · from ${wakingStartLabel}`
                     : `${workHoursPercent(wakingTimelineSummary.elapsedWakingMinutes, Math.max(1, wakingTimelineSummary.availableWakingMinutes))} · from ${wakingStartLabel}`}
                 </span>
               </div>
@@ -2061,6 +2089,7 @@ export default function HomePage() {
       <PowerballActionIsland
         open={!selecting && Boolean(powerballActiveId)}
         activeTaskId={powerballActiveId}
+        isSubtask={Boolean(powerballActiveTask?.parentTaskId)}
         categories={categories}
         hoveredAction={powerballHoveredAction}
         isTodayPriority={Boolean(powerballActiveId && todayRecord?.topPriorities?.includes(powerballActiveId))}

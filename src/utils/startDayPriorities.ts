@@ -6,15 +6,18 @@ export interface StartDayPriorityClassification {
   index: number;
 }
 
+/**
+ * Classifies a task's priority selection state.
+ * Per the calm unlimited priority policy, `isOverLimit` is always `false`.
+ */
 export function classifyStartDayPriority(
   selectedPriorities: readonly string[],
   taskId: string,
-  recommendedLimit = START_DAY_RECOMMENDED_PRIORITIES,
+  _recommendedLimit?: number,
 ): StartDayPriorityClassification {
   const index = selectedPriorities.indexOf(taskId);
   const isSelected = index !== -1;
-  const isOverLimit = isSelected && index >= recommendedLimit;
-  return { isSelected, isOverLimit, index };
+  return { isSelected, isOverLimit: false, index };
 }
 
 export interface ToggleStartDayPriorityResult {
@@ -26,24 +29,131 @@ export interface ToggleStartDayPriorityResult {
 export function toggleStartDayPriority(
   selectedPriorities: readonly string[],
   taskId: string,
-  recommendedLimit = START_DAY_RECOMMENDED_PRIORITIES,
+  _recommendedLimit?: number,
 ): ToggleStartDayPriorityResult {
   const isSelected = selectedPriorities.includes(taskId);
   if (isSelected) {
-    const next = selectedPriorities.filter((id) => id !== taskId);
     return {
-      next,
+      next: selectedPriorities.filter((id) => id !== taskId),
       added: false,
-      isOverRecommendedLimit: next.length > recommendedLimit,
-    };
-  } else {
-    const next = [...selectedPriorities, taskId];
-    return {
-      next,
-      added: true,
-      isOverRecommendedLimit: next.length > recommendedLimit,
+      isOverRecommendedLimit: false,
     };
   }
+  return {
+    next: [...selectedPriorities, taskId],
+    added: true,
+    isOverRecommendedLimit: false,
+  };
+}
+
+/** Returns all task IDs belonging to the same 1-level parent+subtasks family. */
+export function getPriorityFamilyMemberIds<T extends { id: string; parentTaskId?: string | null }>(
+  tasks: readonly T[],
+  clickedTaskId: string,
+): { rootId: string; memberIds: string[] } {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const clicked = byId.get(clickedTaskId);
+  const rootId = clicked?.parentTaskId && byId.has(clicked.parentTaskId)
+    ? clicked.parentTaskId
+    : clickedTaskId;
+
+  const memberIds = [rootId];
+  const seen = new Set<string>([rootId]);
+  for (const task of tasks) {
+    if (task.parentTaskId === rootId && !seen.has(task.id)) {
+      seen.add(task.id);
+      memberIds.push(task.id);
+    }
+  }
+  if (!seen.has(clickedTaskId)) {
+    memberIds.push(clickedTaskId);
+  }
+  return { rootId, memberIds };
+}
+
+/**
+ * Toggles an entire parent+subtasks priority family atomically.
+ * - Clicking any subtask selects the parent and all subordinate subtasks together.
+ * - Clicking any member of an already-selected family deselects the whole family cleanly.
+ * - Always keeps `isOverRecommendedLimit: false` (no >3 priority warnings).
+ */
+export function togglePriorityFamily<T extends { id: string; parentTaskId?: string | null }>(
+  selectedPriorities: readonly string[],
+  clickedTaskId: string,
+  tasks: readonly T[],
+): ToggleStartDayPriorityResult {
+  const { memberIds } = getPriorityFamilyMemberIds(tasks, clickedTaskId);
+  const memberSet = new Set(memberIds);
+  const alreadySelected = selectedPriorities.some((id) => memberSet.has(id));
+
+  if (alreadySelected) {
+    return {
+      next: selectedPriorities.filter((id) => !memberSet.has(id)),
+      added: false,
+      isOverRecommendedLimit: false,
+    };
+  }
+
+  const next = [...selectedPriorities];
+  const existingSet = new Set(next);
+  for (const id of memberIds) {
+    if (!existingSet.has(id)) {
+      existingSet.add(id);
+      next.push(id);
+    }
+  }
+  return {
+    next,
+    added: true,
+    isOverRecommendedLimit: false,
+  };
+}
+
+/**
+ * Counts distinct top-level priority families inside `selectedPriorities`.
+ * Selecting a parent with 4 subtasks counts as 1 priority unit, never 5.
+ */
+export function countPriorityFamilies<T extends { id: string; parentTaskId?: string | null }>(
+  selectedPriorities: readonly string[],
+  tasks: readonly T[],
+): number {
+  return getSelectedPriorityFamilyRootIds(selectedPriorities, tasks).length;
+}
+
+/** Returns distinct top-level family root IDs in selection order. */
+export function getSelectedPriorityFamilyRootIds<T extends { id: string; parentTaskId?: string | null }>(
+  selectedPriorities: readonly string[],
+  tasks: readonly T[],
+): string[] {
+  if (selectedPriorities.length === 0) return [];
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const roots: string[] = [];
+  const seen = new Set<string>();
+  for (const id of selectedPriorities) {
+    const task = byId.get(id);
+    if (!task) continue;
+    const rootId = task.parentTaskId && byId.has(task.parentTaskId) ? task.parentTaskId : task.id;
+    if (!seen.has(rootId)) {
+      seen.add(rootId);
+      roots.push(rootId);
+    }
+  }
+  return roots;
+}
+
+/** Returns the 1-based family rank for a task (parent and its children share the same rank). */
+export function getPriorityFamilyRank<T extends { id: string; parentTaskId?: string | null }>(
+  selectedPriorities: readonly string[],
+  taskId: string,
+  tasks: readonly T[],
+): number | null {
+  const roots = getSelectedPriorityFamilyRootIds(selectedPriorities, tasks);
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const task = byId.get(taskId);
+  if (!task) return null;
+  const rootId = task.parentTaskId && byId.has(task.parentTaskId) ? task.parentTaskId : task.id;
+  const idx = roots.indexOf(rootId);
+  return idx === -1 ? null : idx + 1;
 }
 
 /**

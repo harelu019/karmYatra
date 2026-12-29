@@ -621,7 +621,7 @@ export function previewRecurringSeriesChange(
 
 export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string, dueDate = source.dueDate ? dateId : undefined): SegmentTask {
   const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId, dueDate: sourceDeadline,
-    segmentTemplateId, recurrenceRules, recurrenceFieldChanges, recurrenceFieldOverrides, recurrenceException, recurrenceCarry, updatedAt, resolved, ...template } = source;
+    segmentTemplateId, recurrenceRules, recurrenceFieldChanges, recurrenceFieldOverrides, recurrenceException, recurrenceCarry, updatedAt, resolved, subtasks: _legacySubtasks, ...template } = source;
   return {
     ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
     recurrenceSeriesId: seriesId, status: 'pending', isInbox: false,
@@ -630,7 +630,6 @@ export function createRecurringOccurrence(source: SegmentTask, seriesId: string,
     ...(source.linkedTemplateId ? { resolved: false } : {}),
     recurrence: { ...source.recurrence!, parentSeriesId: seriesId },
     ...(dueDate ? { dueDate } : {}),
-    ...(source.subtasks ? { subtasks: source.subtasks.map((task) => ({ ...task, completed: false })) } : {}),
   };
 }
 

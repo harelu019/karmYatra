@@ -59,7 +59,7 @@ import {
   type TaskTriageVisualTone,
 } from "@/utils/dayClosurePresentation";
 import { TomorrowPrioritiesPicker } from "./TomorrowPrioritiesPicker";
-import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "@/utils/startDayPriorities";
+import { countPriorityFamilies, togglePriorityFamily } from "@/utils/startDayPriorities";
 import { GoalCalendarExperience } from "@/components/goal-calendar/GoalCalendarExperience";
 import { GoalCalendarDayReview } from "@/context/GoalCalendarContext";
 import { EveningReviewShell } from "./EveningReviewShell";
@@ -284,6 +284,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             actualStartTime: targetDayRecord?.startedAt,
             actualEndTime: targetDayRecord?.status === "closed" ? targetDayRecord.endedAt : undefined,
             isDayNotStarted: targetDayRecord?.status === "not_started",
+            isDayOpen: targetDayRecord?.status === "open" && !targetDayRecord?.endedAt,
           })
         : null,
     [
@@ -654,17 +655,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }));
   };
 
-  const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
   const selectedTomorrowPriorities = optimisticTomorrowPriorities ?? tomorrowRecord?.topPriorities ?? [];
 
   const handleToggleTomorrowPriority = async (taskId: string) => {
     if (!tomorrowId || tomorrowPrioritiesSaving) return;
-    const result = toggleStartDayPriority(selectedTomorrowPriorities, taskId, recommendedPrioritiesLimit);
-    if (result.added && result.isOverRecommendedLimit) {
-      toast.warning(
-        `You’ve chosen ${result.next.length} priorities for tomorrow (recommended limit is ${recommendedPrioritiesLimit}).`,
-      );
-    }
+    const result = togglePriorityFamily(selectedTomorrowPriorities, taskId, tomorrowPriorityCandidates);
     setOptimisticTomorrowPriorities(result.next);
     setTomorrowPrioritiesSaving(true);
     try {
@@ -840,10 +835,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   });
 
   const tomorrowPrioritiesPreview = formatTomorrowPrioritiesPreview({
-    selectedCount: selectedTomorrowPriorities.filter((id) =>
-      tomorrowPriorityCandidates.some((task) => task.id === id),
-    ).length,
-    limit: recommendedPrioritiesLimit,
+    selectedCount: countPriorityFamilies(selectedTomorrowPriorities, tomorrowPriorityCandidates),
     candidateCount: tomorrowPriorityCandidates.length,
   });
 
@@ -1683,7 +1675,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           onTogglePriority={handleToggleTomorrowPriority}
           onQuickAddTask={handleQuickAddTomorrowTask}
           categories={allCategories}
-          recommendedLimit={recommendedPrioritiesLimit}
           saving={tomorrowPrioritiesSaving}
         />
       </DayReviewSection>

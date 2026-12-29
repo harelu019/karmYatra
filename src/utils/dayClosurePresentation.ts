@@ -101,15 +101,12 @@ export function formatTomorrowTasksPreview(input: {
 
 export function formatTomorrowPrioritiesPreview(input: {
   selectedCount: number;
-  limit: number;
+  limit?: number;
   candidateCount: number;
 }): string {
   if (input.candidateCount === 0) return 'No candidate tasks yet';
-  if (input.selectedCount === 0) return `0/${input.limit} chosen`;
-  if (input.selectedCount > input.limit) {
-    return `${input.selectedCount}/${input.limit} chosen · Over limit`;
-  }
-  return `${input.selectedCount}/${input.limit} chosen`;
+  if (input.selectedCount === 0) return 'None chosen yet';
+  return `${input.selectedCount} chosen`;
 }
 
 export function formatCalendarSectionPreview(input: {

@@ -113,7 +113,7 @@ test('HomePage keeps the closed-day surface until configured start time, then sh
   assert.doesNotMatch(home, /key="start-day-banner"/);
   assert.match(home, /if \(shouldShowStartDayCard\) return;/);
 
-  assert.match(startCard, /toggleStartDayPriority/);
+  assert.match(startCard, /togglePriorityFamily/);
   assert.match(startCard, /startDay\(\{ topPriorities: priorities \}\)/);
   assert.match(startCard, /<CssCollapse open=\{!briefCollapsed\}>/);
   assert.match(startCard, /<PastJournalsModal/);

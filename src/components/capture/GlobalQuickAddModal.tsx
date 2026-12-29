@@ -113,7 +113,7 @@ export function GlobalQuickAddModal({
           <div className="text-[11px] text-muted-foreground/80 leading-relaxed px-1">
             Tip: Type{" "}
             <code className="text-primary font-mono bg-muted/60 px-1 py-0.5 rounded">
-              Prepare slides [Export charts ~20m !1] //check metrics// @today ~1h #work
+              Prepare slides [Export charts ~20m] //check metrics// @today ~1h #work
             </code>{" "}
             or edit the seeded tokens directly. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
           </div>

@@ -474,12 +474,6 @@ export function SmartCaptureInput({
         if (!sub.title) continue;
         const childDateId = sub.dateId ?? effectiveDateId;
         const childUnscheduled = childDateId === 'inbox';
-        let childCategoryId = sub.categoryId;
-        if (!childCategoryId && sub.isNewCategory && sub.categoryName) {
-          childCategoryId = await ensureCategoryId(sub.categoryName);
-        } else if (!childCategoryId && !sub.isNewCategory) {
-          childCategoryId = newTask.categoryId || undefined;
-        }
         subtaskPayloads.push({
           title: sub.title,
           dateId: childDateId,
@@ -488,8 +482,6 @@ export function SmartCaptureInput({
           estimatedMinutes: sub.estimatedMinutes,
           segmentId: childUnscheduled ? '' : (sub.segmentId ?? ''),
           segmentName: childUnscheduled ? '' : (sub.segmentName ?? ''),
-          categoryId: childCategoryId || undefined,
-          priority: sub.priority,
           notes: sub.notes,
           recurrence: childUnscheduled ? undefined : sub.recurrence,
         });

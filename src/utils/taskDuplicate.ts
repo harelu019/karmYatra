@@ -6,16 +6,19 @@ export interface TaskDuplicateOptions {
 
 /** Copy one occurrence as a fresh independent task, never its history or series. */
 export function taskDuplicateInput(task: SegmentTask, options?: TaskDuplicateOptions): NewSegmentTask {
+  const isSubtask = Boolean(options?.preserveParentTaskId && task.parentTaskId);
   return {
     title: task.title, dateId: task.dateId, segmentId: task.segmentId, segmentName: task.segmentName,
     ...(task.isInbox ? { isInbox: true } : {}),
-    ...(options?.preserveParentTaskId && task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+    ...(isSubtask ? { parentTaskId: task.parentTaskId } : {}),
     linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName,
-    estimatedMinutes: task.estimatedMinutes, notes: task.notes, categoryId: task.categoryId,
-    priority: task.priority, dueDate: task.dueDate, tags: task.tags ? [...task.tags] : undefined,
+    estimatedMinutes: task.estimatedMinutes,
+    ...(!isSubtask && task.estimateMode ? { estimateMode: task.estimateMode } : {}),
+    notes: task.notes,
+    ...(!isSubtask ? { categoryId: task.categoryId, priority: task.priority } : {}),
+    dueDate: task.dueDate, tags: task.tags ? [...task.tags] : undefined,
     goalId: task.goalId, matrixQuadrant: task.matrixQuadrant, scheduledTime: task.scheduledTime,
     reminderEnabled: task.reminderEnabled, reminderMinutesBefore: task.reminderMinutesBefore, alertPolicy: task.alertPolicy,
-    subtasks: task.subtasks?.map(item => ({ id: crypto.randomUUID(), title: item.title, completed: false })),
   };
 }
 
@@ -24,8 +27,22 @@ export function taskDuplicateWithSubtasksInput(
   parent: SegmentTask,
   linkedChildren: readonly SegmentTask[],
 ): { parent: NewSegmentTask; subtasks: NewSegmentTask[] } {
+  // Include any unmigrated legacy inline checklist items as linked 1-level child tasks.
+  const legacyChecklistChildren: NewSegmentTask[] = (parent.subtasks ?? [])
+    .map((item) => item.title.trim())
+    .filter(Boolean)
+    .map((title) => ({
+      title,
+      dateId: parent.dateId,
+      ...(parent.isInbox ? { isInbox: true } : {}),
+      segmentId: parent.segmentId,
+      segmentName: parent.segmentName,
+    }));
   return {
     parent: taskDuplicateInput(parent),
-    subtasks: linkedChildren.map((child) => taskDuplicateInput(child)),
+    subtasks: [
+      ...linkedChildren.map((child) => taskDuplicateInput(child, { preserveParentTaskId: false })),
+      ...legacyChecklistChildren,
+    ],
   };
 }

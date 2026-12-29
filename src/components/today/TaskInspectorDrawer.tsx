@@ -12,12 +12,13 @@ import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useSettings } from '@/context/SettingsContext';
 import { focusKeyboardElement } from '@/utils/workspaceKeyboardFocus';
-import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskPriority } from '@/types/tasks';
+import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskEstimateMode, TaskPriority } from '@/types/tasks';
 import { getEffectiveTaskRecurrence, getOccurrenceDate, getRecurrenceLabel, isPartOfRecurrenceSeries } from '@/utils/taskRecurrence';
 import { parseLocalDateId } from '@/utils/localDate';
 import { formatTaskDate, type ParentTrashChildStrategy } from '@/utils/taskLists';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { taskEditFields } from '@/utils/taskCommandRules';
+import { computeEffectiveEstimateMinutes, formatEstimateBreakdown } from '@/utils/taskHierarchy';
 import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import { DurationDialModal } from '@/components/modals/DurationDialModal';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
@@ -49,6 +50,7 @@ interface TaskInspectorDrawerProps {
 type Draft = {
   title: string;
   estimatedMinutes: number;
+  estimateMode: TaskEstimateMode;
   scheduledTime: string;
   dueDate: string;
   reminderEnabled: boolean;
@@ -59,11 +61,12 @@ type Draft = {
   notes: string;
 };
 type Field = keyof Draft;
-const fields: Field[] = ['title', 'estimatedMinutes', 'scheduledTime', 'dueDate', 'reminderEnabled', 'reminderMinutesBefore', 'priority', 'categoryId', 'goalId', 'notes'];
+const fields: Field[] = ['title', 'estimatedMinutes', 'estimateMode', 'scheduledTime', 'dueDate', 'reminderEnabled', 'reminderMinutesBefore', 'priority', 'categoryId', 'goalId', 'notes'];
 
 function taskDraft(task: SegmentTask, reminderDefault: 5 | 15 | 30): Draft {
   return {
     title: task.title || '', estimatedMinutes: task.estimatedMinutes ?? 0,
+    estimateMode: !task.parentTaskId && task.estimateMode === 'sum_with_subtasks' ? 'sum_with_subtasks' : 'manual',
     scheduledTime: task.scheduledTime || '', dueDate: task.dueDate || '', reminderEnabled: taskReminderEnabled(task),
     reminderMinutesBefore: task.reminderMinutesBefore ?? reminderDefault,
     priority: task.priority, categoryId: task.categoryId || '', goalId: task.goalId || '', notes: task.notes || '',
@@ -388,18 +391,21 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     const normalized: TaskEdits = {
       title: draft.title.trim(),
       estimatedMinutes: draft.estimatedMinutes ? Math.max(1, Math.min(600, Math.round(draft.estimatedMinutes))) : null,
+      estimateMode: !task.parentTaskId ? draft.estimateMode : undefined,
       scheduledTime: draft.scheduledTime || null,
       dueDate: draft.dueDate || null,
       reminderEnabled: draft.reminderEnabled,
       reminderMinutesBefore: draft.reminderMinutesBefore,
-      priority: draft.priority ?? null,
-      categoryId: draft.categoryId || null,
+      priority: !task.parentTaskId ? (draft.priority ?? null) : undefined,
+      categoryId: !task.parentTaskId ? (draft.categoryId || null) : undefined,
       goalId: draft.goalId || null,
       notes: draft.notes.trim() || null,
     };
     for (const field of dirty) {
-      Object.assign(edits, { [field]: normalized[field] });
-      Object.assign(expected, { [field]: baseline.current[field] });
+      if (normalized[field] !== undefined || (field !== 'estimateMode' && field !== 'priority' && field !== 'categoryId')) {
+        Object.assign(edits, { [field]: normalized[field] });
+        Object.assign(expected, { [field]: baseline.current[field] });
+      }
     }
     const appliedScope = isRepeating ? scope ?? 'occurrence' : undefined;
     savingRef.current = true;
@@ -539,8 +545,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const isChildSubtask = Boolean(task.parentTaskId);
   const completedSubtasks = subtasks.filter((item) => item.completed).length;
   const focusSeconds = focusHistory.reduce((total, session) => total + session.seconds, 0) || (task.actualMinutes ?? 0) * 60;
+  const estimatePreview = computeEffectiveEstimateMinutes(
+    { id: task.id, parentTaskId: task.parentTaskId, estimatedMinutes: draft.estimatedMinutes, estimateMode: draft.estimateMode },
+    linkedChildTasks,
+  );
   const plannedDate = formatTaskDate(task.dateId) || 'Unscheduled';
-  const categoryName = categories.find((category) => category.id === draft.categoryId)?.name;
+  const effectivePriority = isChildSubtask && parentTask ? parentTask.priority : draft.priority;
+  const effectiveCategoryId = isChildSubtask && parentTask ? (parentTask.categoryId || '') : draft.categoryId;
+  const categoryName = categories.find((category) => category.id === effectiveCategoryId)?.name;
   const goalName = goals.find((goal) => goal.id === draft.goalId)?.title;
   const repeatLabel = getRecurrenceLabel(activeRecurrence);
   const repeatStart = getOccurrenceDate(task);
@@ -611,7 +623,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
 
         <div className="task-inspector-planning" data-date-open={dateOpen || undefined}>
           <InspectorTile title="Schedule & reminders" icon={CalendarClock} tone="timing"
-            summary={[draft.scheduledTime, draft.estimatedMinutes ? draft.estimatedMinutes + ' min' : '', draft.reminderEnabled ? 'Reminder on' : ''].filter(Boolean).join(' · ') || plannedDate}>
+            summary={[draft.scheduledTime, estimatePreview.effectiveEstimatedMinutes ? estimatePreview.effectiveEstimatedMinutes + ' min' : '', draft.reminderEnabled ? 'Reminder on' : ''].filter(Boolean).join(' · ') || plannedDate}>
             <fieldset disabled={saving} className="min-w-0 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div><p className="text-xs text-muted-foreground">Planned date</p><p className="font-medium">{plannedDate}</p></div>
@@ -632,13 +644,51 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                 <Label htmlFor={controlsId + '-time'}>Scheduled start</Label>
                 <Input id={controlsId + '-time'} type="time" value={draft.scheduledTime} onChange={(event) => update('scheduledTime', event.target.value)} />
               </div>
+              {!isChildSubtask && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-muted-foreground">Time estimate mode</span>
+                  <div role="radiogroup" aria-label="Time estimate mode" className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1">
+                    {([
+                      { id: 'manual' as const, label: 'Manual estimate' },
+                      { id: 'sum_with_subtasks' as const, label: 'Own + Subtasks sum' },
+                    ]).map((option) => {
+                      const active = draft.estimateMode === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => update('estimateMode', option.id)}
+                          className={`min-h-8 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-ring ${
+                            active
+                              ? 'bg-background text-foreground shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <Label htmlFor={controlsId + '-estimate'}>Estimate (minutes)</Label>
+                  <Label htmlFor={controlsId + '-estimate'}>
+                    {!isChildSubtask && draft.estimateMode === 'sum_with_subtasks'
+                      ? 'Own / buffer estimate (minutes)'
+                      : 'Estimate (minutes)'}
+                  </Label>
                   <button type="button" onClick={() => setDurationOpen(true)} className="text-xs font-semibold text-primary hover:underline">Use dial</button>
                 </div>
                 <Input id={controlsId + '-estimate'} type="number" min="1" max="600" value={draft.estimatedMinutes || ''}
                   onChange={(event) => update('estimatedMinutes', Number(event.target.value))} />
+                {!isChildSubtask && draft.estimateMode === 'sum_with_subtasks' && (
+                  <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-2.5 py-1.5 font-mono text-[11px] font-medium tabular-nums text-foreground/90">
+                    {formatEstimateBreakdown(estimatePreview.ownEstimatedMinutes, estimatePreview.subtasksEstimatedMinutes)}
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={controlsId + '-deadline'} className="block">Deadline</Label>
@@ -665,23 +715,41 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
 
           <div className="grid min-w-0 content-start gap-2.5">
             <InspectorTile title="Organization" icon={Layers3} tone="organize"
-              summary={[draft.priority ? ['High priority', 'Medium priority', 'Low priority'][draft.priority - 1] : '', categoryName, goalName].filter(Boolean).join(' · ') || 'Priority, category, goal'}>
+              summary={[effectivePriority ? ['High priority', 'Medium priority', 'Low priority'][effectivePriority - 1] : '', categoryName, goalName].filter(Boolean).join(' · ') || 'Priority, category, goal'}>
               <fieldset disabled={saving} className="min-w-0 space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor={controlsId + '-priority'}>Priority</Label>
-                  <select id={controlsId + '-priority'} value={draft.priority ?? ''} onChange={(event) => update('priority', event.target.value ? Number(event.target.value) as TaskPriority : undefined)} className={fieldSelect}>
-                    <option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor={controlsId + '-category'}>Category</Label>
-                    <button type="button" onClick={() => setCategoryOpen(true)} className="text-xs font-semibold text-primary hover:underline">Manage</button>
+                {isChildSubtask ? (
+                  <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-xs space-y-1">
+                    <p className="font-semibold text-foreground">
+                      Inherited from {parentTask?.title || 'parent task'}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Priority: <strong className="font-medium text-foreground">{effectivePriority ? ['High (P1)', 'Medium (P2)', 'Low (P3)'][effectivePriority - 1] : 'None'}</strong>
+                      {' · '}
+                      Category: <strong className="font-medium text-foreground">{categoryName || 'None'}</strong>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Edit the parent task to update these fields, or choose Move out above to detach.
+                    </p>
                   </div>
-                  <select id={controlsId + '-category'} value={draft.categoryId} onChange={(event) => update('categoryId', event.target.value)} className={fieldSelect}>
-                    <option value="">None</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                  </select>
-                </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={controlsId + '-priority'}>Priority</Label>
+                      <select id={controlsId + '-priority'} value={draft.priority ?? ''} onChange={(event) => update('priority', event.target.value ? Number(event.target.value) as TaskPriority : undefined)} className={fieldSelect}>
+                        <option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor={controlsId + '-category'}>Category</Label>
+                        <button type="button" onClick={() => setCategoryOpen(true)} className="text-xs font-semibold text-primary hover:underline">Manage</button>
+                      </div>
+                      <select id={controlsId + '-category'} value={draft.categoryId} onChange={(event) => update('categoryId', event.target.value)} className={fieldSelect}>
+                        <option value="">None</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                      </select>
+                    </div>
+                  </>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor={controlsId + '-goal'}>Supports a goal</Label>
                   <select id={controlsId + '-goal'} value={draft.goalId} onChange={(event) => update('goalId', event.target.value)} className={fieldSelect}>
@@ -758,11 +826,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                       <span className={done ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
                         {child.title}
                       </span>
-                      {(child.estimatedMinutes || child.priority) && (
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
-                          {[child.estimatedMinutes ? `~${child.estimatedMinutes}m` : '', child.priority ? `P${child.priority}` : ''].filter(Boolean).join(' · ')}
+                      {child.estimatedMinutes ? (
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          ~{child.estimatedMinutes}m
                         </span>
-                      )}
+                      ) : null}
                       <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                     </button>
                     <button
@@ -828,7 +896,6 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   title: trimmed,
                   dateId: task.dateId,
                   isInbox: task.isInbox,
-                  categoryId: task.categoryId,
                   parentTaskId: task.id,
                   segmentId: task.segmentId,
                   segmentName: task.segmentName,

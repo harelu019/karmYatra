@@ -6,7 +6,6 @@ import {
   Clock,
   ArrowRight,
   Target,
-  AlertTriangle,
   Flag,
   Star,
 } from "lucide-react";
@@ -20,11 +19,11 @@ import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/daySche
 import { formatDurationSeconds } from "../../utils/focusTime";
 import { dayRatingLabel } from "../../utils/dayRating";
 import {
-  classifyStartDayPriority,
+  countPriorityFamilies,
   filterPriorityTasksByTitleAndCategory,
+  getPriorityFamilyRank,
   orderPriorityTasksWithSubtasks,
-  START_DAY_RECOMMENDED_PRIORITIES,
-  toggleStartDayPriority,
+  togglePriorityFamily,
 } from "../../utils/startDayPriorities";
 import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 import { toast } from "@/lib/toast";
@@ -42,7 +41,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { challenges: todayChallenges } = useDayChallenges(todayId, undefined, isOpen);
   const { reflections } = useReflections();
   const { settings } = useSettings();
-  const recommendedLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
+
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
   const [prioritySearchQuery, setPrioritySearchQuery] = useState('');
@@ -75,6 +74,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const orderedPriorityRows = useMemo(
     () => orderPriorityTasksWithSubtasks(filteredPendingTodayTasks),
     [filteredPendingTodayTasks],
+  );
+  const selectedFamilyCount = useMemo(
+    () => countPriorityFamilies(selectedPriorities, pendingTodayTasks),
+    [selectedPriorities, pendingTodayTasks],
   );
   const isPrioritySearchActive = prioritySearchQuery.trim().length > 0;
 
@@ -130,17 +133,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   const togglePriority = (taskId: string) => {
     seededForOpenRef.current = true;
-    setSelectedPriorities((prev) => {
-      const result = toggleStartDayPriority(prev, taskId, recommendedLimit);
-      if (result.added && result.isOverRecommendedLimit) {
-        toast.warning(
-          result.next.length === recommendedLimit + 1
-            ? `You’ve picked a ${recommendedLimit + 1}th priority — recommended limit is ${recommendedLimit}.`
-            : `You’ve selected ${result.next.length} priorities (recommended limit is ${recommendedLimit}).`
-        );
-      }
-      return result.next;
-    });
+    setSelectedPriorities((prev) => togglePriorityFamily(prev, taskId, pendingTodayTasks).next);
   };
 
   const handleStart = async (priorities: string[] = selectedPriorities, skipPriorities = false) => {
@@ -305,7 +298,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Target className="w-3.5 h-3.5 text-primary" />
-                Pick up to {recommendedLimit} Top Priorities for Today
+                Choose Top Priorities for Today
               </h3>
               {prefilledFromNightBefore && (
                 <span className="rounded-md bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
@@ -313,19 +306,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                 </span>
               )}
             </div>
-            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length > recommendedLimit ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
-              {selectedPriorities.length}/{recommendedLimit}
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
+              {selectedFamilyCount} selected
             </span>
           </div>
-
-          {selectedPriorities.length > recommendedLimit && (
-            <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
-              <span>
-                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is {recommendedLimit}). Selections past {recommendedLimit} are marked in red.
-              </span>
-            </div>
-          )}
 
           {pendingTodayTasks.length === 0 ? (
             <p className="text-xs text-muted-foreground italic py-2">
@@ -360,53 +344,79 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                   </button>
                 </div>
               ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                  {filteredPendingTodayTasks.map((task) => {
-                    const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id, recommendedLimit);
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {orderedPriorityRows.map(({ task, depth, childCount }) => {
+                    const priorityRank = getPriorityFamilyRank(selectedPriorities, task.id, pendingTodayTasks);
+                    const isSelected = priorityRank !== null;
                     const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                    const orphanParentTitle = depth === 0 && task.parentTaskId
+                      ? pendingTasksById.get(task.parentTaskId)?.title
+                      : undefined;
                     return (
-                      <button
+                      <div
                         key={task.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => togglePriority(task.id)}
-                        className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition ${
-                          isOverLimit
-                            ? "border-rose-500/60 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-medium"
-                            : isSelected
+                        className={depth === 1 ? 'ml-2 border-l-2 border-border/60 pl-3' : undefined}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => togglePriority(task.id)}
+                          className={`w-full flex items-center justify-between gap-2 rounded-xl border text-left text-xs transition ${
+                            depth === 1 ? 'p-2' : 'p-2.5'
+                          } ${
+                            isSelected
                               ? "border-primary bg-primary/10 text-primary font-medium"
                               : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {category && (
-                            <span
-                              aria-hidden="true"
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: category.color }}
-                            />
-                          )}
-                          <span className="truncate">{task.title}</span>
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {task.estimatedMinutes && (
-                            <span className={`text-[10px] font-mono ${isOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'}`}>
-                              ~{task.estimatedMinutes}m
-                            </span>
-                          )}
-                          <div
-                            className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
-                              isOverLimit
-                                ? "bg-rose-500 border-rose-500 text-white"
-                                : isSelected
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            {depth === 0 && category && (
+                              <span
+                                aria-hidden="true"
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: category.color }}
+                              />
+                            )}
+                            <span className="truncate">{task.title}</span>
+                            {depth === 1 && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                Subtask
+                              </span>
+                            )}
+                            {orphanParentTitle && (
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                Subtask of “{orphanParentTitle}”
+                              </span>
+                            )}
+                            {childCount > 0 && (
+                              <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-muted-foreground">
+                                {childCount} sub
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {priorityRank !== null && (
+                              <span className="font-mono text-[10px] font-semibold tabular-nums text-primary">
+                                #{priorityRank}
+                              </span>
+                            )}
+                            {task.estimatedMinutes && (
+                              <span className="text-[10px] font-mono text-muted-foreground">
+                                ~{task.estimatedMinutes}m
+                              </span>
+                            )}
+                            <div
+                              className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
+                                isSelected
                                   ? "bg-primary border-primary text-primary-foreground"
                                   : "border-border"
-                            }`}
-                          >
-                            {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                              }`}
+                            >
+                              {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                            </div>
                           </div>
-                        </div>
-                      </button>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

@@ -31,6 +31,7 @@ export interface TodayWakingTimelineSummary {
   wakingStartMs: number;
   dayStartMs: number;
   dayEndMs: number;
+  effectiveEndMs: number;
   availableWakingMinutes: number;
   elapsedWakingMinutes: number;
   trackedWakingMinutes: number;
@@ -38,6 +39,7 @@ export interface TodayWakingTimelineSummary {
   dayStartHour: number;
   dayStartMinute: number;
   beforeWakeWindow: boolean;
+  isOpenOverrun: boolean;
 }
 
 function parseClockMinutes(value: string): number | null {
@@ -95,6 +97,8 @@ export function computeTodayWakingTimelineSummary(input: {
   actualStartTime?: string | number | null;
   actualEndTime?: string | number | null;
   isDayNotStarted?: boolean;
+  /** True while the sticky day remains open (not yet closed via Day Closure). */
+  isDayOpen?: boolean;
 }): TodayWakingTimelineSummary {
   const {
     sessions,
@@ -110,6 +114,7 @@ export function computeTodayWakingTimelineSummary(input: {
     actualStartTime,
     actualEndTime,
     isDayNotStarted,
+    isDayOpen,
   } = input;
   const [dayStartMs, dayEndMs] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
   const sleepCutouts = resolveRestCutouts(dayStartMs, dayEndMs, settings);
@@ -125,6 +130,7 @@ export function computeTodayWakingTimelineSummary(input: {
     ? actualEndTime
     : (actualEndTime ? Date.parse(actualEndTime) : NaN);
   const hasActualEnd = Number.isFinite(parsedActualEnd) && parsedActualEnd > 0;
+  const activeOpenDay = Boolean(isDayOpen && !hasActualEnd && !isDayNotStarted);
 
   // If user explicitly has not started their day yet, waking elapsed and untracked are 0
   if (isDayNotStarted) {
@@ -133,6 +139,7 @@ export function computeTodayWakingTimelineSummary(input: {
       wakingStartMs: defaultWakingStartMs,
       dayStartMs,
       dayEndMs,
+      effectiveEndMs: dayEndMs,
       availableWakingMinutes: Math.round(sumIntervalMs(defaultWakingSpans) / 60_000),
       elapsedWakingMinutes: 0,
       trackedWakingMinutes: 0,
@@ -140,31 +147,42 @@ export function computeTodayWakingTimelineSummary(input: {
       dayStartHour: wakeDate.getHours(),
       dayStartMinute: wakeDate.getMinutes(),
       beforeWakeWindow: true,
+      isOpenOverrun: false,
     };
   }
 
   const effectiveWakingStartMs = hasActualStart ? parsedActualStart : defaultWakingStartMs;
   const wakeDate = new Date(effectiveWakingStartMs);
+  const effectiveCutoff = hasActualEnd ? Math.min(now, parsedActualEnd) : now;
+  const effectiveUpperBoundMs = activeOpenDay
+    ? Math.max(dayEndMs, effectiveCutoff)
+    : hasActualEnd
+      ? Math.max(effectiveWakingStartMs, parsedActualEnd)
+      : dayEndMs;
+  const isOpenOverrun = activeOpenDay && effectiveCutoff > dayEndMs;
 
-  // When actualStartTime is used, sleep cutouts prior to actual start do not reduce waking time
-  const effectiveCutouts = hasActualStart
-    ? sleepCutouts
-        .filter((cutout) => cutout.end > parsedActualStart)
-        .map((cutout) => ({
-          start: Math.max(parsedActualStart, cutout.start),
-          end: cutout.end,
-        }))
-        .filter((c) => c.end > c.start)
-    : sleepCutouts;
+  // When a day has actually started, prior sleep cutouts never reduce waking time.
+  // While that open day keeps running past expected day-end, suspend future rest cutouts
+  // after actualStartTime so late-night work and breaks accrue honestly until closure.
+  const effectiveCutouts = activeOpenDay
+    ? []
+    : hasActualStart
+      ? sleepCutouts
+          .filter((cutout) => cutout.end > parsedActualStart)
+          .map((cutout) => ({
+            start: Math.max(parsedActualStart, cutout.start),
+            end: cutout.end,
+          }))
+          .filter((c) => c.end > c.start)
+      : sleepCutouts;
 
   const wakingSpans = subtractIntervals(
-    [{ start: effectiveWakingStartMs, end: dayEndMs }],
+    [{ start: effectiveWakingStartMs, end: effectiveUpperBoundMs }],
     effectiveCutouts,
   );
   const availableWakingMinutes = Math.round(sumIntervalMs(wakingSpans) / 60_000);
 
-  const effectiveCutoff = hasActualEnd ? Math.min(now, parsedActualEnd) : now;
-  const cappedNow = Math.min(dayEndMs, Math.max(effectiveWakingStartMs, effectiveCutoff));
+  const cappedNow = Math.min(effectiveUpperBoundMs, Math.max(effectiveWakingStartMs, effectiveCutoff));
   const elapsedWakingSpans = cappedNow > effectiveWakingStartMs
     ? intersectIntervals(wakingSpans, [{ start: effectiveWakingStartMs, end: cappedNow }])
     : [];
@@ -220,6 +238,7 @@ export function computeTodayWakingTimelineSummary(input: {
     wakingStartMs: effectiveWakingStartMs,
     dayStartMs,
     dayEndMs,
+    effectiveEndMs: effectiveUpperBoundMs,
     availableWakingMinutes,
     elapsedWakingMinutes: Math.floor(elapsedWakingMs / 60_000),
     trackedWakingMinutes: Math.floor(trackedWakingMs / 60_000),
@@ -227,6 +246,7 @@ export function computeTodayWakingTimelineSummary(input: {
     dayStartHour: wakeDate.getHours(),
     dayStartMinute: wakeDate.getMinutes(),
     beforeWakeWindow: now < effectiveWakingStartMs,
+    isOpenOverrun,
   };
 }
 
@@ -239,9 +259,33 @@ export function computeTodayFocusSummary(input: {
   todayId: string;
   dayBoundaryHour: number;
   now: number;
+  isDayOpen?: boolean;
+  actualStartTime?: string | number | null;
+  actualEndTime?: string | number | null;
 }): TodayFocusDurationSummary {
-  const { sessions, pendingFocusRecords, activeSession, chill, remoteConflict, todayId, dayBoundaryHour, now } = input;
-  const [dayStart, dayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
+  const {
+    sessions,
+    pendingFocusRecords,
+    activeSession,
+    chill,
+    remoteConflict,
+    todayId,
+    dayBoundaryHour,
+    now,
+    isDayOpen,
+    actualStartTime,
+    actualEndTime,
+  } = input;
+  const [rawDayStart, rawDayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
+  const parsedStart = typeof actualStartTime === 'number' ? actualStartTime : (actualStartTime ? Date.parse(actualStartTime) : NaN);
+  const parsedEnd = typeof actualEndTime === 'number' ? actualEndTime : (actualEndTime ? Date.parse(actualEndTime) : NaN);
+  const hasActualEnd = Number.isFinite(parsedEnd) && parsedEnd > 0;
+  const dayStart = Number.isFinite(parsedStart) && parsedStart > 0 ? Math.min(rawDayStart, parsedStart) : rawDayStart;
+  const dayEnd = hasActualEnd
+    ? parsedEnd
+    : isDayOpen
+      ? Math.max(rawDayEnd, now)
+      : rawDayEnd;
 
   const localFocusSession = !chill && activeSession?.phase === 'focus' ? activeSession : null;
   const remoteFocusSession = !localFocusSession && !chill && remoteConflict?.phase === 'focus' && remoteConflict.status === 'running'
@@ -291,9 +335,33 @@ export function computeTodayBreakSummary(input: {
   todayId: string;
   dayBoundaryHour: number;
   now: number;
+  isDayOpen?: boolean;
+  actualStartTime?: string | number | null;
+  actualEndTime?: string | number | null;
 }): TodayBreakDurationSummary {
-  const { chillSessions, activeSession, chill, remoteChill, remoteConflict, todayId, dayBoundaryHour, now } = input;
-  const [dayStart, dayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
+  const {
+    chillSessions,
+    activeSession,
+    chill,
+    remoteChill,
+    remoteConflict,
+    todayId,
+    dayBoundaryHour,
+    now,
+    isDayOpen,
+    actualStartTime,
+    actualEndTime,
+  } = input;
+  const [rawDayStart, rawDayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
+  const parsedStart = typeof actualStartTime === 'number' ? actualStartTime : (actualStartTime ? Date.parse(actualStartTime) : NaN);
+  const parsedEnd = typeof actualEndTime === 'number' ? actualEndTime : (actualEndTime ? Date.parse(actualEndTime) : NaN);
+  const hasActualEnd = Number.isFinite(parsedEnd) && parsedEnd > 0;
+  const dayStart = Number.isFinite(parsedStart) && parsedStart > 0 ? Math.min(rawDayStart, parsedStart) : rawDayStart;
+  const dayEnd = hasActualEnd
+    ? parsedEnd
+    : isDayOpen
+      ? Math.max(rawDayEnd, now)
+      : rawDayEnd;
 
   const liveChillSource = chill ?? remoteChill ?? null;
   const liveChillRecord = liveChillSource ? finishChillRecord(liveChillSource, now) : null;

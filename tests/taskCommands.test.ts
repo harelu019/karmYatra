@@ -147,7 +147,7 @@ test('single and bulk completion share persisted checklist, history, and repeat 
   for (const item of [one, two]) {
     const next = await snapshot(getRecurrenceOccurrenceId(item.id, nextDay));
     assert.equal(next?.status, 'pending');
-    assert.deepEqual(next?.subtasks, subtasks);
+    assert.equal(next?.subtasks, undefined);
   }
   const retry = await commitTaskStatuses(commands, [two.id, plain.id], 'finished', 'Complete');
   assert.equal(retry.changes.length, 0);

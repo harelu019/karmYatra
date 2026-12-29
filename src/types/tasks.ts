@@ -3,6 +3,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type TaskStatus = 'pending' | 'finished' | 'dropped';
 export type TaskPriority = 1 | 2 | 3; // 1 = High, 2 = Medium, 3 = Low
+export type TaskEstimateMode = 'manual' | 'sum_with_subtasks';
 
 export interface TaskSubtask {
   id: string;
@@ -82,8 +83,10 @@ export interface SegmentTask {
   linkedTemplateName?: string;
   /** True once a future task's segment link has been resolved (attached or left general) for its day. */
   resolved?: boolean;
-  /** How many minutes this task is expected to take. */
+  /** How many minutes this task is expected to take (own/buffer duration when summing with subtasks). */
   estimatedMinutes?: number;
+  /** Whether a root parent task uses its own manual estimate or adds linked subtask estimates on top. */
+  estimateMode?: TaskEstimateMode;
   /** Optional task notes (supporting task-level notes in addition to session notes). */
   notes?: string;
 
@@ -160,6 +163,7 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'linkedTemplateId'
       | 'linkedTemplateName'
       | 'estimatedMinutes'
+      | 'estimateMode'
       | 'notes'
       | 'categoryId'
       | 'priority'
