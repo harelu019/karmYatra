@@ -161,10 +161,18 @@ function invalidateCloudConfirmation() { confirmedCloudPaths.clear(); confirmedC
 subscribeFirestoreNetwork(paused => { if (paused) invalidateCloudConfirmation(); });
 if (typeof window !== 'undefined') window.addEventListener('offline', invalidateCloudConfirmation);
 
+export const documentId = cloud.documentId;
+const DOC_ID_SENTINEL = '__name__';
+function resolveQueryField(field: string | cloud.FieldPath): string {
+  if (typeof field === 'string') return field;
+  if (field instanceof cloud.FieldPath && field.isEqual(cloud.documentId())) return DOC_ID_SENTINEL;
+  throw new Error('Query field must be a string or documentId()');
+}
+
 export const where: typeof cloud.where = (field, op, value) => {
-  if (typeof field !== 'string') throw new Error('Query field must be a string');
+  const fieldKey = resolveQueryField(field);
   const result = cloud.where(field, op, value);
-  constraints.set(result, { kind: 'where', field, op, value });
+  constraints.set(result, { kind: 'where', field: fieldKey, op, value });
   return result;
 };
 export const orderBy: typeof cloud.orderBy = (field, direction = 'asc') => {
@@ -260,11 +268,11 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-function matchesConstraints(data: Record<string, unknown>, list: Constraint[]): boolean {
+function matchesConstraints(data: Record<string, unknown>, list: Constraint[], docId?: string): boolean {
   const revived = revive(data);
   for (const spec of list) {
     if (spec.kind !== 'where') continue;
-    const raw = fieldValue(revived, spec.field);
+    const raw = spec.field === DOC_ID_SENTINEL ? docId : fieldValue(revived, spec.field);
     const value = comparableValue(raw);
     const target = comparableValue(spec.value);
     switch (spec.op) {
@@ -343,7 +351,7 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
   const rows = local ? local.documents : await readLocalCollection(collectionPath);
   const confirmedRows = !isCloudWriteOffline() ? confirmedCloudQueries.get(queryKey(path, selection)) : undefined;
   const matching = rows
-    .filter((row) => (!confirmedRows || confirmedRows.has(row.path) || local?.pendingPaths.has(row.path)) && matchesConstraints(row.data, constraintsList))
+    .filter((row) => (!confirmedRows || confirmedRows.has(row.path) || local?.pendingPaths.has(row.path)) && matchesConstraints(row.data, constraintsList, row.path.slice(row.path.lastIndexOf('/') + 1)))
     .map((row) => documentSnapshot(cloud.doc(firestore, row.path), row.data, local?.pendingPaths.has(row.path)));
   const docs = sortAndLimitSnapshots(matching, constraintsList);
   return {
@@ -466,7 +474,7 @@ function overlayCloudSnapshot(ref: cloud.Query | cloud.DocumentReference, select
   const firestore = (ref as cloud.CollectionReference).firestore;
   const constraintsList = selection?.constraints ?? [];
   for (const [path, entry] of entries) {
-    if (!entry.exists || !entry.data || !matchesConstraints(entry.data, constraintsList)) {
+    if (!entry.exists || !entry.data || !matchesConstraints(entry.data, constraintsList, path.slice(path.lastIndexOf('/') + 1))) {
       docsByPath.delete(path);
     } else {
       const synthetic = documentSnapshot(cloud.doc(firestore, path), entry.data);
@@ -649,14 +657,32 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
             if (disposed || !isActiveAccount(uid)) return;
             cloudReadStates.delete(readId); reportFirestoreNetworkHealthy(); publishCloudReadHealth();
             // Removed filtered-query rows can mean deletion or a changed predicate.
-            // Fetch each removed document so local queries receive its actual state.
+            // Fetch unique removed docs in bounded parallel waves so bulk moves don't stall sequentially.
             if (!isDoc && selection?.constraints.length) {
+              const seenPaths = new Set<string>();
+              const removedRefs: cloud.DocumentReference[] = [];
               for (const change of snapshot.docChanges?.() ?? []) {
-                if (change.type !== 'removed' || disposed || !isActiveAccount(uid)) continue;
-                const removedRevision = accountDataRevision;
-                const latest = await cloud.getDocFromServer(change.doc.ref);
+                if (change.type !== 'removed') continue;
+                const removedPath = change.doc.ref.path;
+                if (seenPaths.has(removedPath)) continue;
+                seenPaths.add(removedPath);
+                removedRefs.push(change.doc.ref);
+              }
+              const REMOVED_FETCH_CONCURRENCY = 6;
+              for (let start = 0; start < removedRefs.length; start += REMOVED_FETCH_CONCURRENCY) {
                 if (disposed || !isActiveAccount(uid)) return;
-                await hydrateServerSnapshot(change.doc.ref, undefined, latest, removedRevision);
+                const wave = removedRefs.slice(start, start + REMOVED_FETCH_CONCURRENCY);
+                const removedRevision = accountDataRevision;
+                const results = await Promise.allSettled(
+                  wave.map(async (removedRef) => {
+                    const latest = await cloud.getDocFromServer(removedRef);
+                    if (disposed || !isActiveAccount(uid)) return;
+                    await hydrateServerSnapshot(removedRef, undefined, latest, removedRevision);
+                  }),
+                );
+                if (disposed || !isActiveAccount(uid)) return;
+                const firstRejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+                if (firstRejected) throw firstRejected.reason;
               }
             }
           }).catch(failure => { if (!disposed) { cloudReadStates.set(readId, 'failed'); publishCloudReadHealth(); error?.(failure); } });

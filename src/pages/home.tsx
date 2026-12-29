@@ -76,6 +76,7 @@ import { StartDayModal } from '@/components/day/StartDayModal';
 import { StartDayCard } from '@/components/day/StartDayCard';
 import { EndDayModal } from '@/components/day/EndDayModal';
 import { ClosedDaySummaryCard } from '@/components/day/ClosedDaySummaryCard';
+import { GettingStartedCard } from '@/components/today/GettingStartedCard';
 import { useLocation, useSearch } from 'wouter';
 import { useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
@@ -1573,6 +1574,16 @@ export default function HomePage() {
           </div>
         </div>
       </div>
+
+      {!dayLoading && !taskApi.loading && allTasks.length === 0 && sessions.length === 0 && (
+        <GettingStartedCard
+          uid={user?.uid ?? ''}
+          taskCount={allTasks.length}
+          sessionCount={sessions.length}
+          hasStartedDay={Boolean(displayDayRecord?.startedAt)}
+          onAddFirstTask={() => window.dispatchEvent(new Event('lumina_open_quick_add'))}
+        />
+      )}
 
       {shouldShowStartDayCard ? (
         <div key="start-day-card" className="ui-enter-surface">

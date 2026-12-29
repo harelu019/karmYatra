@@ -23,6 +23,9 @@ import { localCache } from "../lib/localCache";
 import { DayRecord, DayState, DaySummarySnapshot, SavedFocusQueueSnapshot } from "../types/dayCycle";
 import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
+import { reportNonFatal } from '@/lib/diagnostics';
+import { createLatestActionMap } from '@/utils/focusLatestActions';
+import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 import {
   isOpenDayOverdue,
   resolveStickyActiveDayId,
@@ -175,6 +178,49 @@ function useDayCycleState() {
   const cached = uid ? localCache.get<DayRecord[]>(uid, "dayRecords") : null;
   const [dayRecords, setDayRecords] = useState<DayRecord[]>(cached || []);
   const [loading, setLoading] = useState<boolean>(cached === null);
+  const [hasFullHistory, setHasFullHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyLeaseScopeRef = useRef<HistoryLeaseScope | null>(null);
+  const historyWaitersRef = useRef<Array<() => void>>([]);
+  const [historyLeaseActive, setHistoryLeaseActive] = useState(false);
+
+  useEffect(() => {
+    setHasFullHistory(false);
+    setLoadingHistory(false);
+    setHistoryLeaseActive(false);
+    const scope = createHistoryLeaseScope(uid);
+    historyLeaseScopeRef.current = scope;
+    historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+    return () => {
+      if (historyLeaseScopeRef.current === scope) historyLeaseScopeRef.current = null;
+      historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+    };
+  }, [uid]);
+
+  const acquireFullHistory = useCallback((): HistoryLease<void> => {
+    const scope = historyLeaseScopeRef.current;
+    if (!uid || !scope) {
+      return { promise: Promise.resolve(), release: () => {} };
+    }
+    const onLastRelease = () => {
+      if (historyLeaseScopeRef.current === scope) {
+        setHistoryLeaseActive(false);
+        setLoadingHistory(false);
+      }
+    };
+    return acquireHistoryLease(
+      scope,
+      () => {
+        if (hasFullHistory) return Promise.resolve();
+        setLoadingHistory(true);
+        setHistoryLeaseActive(true);
+        return new Promise<void>((resolve) => {
+          historyWaitersRef.current.push(resolve);
+        });
+      },
+      onLastRelease,
+    );
+  }, [uid, hasFullHistory]);
 
   useEffect(() => {
     if (!uid) {
@@ -184,7 +230,9 @@ function useDayCycleState() {
     }
 
     const recordsRef = collection(db, "users", uid, "dayRecords");
-    const q = query(recordsRef, orderBy("dateId", "desc"), limit(60));
+    const q = historyLeaseActive
+      ? query(recordsRef, orderBy("dateId", "desc"))
+      : query(recordsRef, orderBy("dateId", "desc"), limit(60));
 
     const unsubscribe = onSnapshot(
       q,
@@ -194,17 +242,24 @@ function useDayCycleState() {
           ...(docSnap.data() as Omit<DayRecord, "id">),
         }));
         setDayRecords(fetched);
-        localCache.set(uid, "dayRecords", fetched);
+        localCache.set(uid, "dayRecords", fetched.slice(0, 60));
         setLoading(false);
+        if (historyLeaseActive) {
+          setHasFullHistory(true);
+          setLoadingHistory(false);
+          historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+        }
       },
       (err) => {
         console.warn("[useDayCycle] Firestore error:", err);
         setLoading(false);
+        setLoadingHistory(false);
+        historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
       }
     );
 
     return () => unsubscribe();
-  }, [uid]);
+  }, [uid, historyLeaseActive]);
 
   // Find currently open day record (if any)
   const openDay = useMemo(() => {
@@ -302,11 +357,11 @@ function useDayCycleState() {
           updatedAt: now,
         });
       }
-      void cleanupBatch.commit().catch(() => {});
+      void cleanupBatch.commit().catch((err) => reportNonFatal('useDayCycle.clearSavedFocusQueues', err));
     }
     focusQueueLifecycleRef.current?.clearPreviousDayQueue(targetDateId);
     if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length && taskPriorityPromoterRef.current) {
-      void taskPriorityPromoterRef.current(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch(() => {});
+      void taskPriorityPromoterRef.current(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch((err) => reportNonFatal('useDayCycle.promoteStartPriorities', err));
     }
     void autoLogSystemHabit(
       SYS_HABIT_START_ON_TIME_ID,
@@ -420,7 +475,7 @@ function useDayCycleState() {
     const newlyAdded = priorities.filter((id) => !previous.has(id));
     if (!options?.skipAutoPromote && settings.prioritizeTopTasksOnTop && newlyAdded.length && taskPriorityPromoterRef.current) {
       // Bump newly prioritized tasks once so subsequent manual reordering stays free.
-      void taskPriorityPromoterRef.current(targetDateId, newlyAdded, { recordUndo: false }).catch(() => {});
+      void taskPriorityPromoterRef.current(targetDateId, newlyAdded, { recordUndo: false }).catch((err) => reportNonFatal('useDayCycle.promotePriorities', err));
     }
   };
 
@@ -429,9 +484,29 @@ function useDayCycleState() {
     await setTopPrioritiesForDate(openDay?.dateId || clockTodayId, priorities);
   };
 
-  return {
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
+    getAttributedDayId,
+    startDay,
+    endDay,
+    reopenDay,
+    quickCloseDay,
+    setTopPriorities,
+    setTopPrioritiesForDate,
+    registerTaskPriorityPromoter,
+    registerFocusQueueLifecycle,
+    queueDayReview,
+    retryPendingReview,
+    acquireFullHistory,
+  };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  return useMemo(() => ({
     dayRecords,
     loading,
+    hasFullHistory,
+    loadingHistory,
+    acquireFullHistory: getAction('acquireFullHistory') as typeof acquireFullHistory,
     clockTodayId,
     activeDayId,
     todayId: clockTodayId,
@@ -442,20 +517,37 @@ function useDayCycleState() {
     yesterdayRecord,
     isYesterdayOpen,
     currentDayState,
-    getAttributedDayId,
-    startDay,
-    endDay,
-    reopenDay,
-    quickCloseDay,
-    setTopPriorities,
-    setTopPrioritiesForDate,
-    registerTaskPriorityPromoter,
-    registerFocusQueueLifecycle,
+    getAttributedDayId: getAction('getAttributedDayId') as typeof getAttributedDayId,
+    startDay: getAction('startDay') as typeof startDay,
+    endDay: getAction('endDay') as typeof endDay,
+    reopenDay: getAction('reopenDay') as typeof reopenDay,
+    quickCloseDay: getAction('quickCloseDay') as typeof quickCloseDay,
+    setTopPriorities: getAction('setTopPriorities') as typeof setTopPriorities,
+    setTopPrioritiesForDate: getAction('setTopPrioritiesForDate') as typeof setTopPrioritiesForDate,
+    registerTaskPriorityPromoter: getAction('registerTaskPriorityPromoter') as typeof registerTaskPriorityPromoter,
+    registerFocusQueueLifecycle: getAction('registerFocusQueueLifecycle') as typeof registerFocusQueueLifecycle,
     pendingReviews,
     reviewRecoveryError,
-    queueDayReview,
-    retryPendingReview,
-  };
+    queueDayReview: getAction('queueDayReview') as typeof queueDayReview,
+    retryPendingReview: getAction('retryPendingReview') as typeof retryPendingReview,
+  }), [
+    dayRecords,
+    loading,
+    hasFullHistory,
+    loadingHistory,
+    clockTodayId,
+    activeDayId,
+    yesterdayId,
+    openDay,
+    todayRecord,
+    activeDayRecord,
+    yesterdayRecord,
+    isYesterdayOpen,
+    currentDayState,
+    pendingReviews,
+    reviewRecoveryError,
+    getAction,
+  ]);
 }
 
 const DayCycleContext = createContext<ReturnType<typeof useDayCycleState> | null>(null);

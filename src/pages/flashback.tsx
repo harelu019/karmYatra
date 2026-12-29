@@ -37,17 +37,17 @@ export default function Flashback() {
   const { todayId: today, boundaryHour } = useActivityDay();
   const { reflections, getReflectionByDate, error, isLoaded, acquireFullHistory: acquireReflectionsHistory } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
-  const { dayRecords } = useDayCycle();
+  const { dayRecords, acquireFullHistory: acquireDayRecordsHistory } = useDayCycle();
   const { allCategories } = useCategories();
   const { sessions: focusSessions, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, acquireFullHistory: acquireTasksHistory } = useTasks();
   const { savedHabits, allHabitRecords, historyLogs } = useHabits();
   useEffect(() => {
-    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory()];
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory(), acquireDayRecordsHistory()];
     void Promise.all(leases.map((lease) => lease.promise));
     return () => leases.forEach((lease) => lease.release());
-  }, [acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory]);
+  }, [acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory, acquireDayRecordsHistory]);
 
   const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);

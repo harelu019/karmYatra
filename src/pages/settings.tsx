@@ -43,6 +43,7 @@ import { isDesktopApp } from "@/lib/platform/runtime";
 import { localCache } from "@/lib/localCache";
 import { startBackgroundActivity } from "@/lib/backgroundActivities";
 import { getStartupProgress } from "@/lib/loadingCoordinator";
+import { formatDiagnosticsReport } from "@/lib/diagnostics";
 import { toast } from "@/lib/toast";
 
 const ChangelogModal = React.lazy(() => import("@/components/settings/ChangelogModal"));
@@ -1394,6 +1395,24 @@ export default function SettingsPage() {
                             >
                               <History className="h-3.5 w-3.5 text-primary" />
                               <span>What&apos;s New</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const report = formatDiagnosticsReport(__APP_VERSION__);
+                                if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                                  void navigator.clipboard.writeText(report).then(
+                                    () => toast.success("Diagnostics copied to clipboard."),
+                                    () => toast.error("Could not copy diagnostics."),
+                                  );
+                                } else {
+                                  toast.error("Clipboard is unavailable on this device.");
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background/70 px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                              <span>Copy diagnostics</span>
                             </button>
                             <Link
                               href="/guide"

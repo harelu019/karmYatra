@@ -80,15 +80,27 @@ export async function commitLocalMutations(mutations: LocalMutation[]): Promise<
       if (index === mutations.length) return;
       const mutation = mutations[index];
       const request = store.get(mutation.path);
+      request.onerror = () => {
+        failure = request.error ?? new Error('Device storage read failed');
+        try { transaction.abort(); } catch { /* Already aborted. */ }
+      };
       request.onsuccess = () => {
         try {
           const data = mutation.apply((request.result as StoredDocument | undefined)?.data);
           const write = data === undefined ? store.delete(mutation.path) : store.put({ path: mutation.path, data });
+          write.onerror = () => {
+            failure = write.error ?? new Error('Device storage write failed');
+            try { transaction.abort(); } catch { /* Already aborted. */ }
+          };
           write.onsuccess = () => step(index + 1);
-        } catch (error) { failure = error; transaction.abort(); }
+        } catch (error) {
+          failure = error;
+          try { transaction.abort(); } catch { /* Already aborted. */ }
+        }
       };
     };
     transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Device storage write failed'));
     transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Device storage write failed'));
     step(0);
   });

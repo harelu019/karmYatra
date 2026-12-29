@@ -240,82 +240,129 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
           index += 1;
           continue;
         }
-        const recordPaths = [...record.ops.map(op => String(op.path)), ...(record.guards ?? []).map(guard => guard.path)];
-        const nextPaths = new Set([...groupPaths, ...recordPaths]);
-        if (group.length && nextPaths.size > 450) break;
-        for (const path of recordPaths) groupPaths.add(path);
+        // Track only newly added paths so batch sizing stays linear on large backlogs.
+        const addedPaths: string[] = [];
+        let exceeded = false;
+        const addPath = (path: string) => {
+          if (groupPaths.has(path)) return;
+          if (group.length && groupPaths.size >= 450) { exceeded = true; return; }
+          groupPaths.add(path);
+          addedPaths.push(path);
+        };
+        for (const op of record.ops) { addPath(String(op.path)); if (exceeded) break; }
+        if (!exceeded) {
+          for (const guard of record.guards ?? []) { addPath(guard.path); if (exceeded) break; }
+        }
+        if (exceeded) {
+          for (const path of addedPaths) groupPaths.delete(path);
+          break;
+        }
         group.push(record);
         index += 1;
       }
       if (!group.length) continue;
-      const combined = coalesceJournalOps(group.flatMap(record => record.ops as JournalOp[]));
-      let conflictingPath: string | undefined;
+
+      const commitGroup = async (batchRecords: AccountOutboxRecord[], batchPaths: Set<string>) => {
+        const combined = coalesceJournalOps(batchRecords.flatMap(record => record.ops as JournalOp[]));
+        let conflictingPath: string | undefined;
+        try {
+          const committed = await cloud.runTransaction(selected.db, async transaction => {
+            conflictingPath = undefined;
+            if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
+            const paths = [...batchPaths];
+            if (paths.some(path => !path.startsWith(`users/${selected.uid}/`))) throw new Error('Queued change belongs to another account.');
+            const references = paths.map(path => cloud.doc(selected.db, path));
+            const snapshots = await Promise.all(references.map(ref => transaction.get(ref)));
+            if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
+            // Normalize each remote snapshot once per transaction attempt to avoid redundant cloning and O(n^2) lookups.
+            const initialDocs = new Map<string, Record<string, unknown> | undefined>(
+              paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]),
+            );
+            const documents = new Map(initialDocs);
+            for (const op of combined) {
+              try { documents.set(op.path, reconcileJournalOp(documents.get(op.path), op)); }
+              catch (failure) { conflictingPath = op.path; throw failure; }
+            }
+            const alreadyApplied = paths.every(path => sameDocumentValue(documents.get(path), initialDocs.get(path)));
+            if (!alreadyApplied) {
+              const guarded = new Map(initialDocs);
+              for (const record of batchRecords) {
+                for (const guard of record.guards ?? []) {
+                  if (!sameDocumentValue(guarded.get(guard.path), guard.data)) {
+                    conflictingPath = guard.path;
+                    throw new Error('A record used by this action changed on another device. Your local action is saved; review the latest cloud version before retrying.');
+                  }
+                }
+                for (const raw of record.ops) { const op = raw as JournalOp; guarded.set(op.path, applyJournalOp(guarded.get(op.path), op)); }
+              }
+            }
+            for (let i = 0; i < references.length; i += 1) {
+              const ref = references[i];
+              const next = documents.get(ref.path);
+              if (sameDocumentValue(next, initialDocs.get(ref.path))) continue;
+              if (next === undefined) transaction.delete(ref);
+              else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
+            }
+            return documents;
+          });
+          const changed = await rewriteAccountOutbox(selected.uid, latest => {
+            const planned = planAccountAcknowledgement(latest, batchRecords.map(record => record.id), committed);
+            return { records: planned.records, mutations: [...planned.documents].map(([path, data]) => ({ path, apply: () => data })) };
+          });
+          onDocumentsChanged(changed);
+          broadcastOutboxChange(selected.uid);
+          flushed += batchRecords.length;
+          if (current === selected) publish({ lastSuccessfulWriteAt: Date.now(), lastWriteError: null });
+          reportFirestoreNetworkHealthy();
+          return { ok: true as const, abort: false };
+        } catch (error) {
+          if (!canCommit() || isTransientNetworkError(error)) {
+            reportFirestoreNetworkFailure(error);
+            return { ok: false as const, abort: true };
+          }
+          // When a multi-record batch fails without a specific conflicting path,
+          // do NOT blame batchRecords[0]; caller will isolate each record individually.
+          if (!conflictingPath && batchRecords.length > 1) {
+            return { ok: false as const, abort: false, needsIsolation: true as const };
+          }
+          const record = batchRecords.find(item => item.ops.some(op => op.path === conflictingPath) || item.guards?.some(guard => guard.path === conflictingPath)) ?? batchRecords[0];
+          countFailureOnce(record);
+          const message = error instanceof Error ? error.message : 'A queued cloud change could not sync.';
+          const stillQueued = (await readAccountOutbox(selected.uid)).find(item => item.id === record.id);
+          if (stillQueued) await updateAccountOutbox({ ...stillQueued, state: conflictingPath ? 'conflict' : 'failed', lastError: message });
+          if (current === selected) publish({ lastWriteError: message });
+          markBlocked(record);
+          return { ok: false as const, abort: false };
+        }
+      };
+
       publish({ pendingWrites: group.length });
       try {
-        const committed = await cloud.runTransaction(selected.db, async transaction => {
-          conflictingPath = undefined;
-          if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
-          const paths = [...groupPaths];
-          if (paths.some(path => !path.startsWith(`users/${selected.uid}/`))) throw new Error('Queued change belongs to another account.');
-          const references = paths.map(path => cloud.doc(selected.db, path));
-          const snapshots = await Promise.all(references.map(ref => transaction.get(ref)));
-          if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
-          // Normalize each remote snapshot once per transaction attempt to avoid redundant cloning and O(n^2) lookups.
-          const initialDocs = new Map<string, Record<string, unknown> | undefined>(
-            paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]),
-          );
-          const documents = new Map(initialDocs);
-          for (const op of combined) {
-            try { documents.set(op.path, reconcileJournalOp(documents.get(op.path), op)); }
-            catch (failure) { conflictingPath = op.path; throw failure; }
-          }
-          const alreadyApplied = paths.every(path => sameDocumentValue(documents.get(path), initialDocs.get(path)));
-          if (!alreadyApplied) {
-            const guarded = new Map(initialDocs);
-            for (const record of group) {
-              for (const guard of record.guards ?? []) {
-                if (!sameDocumentValue(guarded.get(guard.path), guard.data)) {
-                  conflictingPath = guard.path;
-                  throw new Error('A record used by this action changed on another device. Your local action is saved; review the latest cloud version before retrying.');
-                }
-              }
-              for (const raw of record.ops) { const op = raw as JournalOp; guarded.set(op.path, applyJournalOp(guarded.get(op.path), op)); }
+        const outcome = await commitGroup(group, groupPaths);
+        if (outcome.abort) break;
+        let abortedDuringIsolation = false;
+        if (outcome.needsIsolation) {
+          // Retry each record in the failed batch individually so unrelated edits sync cleanly
+          // and only the genuinely failing record enters quarantine.
+          for (const single of group) {
+            if (!canCommit()) { abortedDuringIsolation = true; break; }
+            if (touchesBlocked(single)) {
+              markBlocked(single);
+              continue;
             }
+            const singlePaths = new Set<string>();
+            for (const op of single.ops) singlePaths.add(String(op.path));
+            for (const guard of single.guards ?? []) singlePaths.add(guard.path);
+            publish({ pendingWrites: 1 });
+            const singleOutcome = await commitGroup([single], singlePaths);
+            if (singleOutcome.abort) { abortedDuringIsolation = true; break; }
           }
-          for (let i = 0; i < references.length; i += 1) {
-            const ref = references[i];
-            const next = documents.get(ref.path);
-            if (sameDocumentValue(next, initialDocs.get(ref.path))) continue;
-            if (next === undefined) transaction.delete(ref);
-            else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
-          }
-          return documents;
-        });
-        const changed = await rewriteAccountOutbox(selected.uid, latest => {
-          const planned = planAccountAcknowledgement(latest, group.map(record => record.id), committed);
-          return { records: planned.records, mutations: [...planned.documents].map(([path, data]) => ({ path, apply: () => data })) };
-        });
-        onDocumentsChanged(changed);
-        broadcastOutboxChange(selected.uid);
-        // Re-read after acknowledgement: another window may have saved an edit
+        }
+        if (abortedDuringIsolation) break;
+        // Re-read after batch completion: another window may have saved an edit
         // during the network request, and its rebased baseline is authoritative.
         records = await readAccountOutbox(selected.uid);
-        blockedPaths.clear();
-        index = 0;
-        flushed += group.length;
-        if (current === selected) publish({ lastSuccessfulWriteAt: Date.now(), lastWriteError: null });
-        reportFirestoreNetworkHealthy();
-      } catch (error) {
-        if (!canCommit() || isTransientNetworkError(error)) { reportFirestoreNetworkFailure(error); break; }
-        const record = group.find(item => item.ops.some(op => op.path === conflictingPath) || item.guards?.some(guard => guard.path === conflictingPath)) ?? group[0];
-        countFailureOnce(record);
-        const message = error instanceof Error ? error.message : 'A queued cloud change could not sync.';
-        const stillQueued = (await readAccountOutbox(selected.uid)).find(item => item.id === record.id);
-        if (stillQueued) await updateAccountOutbox({ ...stillQueued, state: conflictingPath ? 'conflict' : 'failed', lastError: message });
-        if (current === selected) publish({ lastWriteError: message });
-        markBlocked(record);
-        // Continue scanning after quarantining this record's path(s) so unrelated edits still sync.
-        records = await readAccountOutbox(selected.uid);
+        if (outcome.ok) blockedPaths.clear();
         index = 0;
       } finally {
         if (current === selected) publish({ pendingWrites: 0 });

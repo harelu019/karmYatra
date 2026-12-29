@@ -72,6 +72,7 @@ export default function Analysis() {
     aiResponses,
     loading: reportsLoading,
     aiLoading,
+    acquireFullHistory: acquireReportsHistory,
     error: reportsError,
     deleteReport,
     deleteAiResponse,
@@ -109,6 +110,12 @@ export default function Analysis() {
       setActiveTab(requested);
     }
   }, [search]);
+
+  useEffect(() => {
+    if (activeTab === 'reports') {
+      acquireReportsHistory();
+    }
+  }, [activeTab, acquireReportsHistory]);
 
   useEffect(() => {
     const clear = () => {

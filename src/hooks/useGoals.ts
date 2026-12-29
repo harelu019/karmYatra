@@ -1,7 +1,8 @@
 import { deleteGoalAndUnlink } from '@/utils/deleteGoal';
 import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { createLatestActionMap } from '@/utils/focusLatestActions';
 import {
   collection,
   onSnapshot,
@@ -298,10 +299,8 @@ function useGoalsState() {
     await deleteGoalAndUnlink(db, uid, goalId);
   };
 
-  return {
-    goals,
-    loading,
-    error,
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
     addGoal,
     updateGoal,
     deleteGoal,
@@ -313,6 +312,23 @@ function useGoalsState() {
     getWishlistGoals,
     reorderGoals,
   };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  return useMemo(() => ({
+    goals,
+    loading,
+    error,
+    addGoal: getAction('addGoal') as typeof addGoal,
+    updateGoal: getAction('updateGoal') as typeof updateGoal,
+    deleteGoal: getAction('deleteGoal') as typeof deleteGoal,
+    archiveGoal: getAction('archiveGoal') as typeof archiveGoal,
+    restoreGoal: getAction('restoreGoal') as typeof restoreGoal,
+    getArchivedGoals: getAction('getArchivedGoals') as typeof getArchivedGoals,
+    getCompletedGoals: getAction('getCompletedGoals') as typeof getCompletedGoals,
+    getCheckInGoals: getAction('getCheckInGoals') as typeof getCheckInGoals,
+    getWishlistGoals: getAction('getWishlistGoals') as typeof getWishlistGoals,
+    reorderGoals: getAction('reorderGoals') as typeof reorderGoals,
+  }), [goals, loading, error, getAction]);
 }
 
 const GoalsContext = createContext<ReturnType<typeof useGoalsState> | null>(null);

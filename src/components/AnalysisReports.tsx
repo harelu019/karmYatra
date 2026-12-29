@@ -291,13 +291,13 @@ export function AnalysisReports({
   const { savedHabits, historyLogs, addAllDayHabit } = useHabits(todayId);
   const { goals } = useGoals();
   const { reflections, acquireFullHistory: acquireReflectionsHistory } = useReflections();
+  const { dayRecords, acquireFullHistory: acquireDayRecordsHistory } = useDayCycle();
   useEffect(() => {
-    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory()];
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory(), acquireDayRecordsHistory()];
     void Promise.all(leases.map((lease) => lease.promise));
     return () => leases.forEach((lease) => lease.release());
-  }, [acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory]);
+  }, [acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory, acquireDayRecordsHistory]);
   const { allReviews } = useWeeklyReview();
-  const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
   const { appendCoreWhyLine } = useCoreWhyNote();
 

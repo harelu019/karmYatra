@@ -270,15 +270,49 @@ export function GlobalShortcuts() {
       });
     };
     const mutations = new MutationObserver(checkOrphanedFocus);
-    if (main) {
-      mutations.observe(main, { childList: true, subtree: true });
-    } else {
-      mutations.observe(document.body, { childList: true });
-    }
-    document.addEventListener('focusin', remember, true);
-    return () => {
-      document.removeEventListener('focusin', remember, true);
+    let observing = false;
+    const ensureObserving = () => {
+      if (observing) return;
+      observing = true;
+      if (main) {
+        mutations.observe(main, { childList: true, subtree: true });
+      } else {
+        mutations.observe(document.body, { childList: true });
+      }
+    };
+    const stopObservingIfIdle = () => {
+      if (!observing) return;
+      if (taskAnchor.current || lastValidTarget !== null) return;
       mutations.disconnect();
+      observing = false;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      remember(event);
+      if (taskAnchor.current || lastValidTarget !== null) {
+        ensureObserving();
+      } else {
+        stopObservingIfIdle();
+      }
+    };
+    const onFocusOut = () => {
+      // Delay briefly so moving focus between two controls keeps the observer alive.
+      requestAnimationFrame(() => {
+        if (taskAnchor.current && !taskAnchor.current.isConnected) {
+          checkOrphanedFocus();
+          return;
+        }
+        if (document.activeElement === document.body && lastValidTarget === null) {
+          stopObservingIfIdle();
+        }
+      });
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
+      mutations.disconnect();
+      observing = false;
       cancelAnimationFrame(restorationFrame);
     };
   }, [location, disarm]);

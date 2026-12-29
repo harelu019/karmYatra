@@ -102,3 +102,45 @@ test('conflicted docA stays quarantined while unrelated docB flushes cleanly', a
   assert.equal(remaining[0].state, 'conflict');
   assert.equal(remaining[0].ops[0].path, docA);
 });
+
+test('non-conflict batch failure isolates only the failing record instead of blaming group[0]', async () => {
+  const uid = 'isolate-batch';
+  state.uid = uid;
+  state.online = false;
+  sync.activateAccountSync(db, uid);
+  await sync.prepareAccountStorage(uid);
+  await sync.refreshAccountSync();
+
+  const paths = [1, 2, 3, 4].map((n) => `users/${uid}/segmentTasks/batch-${n}`);
+  const failPath = paths[2]; // Record #3 triggers permanent non-conflict error.
+
+  for (const [i, docPath] of paths.entries()) {
+    await sync.saveAccountWrites([{ kind: 'set', ref: ref(docPath), data: { title: `Edit ${i + 1}`, status: 'pending' } }], () => undefined);
+  }
+
+  // Patch runTransaction briefly via global hook so any batch containing failPath throws invalid-argument.
+  const originalDocsSet = state.documents.set.bind(state.documents);
+  state.documents.set = (key: string, val: Record<string, unknown>) => {
+    if (key === failPath) {
+      throw Object.assign(new Error('Invalid document payload'), { code: 'invalid-argument' });
+    }
+    return originalDocsSet(key, val);
+  };
+  try {
+    state.online = true;
+    const result = await sync.flushAccountWrites();
+    assert.equal(result.flushed, 3, 'healthy records #1, #2, and #4 must all sync');
+    assert.equal(result.failed, 1, 'only record #3 must be quarantined');
+    assert.deepEqual(state.documents.get(paths[0]), { title: 'Edit 1', status: 'pending' });
+    assert.deepEqual(state.documents.get(paths[1]), { title: 'Edit 2', status: 'pending' });
+    assert.equal(state.documents.has(failPath), false);
+    assert.deepEqual(state.documents.get(paths[3]), { title: 'Edit 4', status: 'pending' });
+
+    const remaining = await sync.readAccountOutbox(uid);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].state, 'failed');
+    assert.equal(remaining[0].ops[0].path, failPath);
+  } finally {
+    state.documents.set = originalDocsSet;
+  }
+});

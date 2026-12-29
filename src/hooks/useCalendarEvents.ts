@@ -11,6 +11,7 @@ import type { ImportedCalendarEvent } from '@/utils/icsImport';
 import type { GoogleCalendarEventInput, GoogleCalendarSyncIntervalMinutes, GoogleCalendarTombstones } from '@/utils/googleCalendar';
 import { emptyCalendarAlertPreferences, type CalendarAlertSource, type CalendarOccurrenceMetadata, type CalendarReminderOverride } from '@/lib/alerts/sources/calendar';
 import { readCalendarAlertPreferences, setCalendarAlertSourceEnabled as saveCalendarAlertSource, setCalendarEventReminder, subscribeCalendarAlertPreferences } from '@/lib/storage/calendarAlertPreferences';
+import { reportNonFatal } from '@/lib/diagnostics';
 
 export interface CalendarEvent extends CalendarOccurrenceMetadata {
   id: string;
@@ -228,7 +229,9 @@ export function useCalendarEvents() {
       // Firestore stores these batches in its persistent local cache immediately.
       // Attach a background handler so the UI can return while data health tracks sync.
       onProgress?.({ stage: 'queued', current: 0, total: writes.length });
-      void Promise.all(batches.map((batch) => batch.commit())).catch(() => {});
+      void Promise.all(batches.map((batch) => batch.commit())).catch((err) => {
+        reportNonFatal('useCalendarEvents.offlineBatchCommit', err);
+      });
       return true;
     }
     let completed = 0;

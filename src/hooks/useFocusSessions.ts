@@ -30,6 +30,8 @@ import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { getGoalFocusSeconds } from '@/utils/goalFocusTotals';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 import { useOptionalDayCycle } from './useDayCycle';
+import { rollbackOptimisticFocusSession } from '@/utils/focusSessionRollback';
+import { createLatestActionMap } from '@/utils/focusLatestActions';
 
 export interface NewFocusSessionInput {
   recordId?: string;
@@ -422,27 +424,25 @@ function useFocusSessionsState() {
 
     // Reflect the locally durable write immediately. Cloud writes may remain
     // pending until connectivity returns, but that must not block completion UI.
-    const replacedSession = sessions.find(session => session.id === newId);
+    const replacedSession = hotSessionsRef.current.find((session) => session.id === newId);
     deletedIdsRef.current.delete(newId);
-    hotSessionsRef.current = [newSession, ...hotSessionsRef.current.filter(s => s.id !== newId)];
-    setSessions(previous => {
-      const updated = [newSession, ...previous.filter(s => s.id !== newId)];
-      localCache.set(uid, "focusSessions", hotSessionsRef.current);
-      return updated;
-    });
+    hotSessionsRef.current = [newSession, ...hotSessionsRef.current.filter((s) => s.id !== newId)];
+    localCache.set(uid, "focusSessions", hotSessionsRef.current);
+    setSessions((previous) => [newSession, ...previous.filter((s) => s.id !== newId)]);
 
     try {
       await setDoc(docRef, newSession);
     } catch (error) {
-      hotSessionsRef.current = replacedSession
-        ? [replacedSession, ...hotSessionsRef.current.filter(s => s.id !== newId)]
-        : hotSessionsRef.current.filter(s => s.id !== newId);
-      setSessions(previous => {
-        const withoutFailedWrite = previous.filter(session => session.id !== newId);
-        const updated = replacedSession ? [replacedSession, ...withoutFailedWrite] : withoutFailedWrite;
-        localCache.set(uid, "focusSessions", hotSessionsRef.current);
-        return updated;
-      });
+      hotSessionsRef.current = rollbackOptimisticFocusSession(
+        hotSessionsRef.current,
+        newId,
+        nowIso,
+        replacedSession,
+      );
+      localCache.set(uid, "focusSessions", hotSessionsRef.current);
+      setSessions((previous) =>
+        rollbackOptimisticFocusSession(previous, newId, nowIso, replacedSession),
+      );
       throw error;
     }
 
@@ -482,13 +482,10 @@ function useFocusSessionsState() {
     });
     await updateDoc(docRef, payload);
 
-    hotSessionsRef.current = hotSessionsRef.current.map(s => s.id === sessionId ? { ...s, ...payload } : s);
-    archiveSessionsRef.current = archiveSessionsRef.current.map(s => s.id === sessionId ? { ...s, ...payload } : s);
-    setSessions(previous => {
-      const updated = previous.map(s => s.id === sessionId ? { ...s, ...payload } : s);
-      localCache.set(uid, "focusSessions", hotSessionsRef.current);
-      return updated;
-    });
+    hotSessionsRef.current = hotSessionsRef.current.map((s) => s.id === sessionId ? { ...s, ...payload } : s);
+    archiveSessionsRef.current = archiveSessionsRef.current.map((s) => s.id === sessionId ? { ...s, ...payload } : s);
+    localCache.set(uid, "focusSessions", hotSessionsRef.current);
+    setSessions((previous) => previous.map((s) => s.id === sessionId ? { ...s, ...payload } : s));
   };
 
   const deleteSession = async (sessionId: string): Promise<void> => {
@@ -498,13 +495,10 @@ function useFocusSessionsState() {
     await deleteDoc(docRef);
 
     deletedIdsRef.current.add(sessionId);
-    hotSessionsRef.current = hotSessionsRef.current.filter(s => s.id !== sessionId);
-    archiveSessionsRef.current = archiveSessionsRef.current.filter(s => s.id !== sessionId);
-    setSessions(previous => {
-      const updated = previous.filter(s => s.id !== sessionId);
-      localCache.set(uid, "focusSessions", hotSessionsRef.current);
-      return updated;
-    });
+    hotSessionsRef.current = hotSessionsRef.current.filter((s) => s.id !== sessionId);
+    archiveSessionsRef.current = archiveSessionsRef.current.filter((s) => s.id !== sessionId);
+    localCache.set(uid, "focusSessions", hotSessionsRef.current);
+    setSessions((previous) => previous.filter((s) => s.id !== sessionId));
   };
 
   const getSessionsForDate = (dateId: string): FocusSession[] => {
@@ -615,27 +609,18 @@ function useFocusSessionsState() {
 
     hotSessionsRef.current = applyPatch(hotSessionsRef.current);
     archiveSessionsRef.current = applyPatch(archiveSessionsRef.current);
-    setSessions((previous) => {
-      const updated = applyPatch(previous);
-      localCache.set(uid, "focusSessions", hotSessionsRef.current);
-      return updated;
-    });
+    localCache.set(uid, "focusSessions", hotSessionsRef.current);
+    setSessions((previous) => applyPatch(previous));
 
     return uniqueIds.length;
   }, [uid]);
 
   const habitCredits = useMemo(() => focusHabitCredits(sessions, settings.dayBoundaryHour), [sessions, settings.dayBoundaryHour]);
 
-  return {
-    workspaceUid: uid,
-    sessions,
-    habitCredits,
-    loading,
-    hasFullHistory,
-    loadingHistory,
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
     acquireFullHistory,
     subscribeToSessionRange,
-    error,
     addSession,
     editSession,
     deleteSession,
@@ -643,9 +628,30 @@ function useFocusSessionsState() {
     getSessionsForDate,
     getFocusSecondsForTask,
     getFocusSecondsForGoal,
-    todayFocusSeconds,
     exportData,
   };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  return useMemo(() => ({
+    workspaceUid: uid,
+    sessions,
+    habitCredits,
+    loading,
+    hasFullHistory,
+    loadingHistory,
+    acquireFullHistory: getAction('acquireFullHistory') as typeof acquireFullHistory,
+    subscribeToSessionRange: getAction('subscribeToSessionRange') as typeof subscribeToSessionRange,
+    error,
+    addSession: getAction('addSession') as typeof addSession,
+    editSession: getAction('editSession') as typeof editSession,
+    deleteSession: getAction('deleteSession') as typeof deleteSession,
+    assignCategoryToSessions: getAction('assignCategoryToSessions') as typeof assignCategoryToSessions,
+    getSessionsForDate: getAction('getSessionsForDate') as typeof getSessionsForDate,
+    getFocusSecondsForTask: getAction('getFocusSecondsForTask') as typeof getFocusSecondsForTask,
+    getFocusSecondsForGoal: getAction('getFocusSecondsForGoal') as typeof getFocusSecondsForGoal,
+    todayFocusSeconds,
+    exportData: getAction('exportData') as typeof exportData,
+  }), [uid, sessions, habitCredits, loading, hasFullHistory, loadingHistory, error, todayFocusSeconds, getAction]);
 }
 
 const FocusSessionsContext = createContext<ReturnType<typeof useFocusSessionsState> | null>(null);

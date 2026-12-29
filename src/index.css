@@ -174,10 +174,12 @@ html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]
   border-radius: var(--app-radius-item);
   border: 1px solid hsl(var(--primary) / .42);
   background: hsl(var(--popover) / .9);
-  backdrop-filter: blur(10px);
   box-shadow: 0 12px 28px -12px rgb(0 0 0 / .24), inset 3px 0 hsl(var(--primary));
   padding: .625rem .875rem;
   animation: subtask-pick-bar-float 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html:not(.performance-mode) .tasks-subtask-pick-bar {
+  backdrop-filter: blur(10px);
 }
 @keyframes subtask-pick-bar-float {
   from {

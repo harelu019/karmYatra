@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { createLatestActionMap } from '@/utils/focusLatestActions';
 import {
   collection,
   onSnapshot,
@@ -222,12 +223,8 @@ function useCategoriesState() {
     await persistCategoryDelete(db, uid, sourceId, options);
   };
 
-  return {
-    categories: activeCategories,
-    allCategories: categories,
-    subjects,
-    loading,
-    error,
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
     getCategory,
     addCategory,
     editCategory,
@@ -238,6 +235,24 @@ function useCategoriesState() {
     unassignAndArchiveCategory,
     deleteCategory,
   };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  return useMemo(() => ({
+    categories: activeCategories,
+    allCategories: categories,
+    subjects,
+    loading,
+    error,
+    getCategory: getAction('getCategory') as typeof getCategory,
+    addCategory: getAction('addCategory') as typeof addCategory,
+    editCategory: getAction('editCategory') as typeof editCategory,
+    archiveCategory: getAction('archiveCategory') as typeof archiveCategory,
+    unarchiveCategory: getAction('unarchiveCategory') as typeof unarchiveCategory,
+    reorderCategories: getAction('reorderCategories') as typeof reorderCategories,
+    mergeCategories: getAction('mergeCategories') as typeof mergeCategories,
+    unassignAndArchiveCategory: getAction('unassignAndArchiveCategory') as typeof unassignAndArchiveCategory,
+    deleteCategory: getAction('deleteCategory') as typeof deleteCategory,
+  }), [activeCategories, categories, subjects, loading, error, getAction]);
 }
 
 const CategoriesContext = createContext<ReturnType<typeof useCategoriesState> | null>(null);

@@ -1,11 +1,12 @@
 import { journalFields, journalRatingOutOfFive } from '@/utils/journalMethods';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
 import {
   addDoc,
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -43,6 +44,9 @@ export interface GenerateDigestOptions {
   sourceReflections?: ReflectionEntry[];
 }
 
+export const HOT_REPORTS_LIMIT = 20;
+export const HOT_AI_HISTORY_LIMIT = 25;
+
 export function useAnalysisReports() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
@@ -54,7 +58,18 @@ export function useAnalysisReports() {
   const [aiResponses, setAiResponses] = useState<SavedAiCoachingResponse[]>(cachedAi ?? []);
   const [loading, setLoading] = useState(cachedReports === null);
   const [aiLoading, setAiLoading] = useState(cachedAi === null);
+  const [hasFullHistory, setHasFullHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const acquireFullHistory = useCallback(() => {
+    setHasFullHistory(true);
+  }, []);
+
+  useEffect(() => {
+    setHasFullHistory(false);
+    setLoadingHistory(false);
+  }, [uid]);
 
   useEffect(() => {
     if (!uid) {
@@ -62,29 +77,40 @@ export function useAnalysisReports() {
       setAiResponses([]);
       setLoading(false);
       setAiLoading(false);
+      setHasFullHistory(false);
+      setLoadingHistory(false);
       return;
     }
 
     const freshCached = localCache.get<SavedAnalysisReport[]>(uid, 'analysisReports');
-    if (freshCached !== null) {
+    if (freshCached !== null && !hasFullHistory) {
       setReports(freshCached);
       setLoading(false);
-    } else {
+    } else if (!hasFullHistory) {
       setReports([]);
       setLoading(true);
     }
 
     const freshAiCached = localCache.get<SavedAiCoachingResponse[]>(uid, 'analysisHistory');
-    if (freshAiCached !== null) {
+    if (freshAiCached !== null && !hasFullHistory) {
       setAiResponses(freshAiCached);
       setAiLoading(false);
-    } else {
+    } else if (!hasFullHistory) {
       setAiResponses([]);
       setAiLoading(true);
     }
 
+    if (hasFullHistory) setLoadingHistory(true);
+    let reportsSettled = false;
+    let aiSettled = false;
+    const maybeDoneHistory = () => {
+      if (hasFullHistory && reportsSettled && aiSettled) setLoadingHistory(false);
+    };
+
     const reportsRef = collection(db, 'users', uid, 'analysisReports');
-    const reportsQuery = query(reportsRef, orderBy('timestamp', 'desc'));
+    const reportsQuery = hasFullHistory
+      ? query(reportsRef, orderBy('timestamp', 'desc'))
+      : query(reportsRef, orderBy('timestamp', 'desc'), limit(HOT_REPORTS_LIMIT));
 
     const unsubReports = onSnapshot(
       reportsQuery,
@@ -94,19 +120,25 @@ export function useAnalysisReports() {
           ...(docSnap.data() as Omit<SavedAnalysisReport, 'id'>),
         }));
         setReports(fetched);
-        localCache.set(uid, 'analysisReports', fetched.slice(0, 20));
+        localCache.set(uid, 'analysisReports', fetched.slice(0, HOT_REPORTS_LIMIT));
         setLoading(false);
         setError(null);
+        reportsSettled = true;
+        maybeDoneHistory();
       },
       (err) => {
         console.error('[useAnalysisReports] Firestore reports listener error:', err);
         setError('Failed to load analysis reports.');
         setLoading(false);
+        reportsSettled = true;
+        maybeDoneHistory();
       },
     );
 
     const historyRef = collection(db, 'users', uid, 'analysisHistory');
-    const historyQuery = query(historyRef, orderBy('createdAt', 'desc'));
+    const historyQuery = hasFullHistory
+      ? query(historyRef, orderBy('createdAt', 'desc'))
+      : query(historyRef, orderBy('createdAt', 'desc'), limit(HOT_AI_HISTORY_LIMIT));
 
     const unsubAi = onSnapshot(
       historyQuery,
@@ -116,12 +148,16 @@ export function useAnalysisReports() {
           ...(docSnap.data() as Omit<SavedAiCoachingResponse, 'id'>),
         }));
         setAiResponses(fetched);
-        localCache.set(uid, 'analysisHistory', fetched.slice(0, 25));
+        localCache.set(uid, 'analysisHistory', fetched.slice(0, HOT_AI_HISTORY_LIMIT));
         setAiLoading(false);
+        aiSettled = true;
+        maybeDoneHistory();
       },
       (err) => {
         console.warn('[useAnalysisReports] AI coaching history listener error:', err);
         setAiLoading(false);
+        aiSettled = true;
+        maybeDoneHistory();
       },
     );
 
@@ -129,7 +165,7 @@ export function useAnalysisReports() {
       unsubReports();
       unsubAi();
     };
-  }, [uid]);
+  }, [uid, hasFullHistory]);
 
   const deleteReport = async (reportId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
@@ -287,6 +323,9 @@ ${responses.length ? responses.join('\n') : '- No responses recorded.'}
     aiResponses,
     loading,
     aiLoading,
+    hasFullHistory,
+    loadingHistory,
+    acquireFullHistory,
     error,
     saveReport,
     deleteReport,

@@ -26,7 +26,7 @@ function AppShell() {
       startupScreen?.update(getStartupProgress());
       startupScreen?.requestHide();
     }
-  });
+  }, [startupStatus]);
   const settingsRefreshActivity = useRef<{ handle: BackgroundActivityHandle; workspaceKey: string } | null>(null);
 
   useEffect(() => {

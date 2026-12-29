@@ -14,6 +14,8 @@ import {
 } from '@/utils/taskHierarchy';
 import { useActivityDay } from "./useActivityDay";
 import { useOptionalDayCycle } from "./useDayCycle";
+import { reportNonFatal } from "@/lib/diagnostics";
+import { createLatestActionMap } from '@/utils/focusLatestActions';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
@@ -1599,7 +1601,7 @@ function useTasksState(): UseTasksReturn {
               });
               count += 1;
             }
-            if (count > 0) await batch.commit().catch(() => {});
+            if (count > 0) await batch.commit().catch((err) => reportNonFatal('useTasks.resolveTemplatesOffline', err));
           }
           continue;
         }
@@ -1724,38 +1726,21 @@ function useTasksState(): UseTasksReturn {
     return () => { cancelled = true; };
   }, [loading, storedTasks, uid]);
 
-  return {
-    allTasks,
-    storedTasks,
-    trashedTasks,
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
     getTaskById,
     prepareTaskForFocus,
     editRecurringSeries,
     moveTaskDate,
     restoreTask,
     permanentlyDeleteTask,
-    canUndoTaskAction: undoCount > 0,
-    canRedoTaskAction: redoCount > 0,
     redoLastTaskAction,
     undoLastTaskAction,
     editTaskRecurrence,
     getTasksForDate,
     getTasksForDates,
     getTasksForSegment,
-    todayTasks,
-    pastTasks,
-    futureTasks,
-    overdueTasks,
-    upcomingTasks,
-    noEstimateTasks,
-    droppedTasks,
-    recentFinishedTasks,
-    taskTemplates,
-    loading,
-    hasFullHistory,
-    loadingHistory,
     acquireFullHistory,
-    error,
     addTask,
     addTaskWithSubtasks,
     duplicateTask,
@@ -1789,6 +1774,96 @@ function useTasksState(): UseTasksReturn {
     addTaskFromTemplate,
     deleteTaskTemplate,
   };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  const canUndoTaskAction = undoCount > 0;
+  const canRedoTaskAction = redoCount > 0;
+
+  return useMemo(() => ({
+    allTasks,
+    storedTasks,
+    trashedTasks,
+    getTaskById: getAction('getTaskById') as typeof getTaskById,
+    prepareTaskForFocus: getAction('prepareTaskForFocus') as typeof prepareTaskForFocus,
+    editRecurringSeries: getAction('editRecurringSeries') as typeof editRecurringSeries,
+    moveTaskDate: getAction('moveTaskDate') as typeof moveTaskDate,
+    restoreTask: getAction('restoreTask') as typeof restoreTask,
+    permanentlyDeleteTask: getAction('permanentlyDeleteTask') as typeof permanentlyDeleteTask,
+    canUndoTaskAction,
+    canRedoTaskAction,
+    redoLastTaskAction: getAction('redoLastTaskAction') as typeof redoLastTaskAction,
+    undoLastTaskAction: getAction('undoLastTaskAction') as typeof undoLastTaskAction,
+    editTaskRecurrence: getAction('editTaskRecurrence') as typeof editTaskRecurrence,
+    getTasksForDate: getAction('getTasksForDate') as typeof getTasksForDate,
+    getTasksForDates: getAction('getTasksForDates') as typeof getTasksForDates,
+    getTasksForSegment: getAction('getTasksForSegment') as typeof getTasksForSegment,
+    todayTasks,
+    pastTasks,
+    futureTasks,
+    overdueTasks,
+    upcomingTasks,
+    noEstimateTasks,
+    droppedTasks,
+    recentFinishedTasks,
+    taskTemplates,
+    loading,
+    hasFullHistory,
+    loadingHistory,
+    acquireFullHistory: getAction('acquireFullHistory') as typeof acquireFullHistory,
+    error,
+    addTask: getAction('addTask') as typeof addTask,
+    addTaskWithSubtasks: getAction('addTaskWithSubtasks') as typeof addTaskWithSubtasks,
+    duplicateTask: getAction('duplicateTask') as typeof duplicateTask,
+    editTask: getAction('editTask') as typeof editTask,
+    reorderTasks: getAction('reorderTasks') as typeof reorderTasks,
+    reorderSubtasks: getAction('reorderSubtasks') as typeof reorderSubtasks,
+    nestTaskAsSubtask: getAction('nestTaskAsSubtask') as typeof nestTaskAsSubtask,
+    unnestAndReorderTask: getAction('unnestAndReorderTask') as typeof unnestAndReorderTask,
+    promoteTasksToTopForDate: getAction('promoteTasksToTopForDate') as typeof promoteTasksToTopForDate,
+    recordUndoSideEffect: getAction('recordUndoSideEffect') as typeof recordUndoSideEffect,
+    setTaskQuadrant: getAction('setTaskQuadrant') as typeof setTaskQuadrant,
+    toggleTaskStatus: getAction('toggleTaskStatus') as typeof toggleTaskStatus,
+    setTaskStatus: getAction('setTaskStatus') as typeof setTaskStatus,
+    deleteTask: getAction('deleteTask') as typeof deleteTask,
+    assignTaskToTodaySegment: getAction('assignTaskToTodaySegment') as typeof assignTaskToTodaySegment,
+    toggleSubtask: getAction('toggleSubtask') as typeof toggleSubtask,
+    addSubtask: getAction('addSubtask') as typeof addSubtask,
+    deleteSubtask: getAction('deleteSubtask') as typeof deleteSubtask,
+    reorderChecklistItems: getAction('reorderChecklistItems') as typeof reorderChecklistItems,
+    promoteChecklistItem: getAction('promoteChecklistItem') as typeof promoteChecklistItem,
+    skipRecurrenceOccurrence: getAction('skipRecurrenceOccurrence') as typeof skipRecurrenceOccurrence,
+    bulkEditTasks: getAction('bulkEditTasks') as typeof bulkEditTasks,
+    bulkSetStatus: getAction('bulkSetStatus') as typeof bulkSetStatus,
+    bulkMoveDate: getAction('bulkMoveDate') as typeof bulkMoveDate,
+    bulkSetCategory: getAction('bulkSetCategory') as typeof bulkSetCategory,
+    bulkLinkSegment: getAction('bulkLinkSegment') as typeof bulkLinkSegment,
+    saveBlockWithTaskLinks: getAction('saveBlockWithTaskLinks') as typeof saveBlockWithTaskLinks,
+    bulkDelete: getAction('bulkDelete') as typeof bulkDelete,
+    applyRecurringBlockSuggestion: getAction('applyRecurringBlockSuggestion') as typeof applyRecurringBlockSuggestion,
+    saveTaskAsTemplate: getAction('saveTaskAsTemplate') as typeof saveTaskAsTemplate,
+    addTaskFromTemplate: getAction('addTaskFromTemplate') as typeof addTaskFromTemplate,
+    deleteTaskTemplate: getAction('deleteTaskTemplate') as typeof deleteTaskTemplate,
+  }), [
+    allTasks,
+    storedTasks,
+    trashedTasks,
+    canUndoTaskAction,
+    canRedoTaskAction,
+    todayTasks,
+    pastTasks,
+    futureTasks,
+    overdueTasks,
+    upcomingTasks,
+    noEstimateTasks,
+    droppedTasks,
+    recentFinishedTasks,
+    taskTemplates,
+    loading,
+    hasFullHistory,
+    loadingHistory,
+    error,
+    getAction,
+  ]);
 }
 
 const TasksContext = createContext<ReturnType<typeof useTasksState> | null>(null);

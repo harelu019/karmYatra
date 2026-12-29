@@ -9,13 +9,14 @@ import { resolveHabitLibrary, resolveHabitsForDate, type HabitLibraryRecords } f
 import { useActivityDay } from './useActivityDay';
 import { useOptionalDayCycle } from './useDayCycle';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Timestamp, arrayUnion, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
+import { Timestamp, arrayUnion, doc, documentId, getDoc, getDocs, collection, FieldPath, onSnapshot, query, setDoc, where, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import { getLocalTodayId } from '../utils/localDate';
 import { coerceHabitDefinition } from '../utils/habitNormalization';
 import { createDefaultSystemHabits, isSystemHabit } from '../utils/dayScheduleTiming';
+import { reportNonFatal } from '@/lib/diagnostics';
 import type {
   DailyHabits,
   DayTemplate,
@@ -122,44 +123,88 @@ export function getTodayId(): string {
   return getLocalTodayId();
 }
 
-/** Reads segment blocks for a visible calendar range without instantiating one hook per day. */
+/** Reads segment blocks for a visible calendar range via one bounded range listener. */
 export function useScheduleSegments(dateIds: string[]): Record<string, TimeSegment[]> {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
   const dateKey = [...new Set(dateIds)].sort().join('|');
-  const uniqueDateIds = useMemo(() => [...new Set(dateIds)], [dateKey]);
+  const sortedUniqueDates = useMemo(() => (dateKey ? dateKey.split('|') : []), [dateKey]);
   const cacheKey = `habits:schedule:${dateKey}` as const;
   const cached = uid && dateKey ? localCache.get<Record<string, TimeSegment[]>>(uid, cacheKey) : null;
   const [segmentsByDate, setSegmentsByDate] = useState<Record<string, TimeSegment[]>>(cached ?? {});
 
   useEffect(() => {
-    if (!uid || uniqueDateIds.length === 0) {
+    if (!uid || sortedUniqueDates.length === 0) {
       setSegmentsByDate({});
       return;
     }
 
     const currentCache = localCache.get<Record<string, TimeSegment[]>>(uid, cacheKey) ?? {};
     setSegmentsByDate(currentCache);
-    const next = { ...currentCache };
-    const unsubscribers = uniqueDateIds.map((dateId) => onSnapshot(
-      doc(db, 'users', uid, 'dailyHabits', dateId),
-      (snapshot) => {
-        const raw = snapshot.data()?.segments;
-        const safeSegments = Array.isArray(raw)
-          ? raw.filter((item): item is TimeSegment => Boolean(
-              item && typeof item === 'object' && typeof item.id === 'string' &&
-              typeof item.name === 'string' && typeof item.startTime === 'string' &&
-              typeof item.endTime === 'string'
-            ))
-          : [];
-        next[dateId] = safeSegments;
-        setSegmentsByDate({ ...next });
-        localCache.set(uid, cacheKey, next);
-      },
-      (error) => console.warn(`[useScheduleSegments] Could not load ${dateId}`, error)
-    ));
+    const requested = new Set(sortedUniqueDates);
+    const minDate = sortedUniqueDates[0];
+    const maxDate = sortedUniqueDates[sortedUniqueDates.length - 1];
+    let pendingFlush = false;
+    let active = true;
+    let latest: Record<string, TimeSegment[]> = { ...currentCache };
 
-    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+    const scheduleFlush = () => {
+      if (pendingFlush || !active) return;
+      pendingFlush = true;
+      queueMicrotask(() => {
+        pendingFlush = false;
+        if (!active) return;
+        const snapshotCopy = { ...latest };
+        setSegmentsByDate(snapshotCopy);
+        localCache.set(uid, cacheKey, snapshotCopy);
+      });
+    };
+
+    const parseSafeSegments = (raw: unknown): TimeSegment[] => (
+      Array.isArray(raw)
+        ? raw.filter((item): item is TimeSegment => Boolean(
+            item && typeof item === 'object' && typeof item.id === 'string' &&
+            typeof item.name === 'string' && typeof item.startTime === 'string' &&
+            typeof item.endTime === 'string'
+          ))
+        : []
+    );
+
+    // Single-day requests stay on doc() for minimal overhead; multi-day ranges use one range query.
+    if (sortedUniqueDates.length === 1) {
+      const dateId = sortedUniqueDates[0];
+      const unsubscribe = onSnapshot(
+        doc(db, 'users', uid, 'dailyHabits', dateId),
+        (snapshot) => {
+          latest = { ...latest, [dateId]: parseSafeSegments(snapshot.data()?.segments) };
+          scheduleFlush();
+        },
+        (error) => console.warn(`[useScheduleSegments] Could not load ${dateId}`, error),
+      );
+      return () => { active = false; unsubscribe(); };
+    }
+
+    const rangeQuery = query(
+      collection(db, 'users', uid, 'dailyHabits'),
+      where(documentId(), '>=', minDate),
+      where(documentId(), '<=', maxDate),
+    );
+    const unsubscribe = onSnapshot(
+      rangeQuery,
+      (snapshot) => {
+        const next: Record<string, TimeSegment[]> = {};
+        for (const id of sortedUniqueDates) next[id] = [];
+        for (const docSnap of snapshot.docs) {
+          if (!requested.has(docSnap.id)) continue;
+          next[docSnap.id] = parseSafeSegments(docSnap.data()?.segments);
+        }
+        latest = next;
+        scheduleFlush();
+      },
+      (error) => console.warn(`[useScheduleSegments] Could not load range ${minDate}..${maxDate}`, error),
+    );
+
+    return () => { active = false; unsubscribe(); };
   }, [uid, cacheKey, dateKey]);
 
   return segmentsByDate;
@@ -737,7 +782,9 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     const defaults = createDefaultSystemHabits(todayId, new Date().toISOString());
     const missing = Object.entries(defaults).filter(([id]) => !habitDefinitions[id]);
     if (missing.length === 0) {
-      void setDoc(doc(db, 'users', uid, 'habitTemplates', 'main'), { systemHabitsSeeded: true }, { merge: true }).catch(() => {});
+      void setDoc(doc(db, 'users', uid, 'habitTemplates', 'main'), { systemHabitsSeeded: true }, { merge: true }).catch((err) => {
+        reportNonFatal('useHabits.markSystemHabitsSeeded', err);
+      });
       return;
     }
     const cleanedMissing = Object.fromEntries(

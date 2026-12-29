@@ -1,4 +1,5 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createLatestActionMap } from '@/utils/focusLatestActions';
 import { format, subDays } from "date-fns";
 import {
   collection, doc, getDoc, getFullCollectionQuery, limit, onSnapshot, setDoc, query, orderBy, where,
@@ -316,22 +317,33 @@ function useReflectionsState() {
     [visibleReflections]
   );
 
-  return {
+  const actionsRef = useRef<Record<string, unknown>>({});
+  actionsRef.current = {
+    loadOlderEntries,
+    loadReflectionByDate,
+    releasePagedHistory,
+    acquireFullHistory,
+    saveReflection,
+    getReflectionByDate,
+  };
+  const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
+
+  return useMemo(() => ({
     reflections: visibleReflections,
     isLoaded,
     isFetching,
     hasFullHistory,
     hasOlderEntries,
     loadingOlderEntries,
-    loadOlderEntries,
-    loadReflectionByDate,
-    releasePagedHistory,
+    loadOlderEntries: getAction('loadOlderEntries') as typeof loadOlderEntries,
+    loadReflectionByDate: getAction('loadReflectionByDate') as typeof loadReflectionByDate,
+    releasePagedHistory: getAction('releasePagedHistory') as typeof releasePagedHistory,
     loadingHistory,
-    acquireFullHistory,
+    acquireFullHistory: getAction('acquireFullHistory') as typeof acquireFullHistory,
     error,
-    saveReflection,
-    getReflectionByDate,
-  };
+    saveReflection: getAction('saveReflection') as typeof saveReflection,
+    getReflectionByDate: getAction('getReflectionByDate') as typeof getReflectionByDate,
+  }), [visibleReflections, isLoaded, isFetching, hasFullHistory, hasOlderEntries, loadingOlderEntries, loadingHistory, error, getAction]);
 }
 
 const ReflectionsContext = createContext<ReturnType<typeof useReflectionsState> | null>(null);

@@ -27,6 +27,7 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
+import { reportNonFatal } from "@/lib/diagnostics";
 import { useDraftJournal } from "@/hooks/useDraftJournal";
 import { useUnifiedJournal } from "@/hooks/useUnifiedJournal";
 import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
@@ -716,7 +717,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         const candidateIds = new Set(tomorrowPriorityCandidates.map((task) => task.id));
         const pruned = selectedTomorrowPriorities.filter((id) => candidateIds.has(id));
         if (pruned.length !== selectedTomorrowPriorities.length) {
-          await setTopPrioritiesForDate(tomorrowId, pruned).catch(() => {});
+          await setTopPrioritiesForDate(tomorrowId, pruned).catch((err) => {
+            reportNonFatal('EndDayModal.pruneTomorrowPriorities', err);
+          });
         }
       }
       const savedFocusQueue = captureFocusQueueSnapshot(activeSession, new Date().toISOString());
