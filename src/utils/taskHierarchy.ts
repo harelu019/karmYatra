@@ -163,7 +163,7 @@ export function resolveEffectiveTaskMetadata(
     ownEstimatedMinutes: estimate.ownEstimatedMinutes,
     subtasksEstimatedMinutes: estimate.subtasksEstimatedMinutes,
     effectiveEstimatedMinutes: estimate.effectiveEstimatedMinutes,
-    childCount: children.filter((child) => !child.deletedAt && !child.purged).length,
+    childCount: children.filter((child) => !child.deletedAt && !child.purged && child.status !== 'dropped').length,
   };
 }
 

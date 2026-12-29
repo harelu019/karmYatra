@@ -232,11 +232,15 @@ export function GlobalShortcuts() {
     disarm();
     taskAnchor.current = null;
     const main = document.getElementById('workspace-main');
-    let lastValidTarget: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const isMeaningfulTarget = (el: unknown): el is HTMLElement =>
+      el instanceof HTMLElement && el !== document.body && el !== document.documentElement;
+    let lastValidTarget: HTMLElement | null = isMeaningfulTarget(document.activeElement) ? document.activeElement : null;
     const remember = (event: FocusEvent) => {
       const element = event.target;
-      if (element instanceof HTMLElement) {
+      if (isMeaningfulTarget(element)) {
         lastValidTarget = element;
+      } else {
+        lastValidTarget = null;
       }
       if (main && element instanceof HTMLElement && main.contains(element) && element.hasAttribute('data-keyboard-item')) {
         taskAnchor.current = element;
@@ -301,7 +305,11 @@ export function GlobalShortcuts() {
           checkOrphanedFocus();
           return;
         }
-        if (document.activeElement === document.body && lastValidTarget === null) {
+        if (!isMeaningfulTarget(document.activeElement)) {
+          lastValidTarget = null;
+          stopObservingIfIdle();
+        } else if (lastValidTarget && !lastValidTarget.isConnected) {
+          lastValidTarget = isMeaningfulTarget(document.activeElement) ? document.activeElement : null;
           stopObservingIfIdle();
         }
       });

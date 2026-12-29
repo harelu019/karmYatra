@@ -1378,6 +1378,7 @@ export default function TasksPage() {
             <TaskBulkDrawer
               presenceState={state}
               tasks={selectedTasks}
+              allTasks={tasks.allTasks}
               categories={categories}
               goals={goals}
               ready={canBulkAct}

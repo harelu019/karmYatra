@@ -10,6 +10,7 @@ import {
   getPriorityFamilyRank,
   orderPriorityTasksWithSubtasks,
 } from '@/utils/startDayPriorities';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from '@/utils/taskHierarchy';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { toast } from '@/lib/toast';
 
@@ -58,12 +59,21 @@ export function TomorrowPrioritiesPicker({
     () => new Map(tasks.map((task) => [task.id, task])),
     [tasks],
   );
+  const childrenByParentId = React.useMemo(
+    () => buildActiveChildrenMap(tasks),
+    [tasks],
+  );
+  const hasAnySubtask = React.useMemo(
+    () => tasks.some((task) => Boolean(task.parentTaskId)),
+    [tasks],
+  );
   const filteredTasks = React.useMemo(
     () =>
       filterPriorityTasksByTitleAndCategory(
         tasks,
         searchQuery,
         (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
+        tasks,
       ),
     [tasks, searchQuery, categoryById],
   );
@@ -142,6 +152,11 @@ export function TomorrowPrioritiesPicker({
               </span>
             )}
           </div>
+          {hasAnySubtask && (
+            <p className="text-[11px] text-muted-foreground">
+              Selecting a subtask includes its parent task and sibling subtasks as one priority.
+            </p>
+          )}
           {filteredTasks.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/60 bg-muted/15 px-3.5 py-3 text-xs text-muted-foreground">
               <span>No tasks match “{searchQuery.trim()}”.</span>
@@ -158,11 +173,17 @@ export function TomorrowPrioritiesPicker({
               {orderedRows.map(({ task, depth, childCount }) => {
                 const familyRank = getPriorityFamilyRank(selectedPriorities, task.id, tasks);
                 const isSelected = familyRank !== null;
-                const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                const parentForMeta = task.parentTaskId ? tasksById.get(task.parentTaskId) : undefined;
+                const effectiveCategoryId = parentForMeta ? parentForMeta.categoryId : task.categoryId;
+                const category = effectiveCategoryId ? categoryById.get(effectiveCategoryId) : undefined;
                 const isCarried = Boolean(carriedTaskIds?.has(task.id));
                 const orphanParentTitle = depth === 0 && task.parentTaskId
-                  ? tasksById.get(task.parentTaskId)?.title
+                  ? parentForMeta?.title
                   : undefined;
+                const effectiveEstimate = computeEffectiveEstimateMinutes(
+                  task,
+                  childrenByParentId.get(task.id) ?? [],
+                ).effectiveEstimatedMinutes;
                 return (
                   <div
                     key={task.id}
@@ -216,9 +237,9 @@ export function TomorrowPrioritiesPicker({
                             {formatTaskTime(task.scheduledTime)}
                           </span>
                         )}
-                        {typeof task.estimatedMinutes === 'number' && task.estimatedMinutes > 0 && (
+                        {effectiveEstimate > 0 && (
                           <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                            ~{task.estimatedMinutes}m
+                            ~{effectiveEstimate}m
                           </span>
                         )}
                         {isSelected && familyRank !== null && (

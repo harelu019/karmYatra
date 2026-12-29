@@ -11,7 +11,7 @@ export function ChillNotesPill({ notes, onChange, immersive = false }: {
   const [draft, setDraft] = useState<string | null>(null);
   const shortcuts = useFocusToolShortcuts(immersive, [{ id: 'focus:notes', focusSelector: 'textarea' }]);
   return <AnchoredToolPanel {...shortcuts} label="Session notes & remarks" immersive={immersive}
-    trigger={<><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</>}>
+    trigger={<><NotebookPen aria-hidden="true" className="size-3.5 shrink-0" /><span className="focus-utility-pill-label truncate">Session notes &amp; remarks</span></>}>
     <textarea aria-label="Session notes and remarks" rows={4} maxLength={5000} value={draft ?? notes}
       onChange={event => { const value = event.target.value; setDraft(value); onChange(value); }} onBlur={() => setDraft(null)}
       className="app-control w-full resize-y rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary"

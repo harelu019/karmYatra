@@ -27,11 +27,11 @@ export function UntrackedTimeReminder() {
   const { activeSession, pendingFocusRecords, chill, remoteChill, getChill } = useFocusTimer();
   const { sessions: chillSessions } = useChillSessions();
   const { sessions } = useFocusSessions();
-  const { todayRecord, currentDayState } = useDayCycle();
+  const { activeDayRecord, currentDayState } = useDayCycle();
   const immersiveActive = useImmersiveActive();
-  const isDayActive = currentDayState === 'open' || Boolean(todayRecord?.startedAt && !todayRecord?.endedAt);
-  const actualStartMs = todayRecord?.startedAt ? Date.parse(todayRecord.startedAt) : null;
-  const actualEndMs = todayRecord?.endedAt ? Date.parse(todayRecord.endedAt) : null;
+  const isDayActive = currentDayState === 'open' || Boolean(activeDayRecord?.startedAt && !activeDayRecord?.endedAt);
+  const actualStartMs = activeDayRecord?.startedAt ? Date.parse(activeDayRecord.startedAt) : null;
+  const actualEndMs = activeDayRecord?.endedAt ? Date.parse(activeDayRecord.endedAt) : null;
   const running = activeSession?.status === 'running' || Boolean(chill || remoteChill);
   const enabled = settings.untrackedReminderEnabled;
   const [savedIdleSince, setSavedIdleSince] = useState(() => readUntrackedIdleSince(uid));

@@ -456,7 +456,9 @@ function useFocusSessionsState() {
     if (!uid) throw new Error("User not authenticated");
 
     const docRef = doc(db, "users", uid, "focusSessions", sessionId);
-    const existing = sessions.find((session) => session.id === sessionId);
+    const existing =
+      hotSessionsRef.current.find((session) => session.id === sessionId)
+      ?? archiveSessionsRef.current.find((session) => session.id === sessionId);
     const merged = { ...existing, ...edits };
     const cycleCountChanged = "completed" in edits || "isManual" in edits;
     const focusCyclesCompleted = edits.focusCyclesCompleted === undefined && cycleCountChanged

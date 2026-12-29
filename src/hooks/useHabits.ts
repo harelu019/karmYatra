@@ -184,6 +184,30 @@ export function useScheduleSegments(dateIds: string[]): Record<string, TimeSegme
       return () => { active = false; unsubscribe(); };
     }
 
+    const spanMs = Date.parse(`${maxDate}T12:00:00Z`) - Date.parse(`${minDate}T12:00:00Z`);
+    const spanDays = Number.isFinite(spanMs) ? Math.round(spanMs / 86_400_000) + 1 : 0;
+    const isSparseWideSpan = spanDays > 45 && sortedUniqueDates.length * 2 < spanDays;
+
+    if (isSparseWideSpan) {
+      const next: Record<string, TimeSegment[]> = {};
+      for (const id of sortedUniqueDates) next[id] = [];
+      latest = next;
+      const unsubscribers = sortedUniqueDates.map((dateId) =>
+        onSnapshot(
+          doc(db, 'users', uid, 'dailyHabits', dateId),
+          (snapshot) => {
+            latest = { ...latest, [dateId]: parseSafeSegments(snapshot.data()?.segments) };
+            scheduleFlush();
+          },
+          (error) => console.warn(`[useScheduleSegments] Could not load ${dateId}`, error),
+        ),
+      );
+      return () => {
+        active = false;
+        unsubscribers.forEach((unsub) => unsub());
+      };
+    }
+
     const rangeQuery = query(
       collection(db, 'users', uid, 'dailyHabits'),
       where(documentId(), '>=', minDate),

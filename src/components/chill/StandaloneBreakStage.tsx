@@ -25,7 +25,7 @@ export function StandaloneBreakStage() {
     </div>
     {!chill && timer.breakStartBlockedReason && <p role="status" className="text-xs">{timer.breakStartBlockedReason}</p>}
     {!chill && !timer.breakStartBlockedReason && timer.breakStartError && <p role="alert" className="text-xs">{timer.breakStartError}</p>}
-    <div className="flex flex-wrap items-center justify-center gap-2">
+    <div className="focus-utility-row flex flex-wrap items-center justify-center gap-2">
       <AmbientSoundPill immersive kind="break" />
       <ChillAlertControl immersive />
       {chill && <ChillNotesPill key={chill.id} notes={chill.notes} onChange={timer.updateChillNotes} immersive />}

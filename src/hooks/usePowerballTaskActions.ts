@@ -7,6 +7,7 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useTasks } from '@/hooks/useTasks';
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { isUnscheduledTask, shiftTaskDate } from '@/utils/taskLists';
+import { getPriorityFamilyMemberIds } from '@/utils/startDayPriorities';
 import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import { toast } from '@/lib/toast';
 
@@ -136,8 +137,9 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
         const prevTop = [...(existingRecord?.topPriorities ?? [])];
 
         if (level === 'clear') {
-          if (prevTop.includes(taskId)) {
-            const nextTop = prevTop.filter((id) => id !== taskId);
+          const familySet = new Set(getPriorityFamilyMemberIds(api.allTasks, taskId).memberIds);
+          if (prevTop.some((id) => familySet.has(id))) {
+            const nextTop = prevTop.filter((id) => !familySet.has(id));
             await saveDayPriorities(targetDate, nextTop, { skipAutoPromote: true });
             api.recordUndoSideEffect('Removed day priority', {
               undo: () => saveDayPriorities(targetDate, prevTop, { skipAutoPromote: true }),

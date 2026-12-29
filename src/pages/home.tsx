@@ -177,7 +177,7 @@ export default function HomePage() {
   const { categories } = useCategories();
   const { goals } = useGoals();
   const homeRef = useRef<HTMLDivElement>(null);
-  const { sessions } = useFocusSessions();
+  const { sessions, loading: focusLoading } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill, toggleFocusTask } = useFocusTimer();
   const taskFocusProgress = useTaskFocusProgress();
@@ -390,9 +390,9 @@ export default function HomePage() {
   }, [orderedActiveTasks, selectedCategoryId]);
 
   const blockDayPriorities = useMemo(() => {
-    if (sameBlockDay) return todayRecord?.topPriorities;
+    if (sameBlockDay) return displayDayRecord?.topPriorities ?? todayRecord?.topPriorities;
     return dayRecords.find((record) => record.dateId === blockDateId)?.topPriorities;
-  }, [sameBlockDay, todayRecord?.topPriorities, dayRecords, blockDateId]);
+  }, [sameBlockDay, displayDayRecord?.topPriorities, todayRecord?.topPriorities, dayRecords, blockDateId]);
 
   const blockSourceTasks = useMemo(
     () => (sameBlockDay ? todayTasks : getTasksForDate(blockDateId)),
@@ -1575,8 +1575,9 @@ export default function HomePage() {
         </div>
       </div>
 
-      {!dayLoading && !taskApi.loading && allTasks.length === 0 && sessions.length === 0 && (
+      {!dayLoading && !taskApi.loading && !focusLoading && (
         <GettingStartedCard
+          key={user?.uid ?? 'local'}
           uid={user?.uid ?? ''}
           taskCount={allTasks.length}
           sessionCount={sessions.length}
@@ -1716,7 +1717,7 @@ export default function HomePage() {
               <ul {...taskReorder.handlers} data-subtask-pick-mode={subtaskPick ? 'true' : undefined} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
                 {filteredActiveTasks.map(task => (
                   <TodayTaskItem key={task.id} task={task} completion={completion}
-                    todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
+                    todayPriority={Boolean((displayDayRecord?.topPriorities ?? todayRecord?.topPriorities)?.includes(task.id))}
                     category={categories.find(category => category.id === task.categoryId)}
                     activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                     scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
@@ -1768,7 +1769,7 @@ export default function HomePage() {
                         <TodayTaskItem
                           key={task.id}
                           task={task}
-                          todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
+                          todayPriority={Boolean((displayDayRecord?.topPriorities ?? todayRecord?.topPriorities)?.includes(task.id))}
                           completion={completion}
                           category={category}
                           activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
@@ -2001,6 +2002,7 @@ export default function HomePage() {
           <TaskBulkDrawer
             presenceState={state}
             tasks={selectedTasks}
+            allTasks={allTasks}
             categories={categories}
             goals={goals}
             ready={canBulkAct}
@@ -2103,7 +2105,7 @@ export default function HomePage() {
         isSubtask={Boolean(powerballActiveTask?.parentTaskId)}
         categories={categories}
         hoveredAction={powerballHoveredAction}
-        isTodayPriority={Boolean(powerballActiveId && todayRecord?.topPriorities?.includes(powerballActiveId))}
+        isTodayPriority={Boolean(powerballActiveId && (displayDayRecord?.topPriorities ?? todayRecord?.topPriorities)?.includes(powerballActiveId))}
         currentPriority={powerballActiveTask?.priority}
         currentCategoryId={powerballActiveTask?.categoryId}
       />

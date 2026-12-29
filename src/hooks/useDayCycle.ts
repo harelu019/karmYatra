@@ -129,7 +129,7 @@ function useDayCycleState() {
           for (const intent of intents) {
             if (!current()) break;
             // Conflicts require a fresh review, not an automatic overwrite.
-            if (intent.state !== 'conflict') void retryDayClosure(intent, current).catch(() => {});
+            if (intent.state !== 'conflict') void retryDayClosure(intent, current).catch((err) => reportNonFatal('useDayCycle.retryDayClosure', err));
           }
         }
       } catch {
@@ -167,7 +167,7 @@ function useDayCycleState() {
         intent.createdAt,
       );
     }
-    if (current()) void retryDayClosure(intent, current).catch(() => {});
+    if (current()) void retryDayClosure(intent, current).catch((err) => reportNonFatal('useDayCycle.retryDayClosure', err));
   };
 
   const retryPendingReview = async (intent: PendingDayClosure): Promise<void> => {
@@ -179,6 +179,7 @@ function useDayCycleState() {
   const [dayRecords, setDayRecords] = useState<DayRecord[]>(cached || []);
   const [loading, setLoading] = useState<boolean>(cached === null);
   const [hasFullHistory, setHasFullHistory] = useState(false);
+  const hasFullHistoryRef = useRef(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const historyLeaseScopeRef = useRef<HistoryLeaseScope | null>(null);
   const historyWaitersRef = useRef<Array<() => void>>([]);
@@ -186,6 +187,7 @@ function useDayCycleState() {
 
   useEffect(() => {
     setHasFullHistory(false);
+    hasFullHistoryRef.current = false;
     setLoadingHistory(false);
     setHistoryLeaseActive(false);
     const scope = createHistoryLeaseScope(uid);
@@ -205,13 +207,15 @@ function useDayCycleState() {
     const onLastRelease = () => {
       if (historyLeaseScopeRef.current === scope) {
         setHistoryLeaseActive(false);
+        setHasFullHistory(false);
+        hasFullHistoryRef.current = false;
         setLoadingHistory(false);
       }
     };
     return acquireHistoryLease(
       scope,
       () => {
-        if (hasFullHistory) return Promise.resolve();
+        if (hasFullHistoryRef.current) return Promise.resolve();
         setLoadingHistory(true);
         setHistoryLeaseActive(true);
         return new Promise<void>((resolve) => {
@@ -220,7 +224,7 @@ function useDayCycleState() {
       },
       onLastRelease,
     );
-  }, [uid, hasFullHistory]);
+  }, [uid]);
 
   useEffect(() => {
     if (!uid) {
@@ -245,6 +249,7 @@ function useDayCycleState() {
         localCache.set(uid, "dayRecords", fetched.slice(0, 60));
         setLoading(false);
         if (historyLeaseActive) {
+          hasFullHistoryRef.current = true;
           setHasFullHistory(true);
           setLoadingHistory(false);
           historyWaitersRef.current.splice(0).forEach((resolve) => resolve());

@@ -154,4 +154,14 @@ test('computeEffectiveEstimateMinutes respects manual vs sum_with_subtasks and e
     effectiveEstimatedMinutes: 75,
   });
   assert.equal(formatEstimateBreakdown(40, 35), 'Own 40m + Subtasks 35m = 75m total');
+
+  const byId = new Map<string, SegmentTask>([
+    [parentSum.id, parentSum],
+    [c1.id, c1],
+    [c2.id, c2],
+    [dropped.id, dropped],
+    [deleted.id, deleted],
+  ]);
+  const meta = resolveEffectiveTaskMetadata(parentSum, byId, childrenMap);
+  assert.equal(meta.childCount, 2);
 });

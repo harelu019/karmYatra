@@ -85,6 +85,11 @@ export function PowerballActionIsland({
 }: PowerballActionIslandProps) {
   const { activeSession } = useFocusTimer();
   const [expandedDrawer, setExpandedDrawer] = useState<'priority' | 'category' | null>(null);
+  const [renderedDrawer, setRenderedDrawer] = useState<'priority' | 'category' | null>(null);
+
+  useEffect(() => {
+    if (expandedDrawer) setRenderedDrawer(expandedDrawer);
+  }, [expandedDrawer]);
 
   const isFocusing = Boolean(
     activeTaskId
@@ -151,85 +156,99 @@ export function PowerballActionIsland({
           className="powerball-action-island-shell"
         >
           <div className="powerball-action-island-stack">
-            {expandedDrawer === 'priority' && (
-              <div
-                data-powerball-island-drawer="priority"
-                className="powerball-island-drawer app-popup-surface"
-              >
-                <span className="powerball-island-drawer-label">Set priority</span>
-                <div className="powerball-island-chip-row">
-                  {PRIORITY_OPTIONS.map((option) => {
-                    const isHovered =
-                      hoveredAction?.zone === 'priority' && hoveredAction.level === option.level;
-                    const isCurrent =
-                      typeof option.level === 'number' && currentPriority === option.level;
-                    return (
-                      <div
-                        key={String(option.level)}
-                        data-action-island-priority={String(option.level)}
-                        data-active={isHovered || undefined}
-                        data-selected={isCurrent || undefined}
-                        className={`powerball-island-chip ${option.toneClass}`}
-                      >
-                        {option.level === 'clear' && <X className="size-3" />}
-                        <span>{option.label}</span>
-                      </div>
-                    );
-                  })}
+            <CssPresence open={open && !isSubtask && expandedDrawer === 'priority'} durationMs={160}>
+              {(drawerState) => renderedDrawer === 'priority' && (
+                <div
+                  data-state={drawerState}
+                  data-powerball-island-drawer="priority"
+                  className={`powerball-island-drawer app-popup-surface transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                    drawerState === 'open'
+                      ? 'translate-y-0 scale-100 opacity-100'
+                      : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+                  }`}
+                >
+                  <span className="powerball-island-drawer-label">Set priority</span>
+                  <div className="powerball-island-chip-row">
+                    {PRIORITY_OPTIONS.map((option) => {
+                      const isHovered =
+                        hoveredAction?.zone === 'priority' && hoveredAction.level === option.level;
+                      const isCurrent =
+                        typeof option.level === 'number' && currentPriority === option.level;
+                      return (
+                        <div
+                          key={String(option.level)}
+                          data-action-island-priority={String(option.level)}
+                          data-active={isHovered || undefined}
+                          data-selected={isCurrent || undefined}
+                          className={`powerball-island-chip ${option.toneClass}`}
+                        >
+                          {option.level === 'clear' && <X className="size-3" />}
+                          <span>{option.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </CssPresence>
 
-            {expandedDrawer === 'category' && (
-              <div
-                data-powerball-island-drawer="category"
-                className="powerball-island-drawer app-popup-surface"
-              >
-                <span className="powerball-island-drawer-label">Assign category</span>
-                <div className="powerball-island-chip-row">
-                  <div
-                    data-action-island-category="__none__"
-                    data-active={
-                      (hoveredAction?.zone === 'category' && hoveredAction.categoryId === null) || undefined
-                    }
-                    data-selected={!currentCategoryId || undefined}
-                    className="powerball-island-chip border-border/70 bg-muted/40 text-muted-foreground"
-                  >
-                    <span>None</span>
-                  </div>
-                  {categories.map((category) => {
-                    const isHovered =
-                      hoveredAction?.zone === 'category' && hoveredAction.categoryId === category.id;
-                    const isCurrent = currentCategoryId === category.id;
-                    return (
-                      <div
-                        key={category.id}
-                        data-action-island-category={category.id}
-                        data-active={isHovered || undefined}
-                        data-selected={isCurrent || undefined}
-                        className="powerball-island-chip border-border/70 bg-background/70 text-foreground"
-                      >
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: category.color || '#6366f1' }}
-                        />
-                        <span className="max-w-[8.5rem] truncate">{category.name}</span>
-                      </div>
-                    );
-                  })}
-                  <div
-                    data-action-island-category="__new__"
-                    data-active={
-                      (hoveredAction?.zone === 'category' && hoveredAction.createNew) || undefined
-                    }
-                    className="powerball-island-chip border-dashed border-primary/45 bg-primary/10 text-primary"
-                  >
-                    <Plus className="size-3 shrink-0" />
-                    <span>New category</span>
+            <CssPresence open={open && !isSubtask && expandedDrawer === 'category'} durationMs={160}>
+              {(drawerState) => renderedDrawer === 'category' && (
+                <div
+                  data-state={drawerState}
+                  data-powerball-island-drawer="category"
+                  className={`powerball-island-drawer app-popup-surface transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                    drawerState === 'open'
+                      ? 'translate-y-0 scale-100 opacity-100'
+                      : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+                  }`}
+                >
+                  <span className="powerball-island-drawer-label">Assign category</span>
+                  <div className="powerball-island-chip-row">
+                    <div
+                      data-action-island-category="__none__"
+                      data-active={
+                        (hoveredAction?.zone === 'category' && hoveredAction.categoryId === null) || undefined
+                      }
+                      data-selected={!currentCategoryId || undefined}
+                      className="powerball-island-chip border-border/70 bg-muted/40 text-muted-foreground"
+                    >
+                      <span>None</span>
+                    </div>
+                    {categories.map((category) => {
+                      const isHovered =
+                        hoveredAction?.zone === 'category' && hoveredAction.categoryId === category.id;
+                      const isCurrent = currentCategoryId === category.id;
+                      return (
+                        <div
+                          key={category.id}
+                          data-action-island-category={category.id}
+                          data-active={isHovered || undefined}
+                          data-selected={isCurrent || undefined}
+                          className="powerball-island-chip border-border/70 bg-background/70 text-foreground"
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: category.color || '#6366f1' }}
+                          />
+                          <span className="max-w-[8.5rem] truncate">{category.name}</span>
+                        </div>
+                      );
+                    })}
+                    <div
+                      data-action-island-category="__new__"
+                      data-active={
+                        (hoveredAction?.zone === 'category' && hoveredAction.createNew) || undefined
+                      }
+                      className="powerball-island-chip border-dashed border-primary/45 bg-primary/10 text-primary"
+                    >
+                      <Plus className="size-3 shrink-0" />
+                      <span>New category</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </CssPresence>
 
             <div className="powerball-action-island app-popup-surface">
               {!isSubtask && (

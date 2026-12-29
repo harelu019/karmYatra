@@ -30,10 +30,12 @@ import { dayRatingLabel } from '@/utils/dayRating';
 import {
   countPriorityFamilies,
   filterPriorityTasksByTitleAndCategory,
+  getPriorityFamilyMemberIds,
   getPriorityFamilyRank,
   orderPriorityTasksWithSubtasks,
   togglePriorityFamily,
 } from '@/utils/startDayPriorities';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from '@/utils/taskHierarchy';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -113,9 +115,19 @@ export function StartDayCard({
     const preset = todayRecord?.topPriorities ?? [];
     if (!preset.length || !pendingTodayTasks.length) return;
     const validIds = new Set(pendingTodayTasks.map((task) => task.id));
-    const validPreset = preset.filter((id) => validIds.has(id));
-    if (validPreset.length > 0) {
-      setSelectedPriorities(validPreset);
+    const expanded: string[] = [];
+    const seen = new Set<string>();
+    for (const id of preset) {
+      if (!validIds.has(id)) continue;
+      for (const memberId of getPriorityFamilyMemberIds(pendingTodayTasks, id).memberIds) {
+        if (validIds.has(memberId) && !seen.has(memberId)) {
+          seen.add(memberId);
+          expanded.push(memberId);
+        }
+      }
+    }
+    if (expanded.length > 0) {
+      setSelectedPriorities(expanded);
       setPrefilledFromNightBefore(true);
     }
   }, [todayRecord?.topPriorities, pendingTodayTasks]);
@@ -143,12 +155,21 @@ export function StartDayCard({
     () => new Map(pendingTodayTasks.map((task) => [task.id, task])),
     [pendingTodayTasks],
   );
+  const childrenByParentId = useMemo(
+    () => buildActiveChildrenMap(pendingTodayTasks),
+    [pendingTodayTasks],
+  );
+  const hasAnySubtask = useMemo(
+    () => pendingTodayTasks.some((task) => Boolean(task.parentTaskId)),
+    [pendingTodayTasks],
+  );
   const filteredPendingTodayTasks = useMemo(
     () =>
       filterPriorityTasksByTitleAndCategory(
         pendingTodayTasks,
         prioritySearchQuery,
         (categoryId) => (categoryId ? categoryById.get(categoryId)?.name : undefined),
+        pendingTodayTasks,
       ),
     [pendingTodayTasks, prioritySearchQuery, categoryById],
   );
@@ -413,6 +434,11 @@ export function StartDayCard({
                     </span>
                   )}
                 </div>
+                {hasAnySubtask && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Selecting a subtask includes its parent task and sibling subtasks as one priority.
+                  </p>
+                )}
                 {filteredPendingTodayTasks.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-border/60 px-4 py-4 text-xs text-muted-foreground">
                     <span>No tasks match “{prioritySearchQuery.trim()}”.</span>
@@ -429,10 +455,17 @@ export function StartDayCard({
                     {orderedPriorityRows.map(({ task, depth, childCount }) => {
                       const priorityRank = getPriorityFamilyRank(selectedPriorities, task.id, pendingTodayTasks);
                       const isSelected = priorityRank !== null;
-                      const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                      const parentForMeta = task.parentTaskId ? pendingTasksById.get(task.parentTaskId) : undefined;
+                      const effectiveCategoryId = parentForMeta ? parentForMeta.categoryId : task.categoryId;
+                      const effectivePriority = parentForMeta ? parentForMeta.priority : task.priority;
+                      const category = effectiveCategoryId ? categoryById.get(effectiveCategoryId) : undefined;
                       const orphanParentTitle = depth === 0 && task.parentTaskId
-                        ? pendingTasksById.get(task.parentTaskId)?.title
+                        ? parentForMeta?.title
                         : undefined;
+                      const effectiveEstimate = computeEffectiveEstimateMinutes(
+                        task,
+                        childrenByParentId.get(task.id) ?? [],
+                      ).effectiveEstimatedMinutes;
 
                       return (
                         <div
@@ -470,11 +503,11 @@ export function StartDayCard({
                                   </span>
                                 )}
                               </div>
-                              {depth === 0 && (category || task.priority) && (
+                              {depth === 0 && (category || effectivePriority) && (
                                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
                                   {category && <span>{category.name}</span>}
-                                  {category && task.priority && <span aria-hidden="true">·</span>}
-                                  {task.priority && <span>P{task.priority}</span>}
+                                  {category && effectivePriority && <span aria-hidden="true">·</span>}
+                                  {effectivePriority && <span>P{effectivePriority}</span>}
                                 </p>
                               )}
                             </div>
@@ -485,9 +518,9 @@ export function StartDayCard({
                                   #{priorityRank}
                                 </span>
                               )}
-                              {task.estimatedMinutes ? (
+                              {effectiveEstimate > 0 ? (
                                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                                  ~{task.estimatedMinutes}m
+                                  ~{effectiveEstimate}m
                                 </span>
                               ) : null}
                               <span

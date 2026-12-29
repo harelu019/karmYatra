@@ -7,6 +7,24 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.39] - 2026-12-29
+
+### Added
+- **Unified 1-level task/subtask hierarchy**: automatic transactional migration of legacy inline checklists into linked child tasks, live priority/category inheritance, additive `Own + Subtasks sum` estimate mode, and `+ subs` quick-queueing in Focus.
+- **Task Details parity & polish**: orphaned subtask `Move out` detach banner, sorted linked subtasks, roving keyboard navigation on estimate mode, `0m` buffer estimate support, `Jump to parent`, child Focus Play/Pause controls, and rolled-up subtask focus history.
+- **Ref-counted history leases & diagnostics**: automatic history lease re-acquisition across `useDayCycle` and `useAnalysisReports`, plus privacy-safe non-fatal diagnostics reporting for retry failures.
+
+### Changed
+- **Compact Focus & Break utility rows**: merged **Focus alert** and **Break ends** into a single tabbed **Alerts** button/popover, and added container-query responsiveness across Focus, Break, and immersive views so secondary status labels and pill text collapse cleanly to accessible icon-only buttons when horizontal space is tight.
+- **Calm unlimited priorities**: removed all `>3` warnings, red styling, banners, toasts, and `/3` denominators across Start Day, Day Closure, and summaries while grouping parent/subtask families consistently.
+- **Aligned open-day tracking**: Focus, Break, Day Spent, and Untracked metrics share the actual day start lower bound, keep accruing past expected day-end while a day remains open, and lock permanently once closed.
+- **Subtask rows & bulk edits**: dropped subtasks are excluded from active progress denominators, redundant inherited badges inside parent rows are removed, `TaskRowBody` reorder handles are accessible, and `PowerballActionIsland` sub-drawers animate cleanly on exit.
+
+### Fixed
+- **Subtask title hover underline**: constrained linked subtask and checklist trigger buttons to their text width so hovering underlines only the subtask title instead of the entire row.
+- **Data & lifecycle safety**: prevented duplicate or partial checklist migration, fixed stale state reads in `nestTaskAsSubtask`/`unnestAndReorderTask`/`useFocusSessions.editSession`, added clock-skew clamping to Today duration totals, kept `GlobalShortcuts` observer idle cleanup working, preserved `GettingStartedCard` across Steps 1–3, and prevented wide-span range queries on sparse `useScheduleSegments` requests.
+- **Desktop release readiness**: synchronized version `1.19.39` across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and Arch packaging manifests with verified changelog extraction for desktop releases and the in-app updater.
+
 ## [1.19.35] - 2026-12-25
 
 ### Added

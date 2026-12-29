@@ -1,7 +1,7 @@
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, CalendarClock, Check, ChevronDown, ChevronRight, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, ChevronDown, ChevronRight, ClipboardList, Copy, FileText, Layers3, Pause, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -10,13 +10,15 @@ import { useTasks, type TaskEdits } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { focusKeyboardElement } from '@/utils/workspaceKeyboardFocus';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskEstimateMode, TaskPriority } from '@/types/tasks';
 import { getEffectiveTaskRecurrence, getOccurrenceDate, getRecurrenceLabel, isPartOfRecurrenceSeries } from '@/utils/taskRecurrence';
 import { parseLocalDateId } from '@/utils/localDate';
-import { formatTaskDate, type ParentTrashChildStrategy } from '@/utils/taskLists';
+import { compareTaskManualOrder, formatTaskDate, type ParentTrashChildStrategy } from '@/utils/taskLists';
 import { formatDurationSeconds } from '@/utils/focusTime';
+import { focusTaskTarget } from '@/utils/focusQueue';
 import { taskEditFields } from '@/utils/taskCommandRules';
 import { computeEffectiveEstimateMinutes, formatEstimateBreakdown } from '@/utils/taskHierarchy';
 import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
@@ -142,13 +144,20 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     [allTasks, getTaskById, task?.parentTaskId],
   );
   const linkedChildTasks = useMemo(
-    () => (task ? allTasks.filter((item) => !item.deletedAt && item.parentTaskId === task.id) : []),
+    () => (
+      task
+        ? allTasks
+            .filter((item) => !item.deletedAt && item.parentTaskId === task.id)
+            .sort(compareTaskManualOrder)
+        : []
+    ),
     [allTasks, task],
   );
   const subtasks = useMemo(() => currentTask?.subtasks ?? [], [currentTask?.subtasks]);
   const { categories } = useCategories();
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();
+  const { activeSession, toggleFocusTask } = useFocusTimer();
   const { settings } = useSettings();
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
@@ -194,6 +203,22 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       : session.taskId === taskId ? session.durationSeconds : 0;
     return seconds > 0 ? [{ id: session.id, startedAt: session.startedAt, seconds }] : [];
   }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)) : [], [sessions, taskId, isOpen]);
+  const subtaskFocusSeconds = useMemo(() => {
+    if (!isOpen || linkedChildTasks.length === 0) return 0;
+    const childIds = new Set(linkedChildTasks.map((child) => child.id));
+    let total = 0;
+    for (const session of sessions) {
+      if (session.phase !== 'focus') continue;
+      if (session.taskAttributions?.length) {
+        for (const part of session.taskAttributions) {
+          if (part.taskId && childIds.has(part.taskId)) total += part.durationSeconds;
+        }
+      } else if (session.taskId && childIds.has(session.taskId)) {
+        total += session.durationSeconds;
+      }
+    }
+    return total;
+  }, [isOpen, linkedChildTasks, sessions]);
 
   // Reset drilldown navigation whenever the drawer closes or an external task replaces the root selection.
   useEffect(() => {
@@ -388,9 +413,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     if (draft.dueDate && !parseLocalDateId(draft.dueDate)) { setError('Enter a valid deadline in YYYY-MM-DD format.'); return; }
     const edits: TaskEdits = {};
     const expected: Partial<SegmentTask> = {};
+    const allowsZeroEstimate = !task.parentTaskId && draft.estimateMode === 'sum_with_subtasks';
     const normalized: TaskEdits = {
       title: draft.title.trim(),
-      estimatedMinutes: draft.estimatedMinutes ? Math.max(1, Math.min(600, Math.round(draft.estimatedMinutes))) : null,
+      estimatedMinutes: draft.estimatedMinutes > 0
+        ? Math.max(1, Math.min(600, Math.round(draft.estimatedMinutes)))
+        : allowsZeroEstimate ? 0 : null,
       estimateMode: !task.parentTaskId ? draft.estimateMode : undefined,
       scheduledTime: draft.scheduledTime || null,
       dueDate: draft.dueDate || null,
@@ -544,7 +572,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   };
   const isChildSubtask = Boolean(task.parentTaskId);
   const completedSubtasks = subtasks.filter((item) => item.completed).length;
+  const activeLinkedChildTasks = linkedChildTasks.filter((item) => item.status !== 'dropped');
+  const droppedLinkedCount = linkedChildTasks.length - activeLinkedChildTasks.length;
+  const activeSubtaskTotal = activeLinkedChildTasks.length + subtasks.length;
+  const completedActiveSubtasks = completedSubtasks + activeLinkedChildTasks.filter((item) => item.status === 'finished').length;
   const focusSeconds = focusHistory.reduce((total, session) => total + session.seconds, 0) || (task.actualMinutes ?? 0) * 60;
+  const combinedFocusSeconds = focusSeconds + subtaskFocusSeconds;
   const estimatePreview = computeEffectiveEstimateMinutes(
     { id: task.id, parentTaskId: task.parentTaskId, estimatedMinutes: draft.estimatedMinutes, estimateMode: draft.estimateMode },
     linkedChildTasks,
@@ -584,17 +617,23 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     <div ref={bodyRef} className="task-inspector-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" aria-busy={saving || movingDate}>
       <div className="task-inspector-grid grid items-start gap-2.5" key={task.id}>
         <section className="task-inspector-tile task-inspector-title min-w-0 space-y-3 p-3.5" data-wide>
-          {parentTask && (
+          {isChildSubtask && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-xs">
-              <button
-                type="button"
-                disabled={saving || movingDate}
-                onClick={() => navStack.length > 0 ? close() : openChildOrRelatedTask(parentTask.id)}
-                className="inline-flex min-w-0 flex-1 items-center gap-1 text-left text-foreground/85 hover:text-primary focus-visible:outline-ring"
-              >
-                <span className="shrink-0">Subtask of</span>
-                <strong className="truncate font-semibold text-foreground underline-offset-2 hover:underline">{parentTask.title}</strong>
-              </button>
+              {parentTask ? (
+                <button
+                  type="button"
+                  disabled={saving || movingDate}
+                  onClick={() => navStack.length > 0 ? close() : openChildOrRelatedTask(parentTask.id)}
+                  className="inline-flex min-w-0 flex-1 items-center gap-1 text-left text-foreground/85 hover:text-primary focus-visible:outline-ring"
+                >
+                  <span className="shrink-0">Subtask of</span>
+                  <strong className="truncate font-semibold text-foreground underline-offset-2 hover:underline">{parentTask.title}</strong>
+                </button>
+              ) : (
+                <span className="min-w-0 flex-1 text-muted-foreground">
+                  Linked parent task is unavailable
+                </span>
+              )}
               <button
                 type="button"
                 disabled={saving || movingDate}
@@ -647,7 +686,23 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               {!isChildSubtask && (
                 <div className="space-y-1.5">
                   <span className="block text-xs font-medium text-muted-foreground">Time estimate mode</span>
-                  <div role="radiogroup" aria-label="Time estimate mode" className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1">
+                  <div
+                    role="radiogroup"
+                    aria-label="Time estimate mode"
+                    className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const nextMode: TaskEstimateMode =
+                        event.key === 'Home' ? 'manual'
+                          : event.key === 'End' ? 'sum_with_subtasks'
+                            : draft.estimateMode === 'manual' ? 'sum_with_subtasks' : 'manual';
+                      update('estimateMode', nextMode);
+                      const nextButton = event.currentTarget.querySelector<HTMLButtonElement>(`[data-estimate-mode="${nextMode}"]`);
+                      nextButton?.focus();
+                    }}
+                  >
                     {([
                       { id: 'manual' as const, label: 'Manual estimate' },
                       { id: 'sum_with_subtasks' as const, label: 'Own + Subtasks sum' },
@@ -658,6 +713,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                           key={option.id}
                           type="button"
                           role="radio"
+                          data-estimate-mode={option.id}
+                          tabIndex={active ? 0 : -1}
                           aria-checked={active}
                           onClick={() => update('estimateMode', option.id)}
                           className={`min-h-8 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-ring ${
@@ -682,8 +739,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   </Label>
                   <button type="button" onClick={() => setDurationOpen(true)} className="text-xs font-semibold text-primary hover:underline">Use dial</button>
                 </div>
-                <Input id={controlsId + '-estimate'} type="number" min="1" max="600" value={draft.estimatedMinutes || ''}
-                  onChange={(event) => update('estimatedMinutes', Number(event.target.value))} />
+                <Input
+                  id={controlsId + '-estimate'}
+                  type="number"
+                  min={!isChildSubtask && draft.estimateMode === 'sum_with_subtasks' ? '0' : '1'}
+                  max="600"
+                  value={draft.estimatedMinutes === 0 && !(!isChildSubtask && draft.estimateMode === 'sum_with_subtasks') ? '' : draft.estimatedMinutes}
+                  onChange={(event) => update('estimatedMinutes', Number(event.target.value))}
+                />
                 {!isChildSubtask && draft.estimateMode === 'sum_with_subtasks' && (
                   <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-2.5 py-1.5 font-mono text-[11px] font-medium tabular-nums text-foreground/90">
                     {formatEstimateBreakdown(estimatePreview.ownEstimatedMinutes, estimatePreview.subtasksEstimatedMinutes)}
@@ -718,10 +781,22 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               summary={[effectivePriority ? ['High priority', 'Medium priority', 'Low priority'][effectivePriority - 1] : '', categoryName, goalName].filter(Boolean).join(' · ') || 'Priority, category, goal'}>
               <fieldset disabled={saving} className="min-w-0 space-y-3">
                 {isChildSubtask ? (
-                  <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-xs space-y-1">
-                    <p className="font-semibold text-foreground">
-                      Inherited from {parentTask?.title || 'parent task'}
-                    </p>
+                  <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 truncate font-semibold text-foreground">
+                        Inherited from {parentTask?.title || 'parent task'}
+                      </p>
+                      {parentTask && (
+                        <button
+                          type="button"
+                          disabled={saving || movingDate}
+                          onClick={() => navStack.length > 0 ? close() : openChildOrRelatedTask(parentTask.id)}
+                          className="shrink-0 font-semibold text-primary hover:underline focus-visible:outline-ring"
+                        >
+                          Jump to parent
+                        </button>
+                      )}
+                    </div>
                     <p className="text-muted-foreground">
                       Priority: <strong className="font-medium text-foreground">{effectivePriority ? ['High (P1)', 'Medium (P2)', 'Low (P3)'][effectivePriority - 1] : 'None'}</strong>
                       {' · '}
@@ -772,6 +847,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setRepeatOpen(true)}>
                 <Repeat aria-hidden="true" /> Configure repeats
               </Button>
+              {!isChildSubtask && (isRepeating || belongsToSeries) && linkedChildTasks.length > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  Only this parent task repeats; linked subtasks stay attached to this occurrence.
+                </p>
+              )}
             </InspectorTile>
           </div>
         </div>
@@ -787,17 +867,22 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
           title={linkedChildTasks.length > 0 ? 'Subtasks & checklist' : 'Checklist'}
           icon={ClipboardList}
           tone="activity"
-          summary={`${completedSubtasks + linkedChildTasks.filter((item) => item.status === 'finished').length} of ${subtasks.length + linkedChildTasks.length} completed`}
+          summary={`${completedActiveSubtasks} of ${activeSubtaskTotal} completed${droppedLinkedCount > 0 ? ` · ${droppedLinkedCount} dropped` : ''}`}
           wide
         >
           {linkedChildTasks.length > 0 && (
             <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2.5">
               {linkedChildTasks.map((child) => {
                 const done = child.status === 'finished';
+                const dropped = child.status === 'dropped';
+                const childRunning = activeSession?.taskId === child.id && activeSession?.phase === 'focus' && activeSession?.status === 'running';
+                const childPaused = activeSession?.taskId === child.id && activeSession?.phase === 'focus' && activeSession?.status === 'paused'
+                  && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted));
                 return (
                   <li key={child.id} className="flex items-center gap-2 py-2">
                     <button
                       type="button"
+                      disabled={saving || movingDate}
                       onClick={(event) => void toggleInspectorSubtask(
                         { kind: 'linked', id: child.id },
                         child.status === 'pending',
@@ -807,7 +892,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                       )}
                       aria-pressed={done}
                       aria-label={`Mark "${child.title}" ${done ? 'pending' : 'completed'}`}
-                      className="shrink-0 rounded p-0.5 focus-visible:ring-2 focus-visible:ring-ring"
+                      className="shrink-0 rounded p-0.5 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
                       <span aria-hidden="true" data-checked={done} className="task-completion-checkbox size-4">
                         <Check />
@@ -823,9 +908,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                       className="group flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
                       title="Open subtask details"
                     >
-                      <span className={done ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
+                      <span className={done || dropped ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
                         {child.title}
                       </span>
+                      {dropped && (
+                        <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Dropped</span>
+                      )}
                       {child.estimatedMinutes ? (
                         <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                           ~{child.estimatedMinutes}m
@@ -833,10 +921,39 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                       ) : null}
                       <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                     </button>
+                    {!done && !dropped && (
+                      <button
+                        type="button"
+                        disabled={saving || movingDate}
+                        onClick={async () => {
+                          try {
+                            const prepared = await prepareTaskForFocus(child.id);
+                            toggleFocusTask(focusTaskTarget(prepared));
+                          } catch {
+                            toast.error('Could not start focus on subtask');
+                          }
+                        }}
+                        data-focus-running={childRunning || undefined}
+                        aria-pressed={childRunning}
+                        aria-label={childRunning ? `Pause focus on ${child.title}` : childPaused ? `Resume focus on ${child.title}` : `Start focus on ${child.title}`}
+                        title={childRunning ? 'Pause focus timer' : childPaused ? 'Resume focus timer' : 'Start focus timer on this subtask'}
+                        className={`relative flex size-7 shrink-0 items-center justify-center rounded-lg shadow-xs transition-[background-color,color,transform] duration-150 active:scale-95 disabled:opacity-50 ${
+                          childRunning
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
+                        }`}
+                      >
+                        <span className="relative flex size-3.5 items-center justify-center" aria-hidden="true">
+                          <Play className={`ml-0.5 absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-50 rotate-45 opacity-0' : 'scale-100 rotate-0 opacity-100'}`} />
+                          <Pause className={`absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-45 opacity-0'}`} />
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
+                      disabled={saving || movingDate}
                       onClick={() => run(unnestAndReorderTask(child.id), 'Could not move subtask out')}
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
                       Move out
                     </button>
@@ -912,13 +1029,18 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
         </InspectorTile>
         )}
 
-        {focusSeconds > 0 && <InspectorTile title="Focus history" icon={Timer} tone="timing" summary={formatDurationSeconds(focusSeconds)} wide>
+        {combinedFocusSeconds > 0 && <InspectorTile title="Focus history" icon={Timer} tone="timing" summary={subtaskFocusSeconds > 0 ? `${formatDurationSeconds(combinedFocusSeconds)} total` : formatDurationSeconds(focusSeconds)} wide>
+          {subtaskFocusSeconds > 0 && (
+            <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-2.5 py-1.5 font-mono text-[11px] font-medium tabular-nums text-foreground/90">
+              {formatDurationSeconds(focusSeconds)} direct + {formatDurationSeconds(subtaskFocusSeconds)} subtasks = {formatDurationSeconds(combinedFocusSeconds)} total
+            </p>
+          )}
           {focusHistory.length > 0 ? <ul className="divide-y divide-border/50 text-sm">
             {focusHistory.slice(0, 5).map((session) => <li className="flex justify-between gap-2 py-1.5" key={session.id}>
               <time dateTime={session.startedAt}>{new Date(session.startedAt).toLocaleDateString()}</time>
               <span>{formatDurationSeconds(session.seconds)}</span>
             </li>)}
-          </ul> : <p className="text-sm">{formatDurationSeconds(focusSeconds)} recorded</p>}
+          </ul> : focusSeconds > 0 ? <p className="text-sm">{formatDurationSeconds(focusSeconds)} recorded</p> : <p className="text-xs text-muted-foreground">No direct sessions on this parent task yet.</p>}
         </InspectorTile>}
       </div>
     </div>

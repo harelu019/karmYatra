@@ -112,9 +112,9 @@ export default function Analysis() {
   }, [search]);
 
   useEffect(() => {
-    if (activeTab === 'reports') {
-      acquireReportsHistory();
-    }
+    if (activeTab !== 'reports') return;
+    const lease = acquireReportsHistory();
+    return () => lease.release();
   }, [activeTab, acquireReportsHistory]);
 
   useEffect(() => {

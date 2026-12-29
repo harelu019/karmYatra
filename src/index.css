@@ -1973,17 +1973,32 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
 @media (prefers-reduced-motion: reduce) { .day-review-bento-item.day-review-commitment { transition: none; } }
 
 
+.focus-utility-row {
+  container-type: inline-size;
+  container-name: focus-utility-row;
+  width: 100%;
+  min-width: 0;
+}
 .focus-utility-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
   min-height: 2.25rem; min-width: 0; max-width: 100%; border-radius: 999px;
   border: 1px solid hsl(var(--border) / .8); padding: .4rem .75rem;
   color: hsl(var(--foreground)); font-size: .75rem; font-weight: 500;
+  white-space: nowrap;
   transition: background-color var(--ui-motion-fast) var(--ui-motion-ease), border-color var(--ui-motion-fast) var(--ui-motion-ease);
 }
 .focus-utility-pill:hover, .focus-utility-pill[data-state="open"] { background-color: hsl(var(--muted) / .7); }
 .focus-utility-pill:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .focus-utility-pill[data-immersive] { color: inherit; border-color: rgb(255 255 255 / .18); }
 .focus-utility-pill[data-immersive]:hover, .focus-utility-pill[data-immersive][data-state="open"] { background-color: rgb(255 255 255 / .10); }
+/* Hide secondary alert meta first, then collapse pill labels to icon-only circles when narrow. */
+@container focus-utility-row (max-width: 34rem) {
+  .focus-utility-pill-meta { display: none; }
+}
+@container focus-utility-row (max-width: 28rem) {
+  .focus-utility-pill { width: 2.25rem; min-width: 2.25rem; padding-inline: 0; gap: 0; }
+  .focus-utility-pill-label { display: none; }
+}
 
 /* Completion feedback: transient state is separate from persisted task status. */
 [data-completing="true"] { filter: opacity(.65); }

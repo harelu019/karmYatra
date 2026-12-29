@@ -30,7 +30,7 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { CssPresence } from '@/components/ui/css-motion';
 import { orderPriorityTasksWithSubtasks } from '@/utils/startDayPriorities';
-import { resolveEffectiveTaskMetadata } from '@/utils/taskHierarchy';
+import { buildActiveChildrenMap, formatCompactMinutes, resolveEffectiveTaskMetadata } from '@/utils/taskHierarchy';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
@@ -98,19 +98,39 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     [today],
   );
   const normalizedSearch = deferredSearch.trim().toLowerCase();
+  const allTasksById = React.useMemo(() => new Map(allTasks.map((item) => [item.id, item])), [allTasks]);
+  const childrenByParentId = React.useMemo(() => buildActiveChildrenMap(allTasks), [allTasks]);
   const rawTasks = React.useMemo(() => {
     if (!open || kind !== 'Tasks') return [];
-    return allTasks
-      .filter((item) =>
-        item.status !== 'dropped' &&
-        (bucket === 'All' || classify(item) === bucket) &&
-        (!normalizedSearch || `${item.title} ${item.segmentName}`.toLowerCase().includes(normalizedSearch)),
-      )
+    const bucketTasks = allTasks.filter(
+      (item) => item.status !== 'dropped' && (bucket === 'All' || classify(item) === bucket),
+    );
+    if (!normalizedSearch) {
+      return [...bucketTasks].sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
+    }
+    const matchesSearch = (item: SegmentTask) => {
+      const parent = item.parentTaskId ? allTasksById.get(item.parentTaskId) : undefined;
+      return `${item.title} ${item.segmentName} ${parent?.title ?? ''}`.toLowerCase().includes(normalizedSearch);
+    };
+    const includedIds = new Set<string>();
+    for (const item of bucketTasks) {
+      if (!matchesSearch(item)) continue;
+      includedIds.add(item.id);
+      if (item.parentTaskId) includedIds.add(item.parentTaskId);
+      for (const child of childrenByParentId.get(item.id) ?? []) {
+        includedIds.add(child.id);
+      }
+    }
+    return bucketTasks
+      .filter((item) => includedIds.has(item.id))
       .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
-  }, [allTasks, bucket, classify, kind, normalizedSearch, open]);
+  }, [allTasks, allTasksById, bucket, childrenByParentId, classify, kind, normalizedSearch, open]);
   const orderedTaskRows = React.useMemo(() => orderPriorityTasksWithSubtasks(rawTasks), [rawTasks]);
   const tasks = React.useMemo(() => orderedTaskRows.map((row) => row.task), [orderedTaskRows]);
-  const allTasksById = React.useMemo(() => new Map(allTasks.map((item) => [item.id, item])), [allTasks]);
+  const selectableTasks = React.useMemo(
+    () => (bucket === 'Completed' ? tasks : tasks.filter((item) => item.status !== 'finished')),
+    [bucket, tasks],
+  );
   const visibleTaskLimit = useProgressiveRenderCount(tasks.length, `${open}:${bucket}:${normalizedSearch}`, 30, 35);
   const draftIds = React.useMemo(() => new Set(draft.map((target) => target.taskId)), [draft]);
   const matchingHabits = React.useMemo(() => {
@@ -131,6 +151,11 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   );
   const lastClickedTaskIdRef = React.useRef<string | null>(null);
   const keyboardRangeRef = React.useRef<{ anchorId: string; base: FocusTaskTarget[] } | null>(null);
+
+  React.useEffect(() => {
+    lastClickedTaskIdRef.current = null;
+    keyboardRangeRef.current = null;
+  }, [bucket, kind, normalizedSearch, open]);
 
   const handleTaskClick = (item: SegmentTask, event: React.MouseEvent) => {
     const selected = draft.some(target => target.taskId === item.id);
@@ -162,8 +187,28 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     }
   };
 
+  const handleQueueFamily = (parent: SegmentTask, pendingChildren: readonly SegmentTask[]) => {
+    const existingIds = new Set(draft.map((target) => target.taskId));
+    const candidates = [parent, ...pendingChildren].filter((item) => item.status !== 'dropped');
+    const next = [...draft];
+    let added = 0;
+    let reachedLimit = false;
+    for (const item of candidates) {
+      if (existingIds.has(item.id)) continue;
+      if (next.length >= FOCUS_QUEUE_LIMIT) {
+        reachedLimit = true;
+        break;
+      }
+      existingIds.add(item.id);
+      next.push(focusTaskTarget(item));
+      added += 1;
+    }
+    if (added > 0) setDraft(next);
+    if (reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
+  };
+
   const handleSelectAllVisible = () => {
-    const result = toggleSelectAllFocusTargets(draft, tasks, FOCUS_QUEUE_LIMIT);
+    const result = toggleSelectAllFocusTargets(draft, selectableTasks, FOCUS_QUEUE_LIMIT);
     setDraft(result.next);
     if (result.reachedLimit) toast.warning(`Added tasks up to limit (${FOCUS_QUEUE_LIMIT})`);
   };
@@ -590,7 +635,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             </div>
 
             {/* Quick multi-select bar for tasks */}
-            {kind === 'Tasks' && tasks.length > 0 && (
+            {kind === 'Tasks' && selectableTasks.length > 0 && (
               <div className="flex shrink-0 items-center justify-between gap-2 px-0.5 text-xs">
                 <span className="hidden text-muted-foreground font-medium sm:inline">
                   Tip: Hold <span className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold">Shift</span> + click or use Shift + ↑ / ↓ for a range
@@ -600,7 +645,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                   onClick={handleSelectAllVisible}
                   className="ml-auto whitespace-nowrap shrink-0 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
-                  {tasks.every(item => draftIds.has(item.id))
+                  {selectableTasks.every(item => draftIds.has(item.id))
                     ? 'Deselect visible'
                     : 'Select all visible'}
                 </button>
@@ -614,12 +659,17 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                   const selected = draftIds.has(item.id);
                   const focusedSeconds = getFocusSecondsForTask(item.id);
                   const parentTask = item.parentTaskId ? allTasksById.get(item.parentTaskId) : undefined;
-                  const meta = resolveEffectiveTaskMetadata(item, allTasksById);
+                  const meta = resolveEffectiveTaskMetadata(item, allTasksById, childrenByParentId);
                   const showOrphanParent = depth === 0 && Boolean(item.parentTaskId);
+                  const pendingChildren = depth === 0
+                    ? (childrenByParentId.get(item.id) ?? []).filter((child) => child.status === 'pending')
+                    : [];
+                  const hasUnqueuedFamily = pendingChildren.length > 0
+                    && (!selected || pendingChildren.some((child) => !draftIds.has(child.id)));
                   return (
                     <div
                       key={item.id}
-                      className={depth === 1 ? 'ml-3 border-l-2 border-border/60 pl-3' : undefined}
+                      className={depth === 1 ? 'ml-3 border-l-2 border-border/60 pl-3' : 'flex items-stretch gap-1.5'}
                     >
                       <button
                         type="button"
@@ -628,7 +678,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                         aria-pressed={selected}
                         disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
                         onClick={(event) => handleTaskClick(item, event)}
-                        className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        className={`flex min-w-0 flex-1 items-center gap-3 rounded-2xl border px-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           depth === 1 ? 'py-2.5 sm:px-3.5 sm:py-2.5' : 'py-3 sm:px-4 sm:py-3.5'
                         } ${
                           selected
@@ -666,10 +716,27 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                                 Subtask of {parentTask?.title || 'parent'} ·
                               </span>
                             )}
-                            {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
+                            {classify(item)}
+                            {meta.effectiveEstimatedMinutes > 0 ? ` · ~${formatCompactMinutes(meta.effectiveEstimatedMinutes)}` : ''}
+                            {focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
                           </span>
                         </span>
                       </button>
+                      {hasUnqueuedFamily && (
+                        <button
+                          type="button"
+                          disabled={draft.length >= FOCUS_QUEUE_LIMIT}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleQueueFamily(item, pendingChildren);
+                          }}
+                          title={`Add ${item.title} and its ${pendingChildren.length} pending ${pendingChildren.length === 1 ? 'subtask' : 'subtasks'} to queue`}
+                          aria-label={`Queue ${item.title} with ${pendingChildren.length} pending subtasks`}
+                          className="shrink-0 rounded-2xl border border-border/60 bg-background/60 px-2.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          + subs
+                        </button>
+                      )}
                     </div>
                   );
                 }) : <p className="py-10 text-center text-sm text-muted-foreground">No matching tasks found.</p>

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { CheckCircle2, Circle, Compass, Play, Plus, Sparkles, X } from "lucide-react";
 
@@ -14,10 +14,31 @@ function dismissKey(uid: string): string {
   return `karmyatra:onboarding-dismissed:${uid || "local"}`;
 }
 
+function startedKey(uid: string): string {
+  return `karmyatra:onboarding-started:${uid || "local"}`;
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string): void {
+  try {
+    window.localStorage.setItem(key, "1");
+  } catch {
+    // Storage may be blocked in private browsing; local state still hides or tracks the card.
+  }
+}
+
 /**
- * Lightweight, one-time dismissible 3-step checklist shown on Today only when
- * a brand-new workspace has zero tasks and zero focus sessions. Returning or
- * power users never see it once they have data or dismiss it once.
+ * Lightweight, one-time dismissible 3-step checklist shown on Today only for
+ * brand-new workspaces (zero tasks, zero sessions, day not started). Once shown,
+ * it stays visible while steps 1–3 are completed so progress feels rewarding,
+ * then auto-dismisses when all three steps are done or the user dismisses it.
  */
 export function GettingStartedCard({
   uid,
@@ -26,23 +47,33 @@ export function GettingStartedCard({
   hasStartedDay,
   onAddFirstTask,
 }: GettingStartedCardProps) {
-  const [dismissed, setDismissed] = useState<boolean>(() => {
-    try {
-      return typeof window !== "undefined" && window.localStorage.getItem(dismissKey(uid)) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [dismissed, setDismissed] = useState<boolean>(() => readFlag(dismissKey(uid)));
+  const [started, setStarted] = useState<boolean>(() => readFlag(startedKey(uid)));
 
-  if (dismissed || taskCount > 0 || sessionCount > 0) return null;
+  useEffect(() => {
+    setDismissed(readFlag(dismissKey(uid)));
+    setStarted(readFlag(startedKey(uid)));
+  }, [uid]);
+
+  const isBrandNew = taskCount === 0 && sessionCount === 0 && !hasStartedDay;
+  const allComplete = taskCount > 0 && sessionCount > 0 && hasStartedDay;
+
+  useEffect(() => {
+    if (dismissed) return;
+    if (isBrandNew && !started) {
+      setStarted(true);
+      writeFlag(startedKey(uid));
+    } else if (started && allComplete) {
+      setDismissed(true);
+      writeFlag(dismissKey(uid));
+    }
+  }, [allComplete, dismissed, isBrandNew, started, uid]);
+
+  if (dismissed || allComplete || (!started && !isBrandNew)) return null;
 
   const handleDismiss = () => {
     setDismissed(true);
-    try {
-      window.localStorage.setItem(dismissKey(uid), "1");
-    } catch {
-      // Storage may be blocked in private browsing; local state still hides the card.
-    }
+    writeFlag(dismissKey(uid));
   };
 
   const steps = [

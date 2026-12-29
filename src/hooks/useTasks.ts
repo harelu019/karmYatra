@@ -8,9 +8,11 @@ import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import {
+  buildActiveChildrenMap,
   buildDetachedSubtaskPatch,
   buildInlineChecklistMigrationPlan,
   canAcceptDirectSubtask,
+  computeEffectiveEstimateMinutes,
 } from '@/utils/taskHierarchy';
 import { useActivityDay } from "./useActivityDay";
 import { useOptionalDayCycle } from "./useDayCycle";
@@ -917,8 +919,8 @@ function useTasksState(): UseTasksReturn {
     const child = getTaskById(childId);
     if (!parent || !child || !canAcceptDirectSubtask(parent) || child.deletedAt) return false;
     // Flatten any existing children of `childId` onto `parentId` in the same undoable batch so nothing stays buried.
-    const grandChildIds = tasks
-      .filter((item) => item.parentTaskId === childId && item.id !== parentId && item.id !== childId)
+    const grandChildIds = latestTasks.current
+      .filter((item) => !item.deletedAt && item.parentTaskId === childId && item.id !== parentId && item.id !== childId)
       .map((item) => item.id);
     const alignDate = !parent.isInbox && parent.dateId && parent.dateId !== 'inbox'
       && (child.isInbox || child.dateId !== parent.dateId);
@@ -931,19 +933,27 @@ function useTasksState(): UseTasksReturn {
         const currentChild = current.find((item) => item.id === childId);
         if (!currentParent || !currentChild || currentParent.parentTaskId) return new Map();
         const patchMap = new Map<string, TaskPatch>();
-        let movePatch: TaskPatch = {};
-        if (alignDate && !currentParent.isInbox && currentParent.dateId !== 'inbox' && currentChild.dateId !== currentParent.dateId) {
-          const moves = await getTaskMoveFields(commandContext, transaction, [currentChild], currentParent.dateId, Boolean(currentParent.segmentId));
-          movePatch = moves.get(childId) ?? {};
-          if (currentParent.segmentId) {
-            movePatch = { ...movePatch, segmentId: currentParent.segmentId, segmentName: currentParent.segmentName };
-          }
-        }
-        patchMap.set(childId, { ...movePatch, parentTaskId: parentId });
-        for (const item of current) {
-          if (item.id !== childId && item.id !== parentId && item.parentTaskId === childId) {
-            patchMap.set(item.id, { parentTaskId: parentId });
-          }
+        const grandChildren = current.filter(
+          (item) => item.id !== childId && item.id !== parentId && item.parentTaskId === childId,
+        );
+        const moveTargets = !currentParent.isInbox && currentParent.dateId !== 'inbox'
+          ? [currentChild, ...grandChildren].filter((item) => item.isInbox || item.dateId !== currentParent.dateId)
+          : [];
+        const moves = (alignDate || moveTargets.length > 0) && !currentParent.isInbox && currentParent.dateId !== 'inbox'
+          ? await getTaskMoveFields(commandContext, transaction, moveTargets, currentParent.dateId, Boolean(currentParent.segmentId))
+          : new Map<string, TaskPatch>();
+        const segmentPatch: TaskPatch = currentParent.segmentId
+          ? { segmentId: currentParent.segmentId, segmentName: currentParent.segmentName }
+          : {};
+        const childMovePatch: TaskPatch = moves.has(childId)
+          ? { ...moves.get(childId), ...segmentPatch }
+          : {};
+        patchMap.set(childId, { ...childMovePatch, parentTaskId: parentId, estimateMode: undefined });
+        for (const grandChild of grandChildren) {
+          const grandChildMovePatch: TaskPatch = moves.has(grandChild.id)
+            ? { ...moves.get(grandChild.id), ...segmentPatch }
+            : {};
+          patchMap.set(grandChild.id, { ...grandChildMovePatch, parentTaskId: parentId, estimateMode: undefined });
         }
         return patchMap;
       },
@@ -962,7 +972,7 @@ function useTasksState(): UseTasksReturn {
     if (!target || !target.parentTaskId) return false;
     const date = targetDateId ?? (target.isInbox ? 'inbox' : target.dateId);
     const peerTasks = date === 'inbox'
-      ? tasks.filter((item) => isUnscheduledTask(item))
+      ? latestTasks.current.filter((item) => isUnscheduledTask(item))
       : projectRecurringTasks(latestTasks.current, [date], todayId);
     const peerIds = peerTasks
       .filter((item) => item.status === 'pending' && !item.deletedAt && (!item.parentTaskId || item.id === taskId))
@@ -1366,6 +1376,7 @@ function useTasksState(): UseTasksReturn {
       id: templateId,
       title: task.title,
       ...(task.estimatedMinutes !== undefined ? { estimatedMinutes: task.estimatedMinutes } : {}),
+      ...(!task.parentTaskId && task.estimateMode ? { estimateMode: task.estimateMode } : {}),
       ...(task.categoryId ? { categoryId: task.categoryId } : {}),
       ...(task.priority ? { priority: task.priority } : {}),
       ...(allLinkedSubtasks.length ? { linkedSubtasks: allLinkedSubtasks } : {}),
@@ -1390,6 +1401,7 @@ function useTasksState(): UseTasksReturn {
       segmentId: '',
       segmentName: '',
       estimatedMinutes: template.estimatedMinutes,
+      ...(template.estimateMode ? { estimateMode: template.estimateMode } : {}),
       categoryId: template.categoryId,
       priority: template.priority,
       notes: template.notes,
@@ -1533,15 +1545,14 @@ function useTasksState(): UseTasksReturn {
     [allTasks, todayId]
   );
 
-  const noEstimateTasks = useMemo(
-    () =>
-      allTasks.filter(
-        (task) =>
-          task.status === 'pending' &&
-          (!task.estimatedMinutes || task.estimatedMinutes === 0)
-      ),
-    [allTasks]
-  );
+  const noEstimateTasks = useMemo(() => {
+    const childrenByParentId = buildActiveChildrenMap(allTasks);
+    return allTasks.filter((task) => {
+      if (task.status !== 'pending') return false;
+      const estimate = computeEffectiveEstimateMinutes(task, childrenByParentId.get(task.id) ?? []);
+      return estimate.effectiveEstimatedMinutes === 0;
+    });
+  }, [allTasks]);
 
   const droppedTasks = useMemo(
     () => allTasks.filter((task) => task.status === 'dropped'),
@@ -1650,15 +1661,19 @@ function useTasksState(): UseTasksReturn {
   }, [tasks, todayId, uid]);
 
   // Automatically and idempotently migrate legacy inline `task.subtasks[]` checklist items
-  // into real 1-level linked SegmentTask children using deterministic IDs.
+  // into real 1-level linked SegmentTask children using deterministic IDs and create-if-missing transactions.
   const migratingChecklistsRef = useRef<string | null>(null);
+  const skippedMigrationIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!uid || loading || activeUid.current !== uid) return;
-    const hasLegacyChecklists = storedTasks.some(
+    const eligibleTasks = storedTasks.filter(
+      (task) => !skippedMigrationIdsRef.current.has(`${uid}:${task.id}`),
+    );
+    const hasLegacyChecklists = eligibleTasks.some(
       (task) => !task.deletedAt && !task.purged && Array.isArray(task.subtasks) && task.subtasks.length > 0,
     );
     if (!hasLegacyChecklists) return;
-    const plan = buildInlineChecklistMigrationPlan(storedTasks);
+    const plan = buildInlineChecklistMigrationPlan(eligibleTasks);
     if (!plan.creates.length && !plan.clearedSourceTaskIds.length) return;
     const runKey = `${uid}:${plan.clearedSourceTaskIds.join(',')}:${plan.creates.length}`;
     if (migratingChecklistsRef.current === runKey) return;
@@ -1669,61 +1684,100 @@ function useTasksState(): UseTasksReturn {
       try {
         const nowIso = new Date().toISOString();
         const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-        type Op = { kind: 'set'; id: string; data: Record<string, unknown>; task: SegmentTask } | { kind: 'clear'; id: string };
+        type Op =
+          | { kind: 'set'; id: string; data: Record<string, unknown>; task: SegmentTask }
+          | { kind: 'clear'; id: string };
         const ops: Op[] = [];
+        const skippedSources = new Set<string>();
 
         for (const item of plan.creates) {
-          const payload = buildTaskDataPayload(item.payload, item.order);
-          if (item.completed) {
-            payload.status = 'finished';
-            payload.completedAt = nowIso;
-            payload.completionDates = [nowIso];
+          try {
+            const payload = buildTaskDataPayload(item.payload, item.order);
+            if (item.completed) {
+              payload.status = 'finished';
+              payload.completedAt = nowIso;
+              payload.completionDates = [nowIso];
+            }
+            ops.push({ kind: 'set', id: item.id, data: payload, task: { id: item.id, ...payload } as SegmentTask });
+          } catch (err) {
+            skippedSources.add(item.parentTaskId);
+            const skipKey = `${uid}:${item.parentTaskId}`;
+            if (!skippedMigrationIdsRef.current.has(skipKey)) {
+              skippedMigrationIdsRef.current.add(skipKey);
+              reportNonFatal('useTasks.migrateInlineChecklists.invalidTask', err);
+            }
           }
-          ops.push({ kind: 'set', id: item.id, data: payload, task: { id: item.id, ...payload } as SegmentTask });
         }
         for (const sourceId of plan.clearedSourceTaskIds) {
+          if (skippedSources.has(sourceId)) continue;
           ops.push({ kind: 'clear', id: sourceId });
         }
 
-        for (let offset = 0; offset < ops.length; offset += 450) {
+        const createdTasks: SegmentTask[] = [];
+        const clearedIds: string[] = [];
+
+        for (let offset = 0; offset < ops.length; offset += 100) {
           if (cancelled || activeUid.current !== uid) return;
-          const batch = writeBatch(db);
-          for (const op of ops.slice(offset, offset + 450)) {
-            if (op.kind === 'set') {
-              batch.set(doc(tasksRef, op.id), op.data);
-            } else {
-              batch.update(doc(tasksRef, op.id), { subtasks: deleteField() });
-            }
-          }
-          await batch.commit();
+          const chunk = ops.slice(offset, offset + 100);
+          await runLocalAccountTransaction(db, async (transaction) => {
+            const snaps = await Promise.all(chunk.map((op) => transaction.get(doc(tasksRef, op.id))));
+            if (cancelled || activeUid.current !== uid) return;
+            chunk.forEach((op, index) => {
+              const snap = snaps[index];
+              if (op.kind === 'set') {
+                // Create-if-missing prevents overwriting edits already made on another device.
+                if (!snap.exists()) {
+                  transaction.set(doc(tasksRef, op.id), op.data);
+                  createdTasks.push(op.task);
+                }
+              } else if (snap.exists()) {
+                const raw = snap.data() as { subtasks?: unknown } | undefined;
+                if (Array.isArray(raw?.subtasks) && raw.subtasks.length > 0) {
+                  transaction.update(doc(tasksRef, op.id), { subtasks: deleteField() });
+                }
+                clearedIds.push(op.id);
+              }
+            });
+          }, { workspaceUid: uid });
         }
 
         if (cancelled || activeUid.current !== uid) return;
-        const createdTasks = ops.flatMap((op) => op.kind === 'set' ? [op.task] : []);
-        const clearedSet = new Set(plan.clearedSourceTaskIds);
-        setTasks((prev) => {
-          const existingIds = new Set(prev.map((task) => task.id));
-          const additions = createdTasks.filter((task) => !existingIds.has(task.id));
-          const updated = [
-            ...additions,
-            ...prev.map((task) => {
-              if (!clearedSet.has(task.id)) return task;
-              const { subtasks: _cleared, ...rest } = task;
-              return rest as SegmentTask;
-            }),
-          ];
-          localCache.set(uid, 'segmentTasks', updated);
-          return updated;
-        });
+        const clearedSet = new Set(clearedIds);
+        if (createdTasks.length > 0 || clearedSet.size > 0) {
+          setTasks((prev) => {
+            const existingIds = new Set(prev.map((task) => task.id));
+            const additions = createdTasks.filter((task) => !existingIds.has(task.id));
+            const updated = [
+              ...additions,
+              ...prev.map((task) => {
+                if (!clearedSet.has(task.id)) return task;
+                const { subtasks: _cleared, ...rest } = task;
+                return rest as SegmentTask;
+              }),
+            ];
+            localCache.set(uid, 'segmentTasks', updated);
+            return updated;
+          });
+        }
       } catch (err) {
-        migratingChecklistsRef.current = null;
+        if (migratingChecklistsRef.current === runKey) migratingChecklistsRef.current = null;
         if (!isTransientNetworkError(err)) {
+          reportNonFatal('useTasks.migrateInlineChecklists', err);
           console.warn('[useTasks] Could not migrate legacy inline checklists', err);
+        }
+      } finally {
+        if (cancelled && migratingChecklistsRef.current === runKey) {
+          migratingChecklistsRef.current = null;
         }
       }
     };
     void migrate();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (migratingChecklistsRef.current === runKey) {
+        migratingChecklistsRef.current = null;
+      }
+    };
   }, [loading, storedTasks, uid]);
 
   const actionsRef = useRef<Record<string, unknown>>({});

@@ -279,13 +279,19 @@ export function computeTodayFocusSummary(input: {
   const [rawDayStart, rawDayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
   const parsedStart = typeof actualStartTime === 'number' ? actualStartTime : (actualStartTime ? Date.parse(actualStartTime) : NaN);
   const parsedEnd = typeof actualEndTime === 'number' ? actualEndTime : (actualEndTime ? Date.parse(actualEndTime) : NaN);
+  const hasActualStart = Number.isFinite(parsedStart) && parsedStart > 0;
   const hasActualEnd = Number.isFinite(parsedEnd) && parsedEnd > 0;
-  const dayStart = Number.isFinite(parsedStart) && parsedStart > 0 ? Math.min(rawDayStart, parsedStart) : rawDayStart;
-  const dayEnd = hasActualEnd
-    ? parsedEnd
-    : isDayOpen
-      ? Math.max(rawDayEnd, now)
-      : rawDayEnd;
+  const dayStart = hasActualStart ? parsedStart : rawDayStart;
+  const rawDayEndBound = Math.max(
+    dayStart,
+    hasActualEnd
+      ? parsedEnd
+      : isDayOpen
+        ? Math.max(rawDayEnd, now)
+        : rawDayEnd,
+  );
+  // Under clock skew where `now` precedes actualStartTime, collapse the window to 0m like the waking timeline.
+  const dayEnd = hasActualStart && now <= dayStart ? dayStart : rawDayEndBound;
 
   const localFocusSession = !chill && activeSession?.phase === 'focus' ? activeSession : null;
   const remoteFocusSession = !localFocusSession && !chill && remoteConflict?.phase === 'focus' && remoteConflict.status === 'running'
@@ -355,13 +361,18 @@ export function computeTodayBreakSummary(input: {
   const [rawDayStart, rawDayEnd] = getReviewDayBounds(todayId, dayBoundaryHour);
   const parsedStart = typeof actualStartTime === 'number' ? actualStartTime : (actualStartTime ? Date.parse(actualStartTime) : NaN);
   const parsedEnd = typeof actualEndTime === 'number' ? actualEndTime : (actualEndTime ? Date.parse(actualEndTime) : NaN);
+  const hasActualStart = Number.isFinite(parsedStart) && parsedStart > 0;
   const hasActualEnd = Number.isFinite(parsedEnd) && parsedEnd > 0;
-  const dayStart = Number.isFinite(parsedStart) && parsedStart > 0 ? Math.min(rawDayStart, parsedStart) : rawDayStart;
-  const dayEnd = hasActualEnd
-    ? parsedEnd
-    : isDayOpen
-      ? Math.max(rawDayEnd, now)
-      : rawDayEnd;
+  const dayStart = hasActualStart ? parsedStart : rawDayStart;
+  const rawDayEndBound = Math.max(
+    dayStart,
+    hasActualEnd
+      ? parsedEnd
+      : isDayOpen
+        ? Math.max(rawDayEnd, now)
+        : rawDayEnd,
+  );
+  const dayEnd = hasActualStart && now <= dayStart ? dayStart : rawDayEndBound;
 
   const liveChillSource = chill ?? remoteChill ?? null;
   const liveChillRecord = liveChillSource ? finishChillRecord(liveChillSource, now) : null;

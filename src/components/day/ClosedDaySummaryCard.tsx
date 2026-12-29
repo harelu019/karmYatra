@@ -31,7 +31,7 @@ import { journalFields, journalRatingOutOfFive, journalRatingScale } from '@/uti
 import { dayRatingLabel } from '@/utils/dayRating';
 import { formatShortClock } from '@/utils/dayWindow';
 import { shiftTaskDate } from '@/utils/taskLists';
-import { togglePriorityFamily } from '@/utils/startDayPriorities';
+import { orderPriorityTasksWithSubtasks, togglePriorityFamily } from '@/utils/startDayPriorities';
 import { toast } from '@/lib/toast';
 import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 
@@ -163,6 +163,10 @@ export function ClosedDaySummaryCard({
     if (!ids.size) return [];
     return tasks.filter((task) => ids.has(task.id));
   }, [dayRecord.topPriorities, tasks]);
+  const orderedPriorityRows = useMemo(
+    () => orderPriorityTasksWithSubtasks(priorityTasks),
+    [priorityTasks],
+  );
 
   const journalExcerpt = useMemo(() => {
     if (!reflection) return '';
@@ -377,12 +381,14 @@ export function ClosedDaySummaryCard({
                     Top Priorities
                   </p>
                   <ul className="space-y-1.5">
-                    {priorityTasks.map((task) => {
+                    {orderedPriorityRows.map(({ task, depth }) => {
                       const done = task.status === 'finished';
                       return (
                         <li
                           key={task.id}
                           className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition-colors ${
+                            depth === 1 ? 'ml-4 border-l-2' : ''
+                          } ${
                             done
                               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200'
                               : 'border-rose-500/30 bg-rose-500/10 text-rose-950 dark:text-rose-200'
@@ -403,6 +409,11 @@ export function ClosedDaySummaryCard({
                             <span className={`truncate font-medium ${done ? 'line-through opacity-80' : ''}`}>
                               {task.title}
                             </span>
+                            {depth === 1 && (
+                              <span className="shrink-0 rounded bg-background/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                Subtask
+                              </span>
+                            )}
                           </div>
                           <span
                             className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${

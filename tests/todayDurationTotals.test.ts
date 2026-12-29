@@ -443,3 +443,87 @@ test('open unclosed day continues tracking Focus, Break, Day Spent, and Untracke
   });
   assert.equal(lockedBreak.totalMinutes, 0);
 });
+
+test('Focus and Break align to actualStartTime and clamp safely under clock skew', () => {
+  const settings = {
+    dayBoundaryHour: 4,
+    dayStartTime: '07:00',
+    dayEndTime: '23:00',
+    sleepBlockEnabled: true,
+    sleepBlockStart: '23:00',
+    sleepBlockEnd: '07:00',
+  };
+
+  // Day started at 10:00; an earlier 08:00-09:00 session must not inflate Focus/Break beyond Day Spent.
+  const actualStartIso = new Date(2026, 10, 20, 10, 0, 0).toISOString();
+  const preStartFocus = focusRecord('pre_f', new Date(2026, 10, 20, 8, 0, 0).toISOString(), 60 * 60);
+  const inWindowFocus = focusRecord('in_f', new Date(2026, 10, 20, 10, 15, 0).toISOString(), 30 * 60);
+  const preStartBreak = chillRecord('pre_b', new Date(2026, 10, 20, 9, 0, 0).toISOString(), 20 * 60);
+  const inWindowBreak = chillRecord('in_b', new Date(2026, 10, 20, 10, 45, 0).toISOString(), 10 * 60);
+  const now11 = new Date(2026, 10, 20, 11, 0, 0).getTime();
+
+  const timeline = computeTodayWakingTimelineSummary({
+    sessions: [preStartFocus, inWindowFocus],
+    pendingFocusRecords: [],
+    chillSessions: [preStartBreak, inWindowBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: now11,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  const focus = computeTodayFocusSummary({
+    sessions: [preStartFocus, inWindowFocus],
+    pendingFocusRecords: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: now11,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  const brk = computeTodayBreakSummary({
+    chillSessions: [preStartBreak, inWindowBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: now11,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+
+  assert.equal(timeline.elapsedWakingMinutes, 60);
+  assert.equal(focus.totalMinutes, 30);
+  assert.equal(brk.totalMinutes, 10);
+  assert.ok(focus.totalMinutes + brk.totalMinutes <= timeline.elapsedWakingMinutes);
+
+  // Clock skew where `now` precedes `actualStartTime` must clamp cleanly to 0 without throwing.
+  const skewNow = new Date(2026, 10, 20, 9, 30, 0).getTime();
+  const skewedFocus = computeTodayFocusSummary({
+    sessions: [preStartFocus, inWindowFocus],
+    pendingFocusRecords: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: skewNow,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  const skewedBreak = computeTodayBreakSummary({
+    chillSessions: [preStartBreak, inWindowBreak],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    dayBoundaryHour: BOUNDARY_HOUR,
+    now: skewNow,
+    actualStartTime: actualStartIso,
+    isDayOpen: true,
+  });
+  assert.equal(skewedFocus.totalMinutes, 0);
+  assert.equal(skewedBreak.totalMinutes, 0);
+});

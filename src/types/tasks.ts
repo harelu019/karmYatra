@@ -52,6 +52,7 @@ export interface TaskTemplate {
   id: string;
   title: string;
   estimatedMinutes?: number;
+  estimateMode?: TaskEstimateMode;
   categoryId?: string;
   priority?: TaskPriority;
   subtasks?: TaskSubtask[];

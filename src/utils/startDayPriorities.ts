@@ -53,12 +53,14 @@ export function getPriorityFamilyMemberIds<T extends { id: string; parentTaskId?
 ): { rootId: string; memberIds: string[] } {
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const clicked = byId.get(clickedTaskId);
-  const rootId = clicked?.parentTaskId && byId.has(clicked.parentTaskId)
-    ? clicked.parentTaskId
-    : clickedTaskId;
+  const rootId = clicked?.parentTaskId || clickedTaskId;
 
-  const memberIds = [rootId];
-  const seen = new Set<string>([rootId]);
+  const memberIds: string[] = [];
+  const seen = new Set<string>();
+  if (byId.has(rootId)) {
+    seen.add(rootId);
+    memberIds.push(rootId);
+  }
   for (const task of tasks) {
     if (task.parentTaskId === rootId && !seen.has(task.id)) {
       seen.add(task.id);
@@ -132,7 +134,7 @@ export function getSelectedPriorityFamilyRootIds<T extends { id: string; parentT
   for (const id of selectedPriorities) {
     const task = byId.get(id);
     if (!task) continue;
-    const rootId = task.parentTaskId && byId.has(task.parentTaskId) ? task.parentTaskId : task.id;
+    const rootId = task.parentTaskId || task.id;
     if (!seen.has(rootId)) {
       seen.add(rootId);
       roots.push(rootId);
@@ -151,26 +153,36 @@ export function getPriorityFamilyRank<T extends { id: string; parentTaskId?: str
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const task = byId.get(taskId);
   if (!task) return null;
-  const rootId = task.parentTaskId && byId.has(task.parentTaskId) ? task.parentTaskId : task.id;
+  const rootId = task.parentTaskId || task.id;
   const idx = roots.indexOf(rootId);
   return idx === -1 ? null : idx + 1;
 }
 
 /**
  * Simple case-insensitive multi-word filter matching only task title and category name.
+ * Resolves live inherited category from the parent task when a subtask lacks its own.
  * Shared across Day Closure, Closed Day Summary, Start Day card, and Start Day modal pickers.
  */
 export function filterPriorityTasksByTitleAndCategory<
-  T extends { title: string; categoryId?: string | null },
+  T extends { id?: string; parentTaskId?: string | null; title: string; categoryId?: string | null },
 >(
   tasks: readonly T[],
   query: string,
   getCategoryName?: (categoryId?: string) => string | undefined,
+  lookupTasks?: readonly { id: string; categoryId?: string | null }[],
 ): T[] {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [...tasks];
+  const categoryById = new Map<string, string | null | undefined>();
+  const source = lookupTasks ?? tasks;
+  for (const item of source) {
+    if (item.id) categoryById.set(item.id, item.categoryId);
+  }
   return tasks.filter((task) => {
-    const categoryName = task.categoryId ? getCategoryName?.(task.categoryId) : undefined;
+    const inheritedCategoryId = task.parentTaskId && categoryById.has(task.parentTaskId)
+      ? (categoryById.get(task.parentTaskId) ?? undefined)
+      : (task.categoryId ?? undefined);
+    const categoryName = inheritedCategoryId ? getCategoryName?.(inheritedCategoryId) : undefined;
     const haystack = [task.title, categoryName].filter(Boolean).join(' ').toLocaleLowerCase();
     return terms.every((term) => haystack.includes(term));
   });

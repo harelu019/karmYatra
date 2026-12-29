@@ -1,7 +1,10 @@
-import { AlertControl } from '@/components/alerts/AlertControl';
+import { AlertPolicyBody, useAlertPolicy } from '@/components/alerts/AlertControl';
+import { AnchoredToolPanel } from '@/components/ui/anchored-tool-panel';
+import { Button } from '@/components/ui/button';
+import { DialogClose } from '@/components/ui/dialog';
 import { AmbientSoundPill } from './AmbientSoundPill';
 import * as React from 'react';
-import { AlertTriangle, Flame, Zap, Sparkles, Sliders } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Flame, Zap, Sparkles, Sliders, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, shortcutMatches, shortcutPermitted, shortcutBinding, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import type { FocusMode } from '@/types/focus';
@@ -25,12 +28,110 @@ export function FocusTechniquePicker({ timer }: { timer: FocusTimer }) {
 export function FocusAlertControls({ timer, immersive = false, resting = false }: { timer: FocusTimer; immersive?: boolean; resting?: boolean }) {
   const session = timer.activeSession;
   const mode = session?.mode ?? timer.lastFocusMode;
-  return <>
-    {!resting && <AlertControl immersive={immersive} category={mode === 'flow' ? 'flow' : 'focus'} label={mode === 'flow' ? 'Flow milestone' : 'Focus alert'}
-      {...(session ? { override: session.focusAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('focus', value) } : {})} />}
-    {mode !== 'flow' && (!immersive || resting) && <AlertControl immersive={immersive} category="cycleBreak" label="Break ends"
-      {...(session ? { override: session.breakAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('break', value) } : {})} />}
-  </>;
+  const showFocus = !resting;
+  const showBreak = mode !== 'flow' && (!immersive || resting);
+  const focusCategory = mode === 'flow' ? 'flow' : 'focus';
+  const focusLabel = mode === 'flow' ? 'Flow milestone' : 'Focus alert';
+
+  const focusPolicy = useAlertPolicy({
+    category: focusCategory,
+    ...(session ? { override: session.focusAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('focus', value) } : {}),
+  });
+  const breakPolicy = useAlertPolicy({
+    category: 'cycleBreak',
+    ...(session ? { override: session.breakAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('break', value) } : {}),
+  });
+
+  const [selectedTab, setSelectedTab] = React.useState<'focus' | 'break'>(resting ? 'break' : 'focus');
+  const activeTab: 'focus' | 'break' = !showFocus ? 'break' : !showBreak ? 'focus' : selectedTab;
+  const activePolicy = activeTab === 'break' ? breakPolicy : focusPolicy;
+  const activeCategory = activeTab === 'break' ? 'cycleBreak' : focusCategory;
+  const activeOverride = activeTab === 'break' ? session?.breakAlertPolicy : session?.focusAlertPolicy;
+  const activeOnChange = session
+    ? (value: typeof activeOverride) => timer.updateSessionAlertPolicy(activeTab, value ?? {})
+    : undefined;
+
+  const bothVisible = showFocus && showBreak;
+  const anyEnabled = (showFocus && focusPolicy.enabled) || (showBreak && breakPolicy.enabled);
+  const Icon = anyEnabled ? Bell : BellOff;
+  const pillLabel = bothVisible ? 'Alerts' : showBreak ? 'Break ends' : focusLabel;
+  const pillMeta = bothVisible
+    ? (focusPolicy.summary === breakPolicy.summary ? focusPolicy.summary : `${focusPolicy.summary} · ${breakPolicy.summary}`)
+    : showBreak ? breakPolicy.summary : focusPolicy.summary;
+  const heading = bothVisible ? 'Focus & break alerts' : pillLabel;
+  const description = (session ? 'Settings for this session' : 'Defaults for these alerts') + ' · ' + pillMeta;
+
+  const trigger = (
+    <>
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="focus-utility-pill-label min-w-0 truncate">{pillLabel}</span>
+      <span className="focus-utility-pill-meta shrink-0 text-[10px] opacity-65">{pillMeta}</span>
+    </>
+  );
+
+  return (
+    <AnchoredToolPanel label={heading} description={description} trigger={trigger} immersive={immersive} hideHeading hideClose alertEditor unpadded>
+      <div>
+        <header className="flex items-start gap-3 border-b border-border/70 p-4 sm:p-5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Icon aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-semibold" aria-hidden="true">{heading}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground" aria-hidden="true">{description}</p>
+          </div>
+          <DialogClose asChild>
+            <Button type="button" size="icon" variant="ghost" aria-label="Close alert settings">
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        </header>
+        {bothVisible && (
+          <div className="border-b border-border/60 px-4 py-2.5 sm:px-5">
+            <div role="tablist" aria-label="Alert type" className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1">
+              {([
+                { id: 'focus' as const, label: focusLabel, summary: focusPolicy.summary },
+                { id: 'break' as const, label: 'Break ends', summary: breakPolicy.summary },
+              ]).map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setSelectedTab(tab.id)}
+                    className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-ring ${
+                      selected ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span className="truncate">{tab.label}</span>
+                    <span className="shrink-0 text-[10px] font-medium opacity-65">{tab.summary}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <AlertPolicyBody
+          key={activeTab}
+          category={activeCategory}
+          override={activeOverride}
+          onOverrideChange={activeOnChange}
+        />
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 p-3 sm:px-5">
+          <button
+            type="button"
+            className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={activePolicy.reset}
+          >
+            {session ? 'Use category default' : 'Restore defaults'}
+          </button>
+          <DialogClose asChild><Button type="button" size="sm">Done</Button></DialogClose>
+        </footer>
+      </div>
+    </AnchoredToolPanel>
+  );
 }
 
 export function FocusTimerView({ timer }: {
@@ -142,7 +243,7 @@ export function FocusTimerView({ timer }: {
       <div key={`${mode}:${session?.phase ?? "focus"}`} className="ui-enter-surface flex min-h-[275px] w-full flex-1">
         <FocusStage timer={timer} />
       </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border/40 px-4 py-2.5">
+      <footer className="focus-utility-row flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border/40 px-4 py-2.5">
 
         <AmbientSoundPill />
         <FocusNotesPill timer={timer} />

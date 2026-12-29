@@ -103,13 +103,16 @@ export function TaskRowBody({
   const subtaskSnapshot = { linkedChildren: childTasks, checklistItems };
   const latestSubtaskSnapshot = useRef(subtaskSnapshot);
   latestSubtaskSnapshot.current = subtaskSnapshot;
-  const totalSubtaskCount = childTasks.length + checklistItems.length;
+  const activeChildTasks = childTasks.filter((item) => item.status !== 'dropped');
+  const droppedChildCount = childTasks.length - activeChildTasks.length;
+  const totalSubtaskCount = activeChildTasks.length + checklistItems.length;
   const completedSubtaskCount =
-    childTasks.filter((item) => item.status === 'finished').length
+    activeChildTasks.filter((item) => item.status === 'finished').length
     + checklistItems.filter((item) => item.completed).length;
-  const hasSubtasks = totalSubtaskCount > 0;
+  const hasSubtasks = childTasks.length > 0 || checklistItems.length > 0;
 
   useEffect(() => {
+    const currentChildIds = new Set(childTasks.map((child) => child.id));
     const currentKeys = new Set([
       ...childTasks.map((child) => subtaskCompletionKey({ kind: 'linked', id: child.id })),
       ...checklistItems.map((item) => subtaskCompletionKey({ kind: 'checklist', id: item.id })),
@@ -120,6 +123,16 @@ export function TaskRowBody({
     for (const key of successfulCompletions.current) {
       if (!currentKeys.has(key)) successfulCompletions.current.delete(key);
     }
+    setExpandedChildNotes((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (currentChildIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
   }, [childTasks, checklistItems]);
 
   const toggleSubtask = (target: SubtaskCompletionTarget, completing: boolean, toggle: () => void | Promise<unknown>, triggerElement?: Element | null) => {
@@ -229,7 +242,6 @@ export function TaskRowBody({
               {task.priority === 1 && <span className="rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-bold text-rose-700 dark:text-rose-300">P1 High</span>}
               {task.priority === 2 && <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-800 dark:text-amber-300">P2 Med</span>}
               {task.priority === 3 && <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-bold text-sky-800 dark:text-sky-300">P3 Low</span>}
-              {hasSubtasks && <span className="font-medium tabular-nums">{completedSubtaskCount}/{totalSubtaskCount} subtasks</span>}
               {metadata}
               {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}
               {goal && <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-800 dark:text-violet-300" title={goal.title}><Target className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{goal.title}</span></span>}
@@ -258,7 +270,7 @@ export function TaskRowBody({
               }`}
             >
               <ListTree className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{completedSubtaskCount}/{totalSubtaskCount}</span>
+              <span>{totalSubtaskCount > 0 ? `${completedSubtaskCount}/${totalSubtaskCount}` : `${droppedChildCount}`}</span>
             </button>
           )}
           {hasNotes ? (
@@ -293,11 +305,15 @@ export function TaskRowBody({
                   ? `Focus: ${Math.round(recordedMinutes)}m direct + ${Math.round(combinedSubtaskFocusMinutes)}m subtasks = ${Math.round(totalFocusMinutes)}m total`
                   : undefined
             }
-            aria-label={`${Math.round(recordedMinutes)} minutes focused, ${estimateInfo.effectiveEstimatedMinutes} minutes estimated`}
+            aria-label={
+              combinedSubtaskFocusMinutes > 0
+                ? `${Math.round(totalFocusMinutes)} minutes focused total (${Math.round(recordedMinutes)}m direct, ${Math.round(combinedSubtaskFocusMinutes)}m subtasks), ${estimateInfo.effectiveEstimatedMinutes} minutes estimated`
+                : `${Math.round(recordedMinutes)} minutes focused, ${estimateInfo.effectiveEstimatedMinutes} minutes estimated`
+            }
           >
-            <span className="text-xs font-bold tabular-nums text-foreground">{recordedMinutes ? `${Math.round(recordedMinutes)}m` : totalFocusMinutes > 0 ? `${Math.round(totalFocusMinutes)}m*` : '–'}</span>
+            <span className="text-xs font-bold tabular-nums text-foreground">{totalFocusMinutes > 0 ? `${Math.round(totalFocusMinutes)}m` : '–'}</span>
             <span className={`text-[10px] tabular-nums ${estimateInfo.estimateMode === 'sum_with_subtasks' ? 'font-semibold text-primary/85' : 'text-muted-foreground'}`}>
-              {duration(estimateInfo.effectiveEstimatedMinutes)}{estimateInfo.estimateMode === 'sum_with_subtasks' && estimateInfo.effectiveEstimatedMinutes > 0 ? ' Σ' : ''}
+              {duration(estimateInfo.effectiveEstimatedMinutes)}
             </span>
           </div>
           {!selecting && !completed && task.status !== 'dropped' ? <button type="button" disabled={disabled} onClick={onFocus}
@@ -344,7 +360,9 @@ export function TaskRowBody({
             <div className="mt-2.5 ml-[1.5rem] sm:ml-10 mr-1 rounded-xl border border-border/60 bg-muted/25 p-2 sm:p-2.5 space-y-1.5">
               <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground">
                 <span>Subtasks</span>
-                <span className="font-mono tabular-nums">{completedSubtaskCount} of {totalSubtaskCount} done</span>
+                <span className="font-mono tabular-nums">
+                  {completedSubtaskCount} of {totalSubtaskCount} done{droppedChildCount > 0 ? ` · ${droppedChildCount} dropped` : ''}
+                </span>
               </div>
 
               {childTasks.length > 0 && (
@@ -374,17 +392,20 @@ export function TaskRowBody({
                           {/* Subtask extra #1: dedicated drag/reorder handle scoped strictly to siblings */}
                           <span
                             data-subtask-reorder-handle
-                            aria-hidden="true"
+                            role="button"
+                            tabIndex={-1}
+                            aria-label={`Reorder subtask ${child.title}. Use Alt+Up or Alt+Down to move.`}
                             title="Drag to reorder subtask (or Alt+↑/↓)"
                             className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:text-primary active:cursor-grabbing touch-none"
                           >
-                            <GripVertical className="size-3.5" />
+                            <GripVertical className="size-3.5" aria-hidden="true" />
                           </span>
 
                           {onToggleChildTask ? (
                             <button
                               type="button"
                               role="checkbox"
+                              disabled={disabled}
                               aria-checked={childDone}
                               aria-label={`${childDone || childDropped ? 'Reopen' : 'Complete'} subtask ${child.title}`}
                               onClick={(event) => {
@@ -392,7 +413,7 @@ export function TaskRowBody({
                                 toggleSubtask({ kind: 'linked', id: child.id }, child.status === 'pending',
                                   () => onToggleChildTask(child.id), event.currentTarget);
                               }}
-                              className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0"
+                              className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0 disabled:cursor-wait"
                             >
                               <Check aria-hidden="true" />
                             </button>
@@ -434,24 +455,15 @@ export function TaskRowBody({
                                 event.stopPropagation();
                                 onInspectChildTask?.(child, event.currentTarget);
                               }}
-                              className={`task-detail-trigger text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
+                              className={`task-detail-trigger self-start max-w-full text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
                                 childDone || childDropped ? 'text-muted-foreground line-through' : 'text-foreground'
                               }`}
                             >
                               {child.title}
                             </button>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground empty:hidden">
-                              {category && (
-                                <span className="inline-flex items-center gap-1 font-medium opacity-80" title={`Inherited from ${task.title}`}>
-                                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: category.color || '#6366f1' }} />
-                                  {category.name}
-                                </span>
-                              )}
-                              {task.priority === 1 && <span className="font-semibold text-rose-700/80 dark:text-rose-300/80" title={`Inherited from ${task.title}`}>P1</span>}
-                              {task.priority === 2 && <span className="font-semibold text-amber-800/80 dark:text-amber-300/80" title={`Inherited from ${task.title}`}>P2</span>}
-                              {task.priority === 3 && <span className="font-semibold text-sky-800/80 dark:text-sky-300/80" title={`Inherited from ${task.title}`}>P3</span>}
-                              {todayPriority && <span className="font-semibold text-primary/85" title="Inherits today’s top priority from parent">Priority</span>}
-                            </div>
+                            {childDropped && (
+                              <span className="text-[10px] font-medium text-muted-foreground">Dropped</span>
+                            )}
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1">
@@ -485,9 +497,26 @@ export function TaskRowBody({
                               <span className="text-[11px] font-bold tabular-nums text-foreground">{childFocusMins > 0 ? `${Math.round(childFocusMins)}m` : '–'}</span>
                               <span className="text-[10px] tabular-nums text-muted-foreground">{formatCompactMinutes(child.estimatedMinutes)}</span>
                             </div>
+                            {!selecting && onUnnestChildTask && (
+                              <button
+                                type="button"
+                                disabled={disabled}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onUnnestChildTask(child);
+                                }}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                aria-label={`Move ${child.title} out of ${task.title}`}
+                                title="Move out to standalone task"
+                                className="hidden h-7 items-center rounded-lg px-1.5 text-[10px] font-semibold text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50 sm:inline-flex"
+                              >
+                                Move out
+                              </button>
+                            )}
                             {!selecting && !childDone && !childDropped && onStartChildFocus && (
                               <button
                                 type="button"
+                                disabled={disabled}
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   onStartChildFocus(child);
@@ -497,13 +526,16 @@ export function TaskRowBody({
                                 aria-pressed={childRunning}
                                 aria-label={childRunning ? `Pause focus on ${child.title}` : childPaused ? `Resume focus on ${child.title}` : `Start focus on ${child.title}`}
                                 title={childRunning ? 'Pause focus timer' : childPaused ? 'Resume focus timer' : 'Start focus timer on this subtask'}
-                                className={`relative flex h-7 w-7 items-center justify-center rounded-lg shadow-xs transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                                className={`relative flex h-7 w-7 items-center justify-center rounded-lg shadow-xs transition-[background-color,color,transform] duration-150 active:scale-95 disabled:opacity-50 ${
                                   childRunning
                                     ? 'bg-primary text-primary-foreground'
                                     : 'bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
                                 }`}
                               >
-                                {childRunning ? <Pause className="size-3 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 size-3 fill-current" aria-hidden="true" />}
+                                <span className="relative flex size-3.5 items-center justify-center" aria-hidden="true">
+                                  <Play className={`ml-0.5 absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-50 rotate-45 opacity-0' : 'scale-100 rotate-0 opacity-100'}`} />
+                                  <Pause className={`absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-45 opacity-0'}`} />
+                                </span>
                               </button>
                             )}
                           </div>
@@ -538,11 +570,13 @@ export function TaskRowBody({
                     >
                       <span
                         data-subtask-reorder-handle
-                        aria-hidden="true"
+                        role="button"
+                        tabIndex={-1}
+                        aria-label={`Reorder checklist item ${item.title}`}
                         title="Drag to reorder subtask"
                         className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:text-primary active:cursor-grabbing touch-none"
                       >
-                        <GripVertical className="size-3.5" />
+                        <GripVertical className="size-3.5" aria-hidden="true" />
                       </span>
                       {onToggleChecklistItem ? (
                         <button
@@ -590,7 +624,7 @@ export function TaskRowBody({
                               event.stopPropagation();
                               void onInspectChecklistItem(item, event.currentTarget);
                             }}
-                            className={`task-detail-trigger text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
+                            className={`task-detail-trigger self-start max-w-full text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
                               item.completed ? 'text-muted-foreground line-through' : 'text-foreground'
                             }`}
                           >

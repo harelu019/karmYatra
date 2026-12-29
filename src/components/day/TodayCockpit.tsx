@@ -12,10 +12,13 @@ import {
   Plus,
 } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
+import { useActivityDay } from "../../hooks/useActivityDay";
+import { useWallClock } from "../../hooks/useWallClock";
 import { useTasks } from "../../hooks/useTasks";
 import { useFocusSessions } from "../../hooks/useFocusSessions";
-import { useFocusTimer } from "../../hooks/useFocusTimer";
 import { formatDurationSeconds } from "../../utils/focusTime";
+import { focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
+import { countPriorityFamilies, orderPriorityTasksWithSubtasks } from "../../utils/startDayPriorities";
 import { SmartCaptureInput } from "../capture/SmartCaptureInput";
 import { toast } from "@/lib/toast";
 import { SegmentTask } from "../../types/tasks";
@@ -32,24 +35,42 @@ export function TodayCockpit({
   onOpenFocus,
 }: TodayCockpitProps) {
   const { currentDayState, activeDayId: todayId, activeDayRecord: todayRecord, reopenDay } = useDayCycle();
+  const { boundaryHour } = useActivityDay();
+  const isDayOpen = currentDayState === "open" && !todayRecord?.endedAt;
+  const nowMs = useWallClock(60_000, isDayOpen);
   const completion = useSmoothCompletion();
   const { todayTasks, toggleTaskStatus, addTask, addTaskWithSubtasks } = useTasks();
   const { sessions } = useFocusSessions();
 
-  // Focus time for today
-  const todaySessions = sessions.filter(
-    (s) => s.attributedDayId === todayId || s.startedAt.startsWith(todayId)
-  );
-  const totalFocusSeconds = todaySessions.reduce(
-    (acc, s) => acc + s.durationSeconds,
-    0
-  );
+  // Attribute focus time using dayBoundaryHour and sticky unclosed-day overrun.
+  const [rawDayStart, rawDayEnd] = getReviewDayBounds(todayId, boundaryHour);
+  const parsedStart = todayRecord?.startedAt ? Date.parse(todayRecord.startedAt) : NaN;
+  const parsedEnd = todayRecord?.endedAt ? Date.parse(todayRecord.endedAt) : NaN;
+  const hasActualStart = Number.isFinite(parsedStart) && parsedStart > 0;
+  const hasActualEnd = Number.isFinite(parsedEnd) && parsedEnd > 0;
+  const dayStart = hasActualStart ? parsedStart : rawDayStart;
+  const dayEnd = Math.max(dayStart, hasActualEnd ? parsedEnd : isDayOpen ? Math.max(rawDayEnd, nowMs) : rawDayEnd);
 
-  // Top priorities
+  const sessionOverlaps = sessions
+    .map((s) => ({ session: s, seconds: focusSecondsWithin(s, dayStart, dayEnd) }))
+    .filter((entry) => entry.seconds > 0);
+  const totalFocusSeconds = sessionOverlaps.reduce((acc, entry) => acc + entry.seconds, 0);
+
+  // Top priorities grouped by family
   const priorityIds = todayRecord?.topPriorities || [];
   const priorityTasks: SegmentTask[] = priorityIds
     .map((id) => todayTasks.find((t) => t.id === id))
     .filter((t): t is SegmentTask => Boolean(t));
+  const orderedPriorityRows = orderPriorityTasksWithSubtasks(priorityTasks);
+  const totalPriorityFamilies = countPriorityFamilies(priorityIds, priorityTasks);
+  const donePriorityFamilies = orderedPriorityRows
+    .filter((row) => row.depth === 0)
+    .filter((row) => {
+      const children = orderedPriorityRows.filter((r) => r.depth === 1 && r.task.parentTaskId === row.task.id);
+      const isRowDone = (t: SegmentTask) => (t.status === "finished" && !completion.isReopening(t.id)) || completion.isCompleting(t.id);
+      if (children.length === 0) return isRowDone(row.task);
+      return isRowDone(row.task) && children.every((c) => isRowDone(c.task));
+    }).length;
 
   const handleReopen = async () => {
     try {
@@ -176,7 +197,7 @@ export function TodayCockpit({
 
           <div className="app-stat p-2.5 text-center">
             <span className="text-sm sm:text-base font-semibold text-emerald-400">
-              {todaySessions.length}
+              {sessionOverlaps.length}
             </span>
             <p className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">
               Sessions
@@ -184,34 +205,35 @@ export function TodayCockpit({
           </div>
         </div>
 
-        {/* Top 3 Priorities Section (if any selected) */}
-        {priorityTasks.length > 0 && (
+        {/* Top Priorities Section (grouped by parent+subtask family) */}
+        {orderedPriorityRows.length > 0 && (
           <div className="mt-3 pt-3 border-t border-border/40 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
               <span className="flex items-center gap-1.5 text-primary">
                 <Target className="w-3.5 h-3.5" /> Top Priorities for Today
               </span>
               <span className="text-[10px] font-mono">
-                {priorityTasks.filter((t) => t.status === "finished").length}/
-                {priorityTasks.length} Done
+                {donePriorityFamilies}/{totalPriorityFamilies} Done
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {priorityTasks.map((task) => {
+            <div className="space-y-1">
+              {orderedPriorityRows.map(({ task, depth }) => {
                 const isDone = (task.status === "finished" && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
                 return (
                   <button
                     key={task.id}
                     type="button"
                     role="checkbox" aria-checked={isDone} disabled={completion.isSaving(task.id)} data-completing={completion.isCompleting(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === "finished", event.currentTarget, () => toggleTaskStatus(task.id))}
-                    className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition ${
+                    className={`flex w-full items-center gap-2 rounded-xl border p-2 text-left text-xs transition ${
+                      depth === 1 ? "ml-5 w-[calc(100%-1.25rem)]" : ""
+                    } ${
                       isDone
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                         : "border-transparent bg-transparent text-foreground hover:bg-muted/30"
                     }`}
                   >
-                    <span aria-hidden="true" data-checked={isDone} className="task-completion-checkbox size-4">
+                    <span aria-hidden="true" data-checked={isDone} className="task-completion-checkbox size-4 shrink-0">
                       <Check />
                     </span>
                     <span

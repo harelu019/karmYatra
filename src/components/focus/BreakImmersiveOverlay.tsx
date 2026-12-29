@@ -101,7 +101,7 @@ export function BreakImmersiveOverlay({ initialRequest = null }: { initialReques
         ) : (
           <>
             <FocusStage timer={timer} immersive />
-            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
+            <div className="focus-utility-row flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
               <AmbientSoundPill immersive />
               <FocusNotesPill timer={timer} immersive />
             </div>

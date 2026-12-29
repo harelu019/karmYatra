@@ -182,7 +182,7 @@ export function ChillTimerView() {
       {!chill && timer.breakStartBlockedReason && <p role="status" className="text-center text-xs text-muted-foreground">{timer.breakStartBlockedReason}</p>}
       {!chill && activeSession && timer.breakStartBlockedReason && <button type="button" onClick={() => navigate('/focus')} className="text-xs font-semibold underline">{cycleBreak ? 'View session break' : 'View Focus'}</button>}
       {!chill && !valid && <p role="alert" className="text-xs text-destructive">Use a valid duration or reminder from 1 second to 24 hours.</p>}
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="focus-utility-row flex flex-wrap justify-center gap-2">
         <AmbientSoundPill kind="break" />
         <ChillAlertControl />
         <CssPresence open={Boolean(chill)}>{(state) => chill && <div key={chill.id} data-state={state} className="ui-presence-surface">

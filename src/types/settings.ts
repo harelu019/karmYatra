@@ -163,7 +163,8 @@ export interface LuminaSettings {
   // Day Lifecycle
   autoPromptStartDay: boolean;
   defaultTriageAction: "carry" | "drop";
-  topPrioritiesCount: number;
+  /** @deprecated No priority count limit is enforced; kept for backwards-compatible stored settings. */
+  topPrioritiesCount?: number;
   enableHabitsV2: boolean;
   // Desktop conveniences (kept per device by the settings provider)
   launchAtStartup: boolean;

@@ -1,5 +1,6 @@
 import { journalFields, journalRatingOutOfFive } from '@/utils/journalMethods';
-import { useCallback, useEffect, useState } from 'react';
+import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
 import {
   addDoc,
@@ -59,16 +60,52 @@ export function useAnalysisReports() {
   const [loading, setLoading] = useState(cachedReports === null);
   const [aiLoading, setAiLoading] = useState(cachedAi === null);
   const [hasFullHistory, setHasFullHistory] = useState(false);
+  const hasFullHistoryRef = useRef(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyLeaseActive, setHistoryLeaseActive] = useState(false);
+  const historyLeaseScopeRef = useRef<HistoryLeaseScope | null>(null);
+  const historyWaitersRef = useRef<Array<() => void>>([]);
   const [error, setError] = useState<string | null>(null);
-
-  const acquireFullHistory = useCallback(() => {
-    setHasFullHistory(true);
-  }, []);
 
   useEffect(() => {
     setHasFullHistory(false);
+    hasFullHistoryRef.current = false;
     setLoadingHistory(false);
+    setHistoryLeaseActive(false);
+    const scope = createHistoryLeaseScope(uid);
+    historyLeaseScopeRef.current = scope;
+    historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+    return () => {
+      if (historyLeaseScopeRef.current === scope) historyLeaseScopeRef.current = null;
+      historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+    };
+  }, [uid]);
+
+  const acquireFullHistory = useCallback((): HistoryLease<void> => {
+    const scope = historyLeaseScopeRef.current;
+    if (!uid || !scope) {
+      return { promise: Promise.resolve(), release: () => {} };
+    }
+    const onLastRelease = () => {
+      if (historyLeaseScopeRef.current === scope) {
+        setHistoryLeaseActive(false);
+        setHasFullHistory(false);
+        hasFullHistoryRef.current = false;
+        setLoadingHistory(false);
+      }
+    };
+    return acquireHistoryLease(
+      scope,
+      () => {
+        if (hasFullHistoryRef.current) return Promise.resolve();
+        setLoadingHistory(true);
+        setHistoryLeaseActive(true);
+        return new Promise<void>((resolve) => {
+          historyWaitersRef.current.push(resolve);
+        });
+      },
+      onLastRelease,
+    );
   }, [uid]);
 
   useEffect(() => {
@@ -83,32 +120,37 @@ export function useAnalysisReports() {
     }
 
     const freshCached = localCache.get<SavedAnalysisReport[]>(uid, 'analysisReports');
-    if (freshCached !== null && !hasFullHistory) {
+    if (freshCached !== null && !historyLeaseActive) {
       setReports(freshCached);
       setLoading(false);
-    } else if (!hasFullHistory) {
+    } else if (!historyLeaseActive) {
       setReports([]);
       setLoading(true);
     }
 
     const freshAiCached = localCache.get<SavedAiCoachingResponse[]>(uid, 'analysisHistory');
-    if (freshAiCached !== null && !hasFullHistory) {
+    if (freshAiCached !== null && !historyLeaseActive) {
       setAiResponses(freshAiCached);
       setAiLoading(false);
-    } else if (!hasFullHistory) {
+    } else if (!historyLeaseActive) {
       setAiResponses([]);
       setAiLoading(true);
     }
 
-    if (hasFullHistory) setLoadingHistory(true);
+    if (historyLeaseActive) setLoadingHistory(true);
     let reportsSettled = false;
     let aiSettled = false;
     const maybeDoneHistory = () => {
-      if (hasFullHistory && reportsSettled && aiSettled) setLoadingHistory(false);
+      if (historyLeaseActive && reportsSettled && aiSettled) {
+        hasFullHistoryRef.current = true;
+        setHasFullHistory(true);
+        setLoadingHistory(false);
+        historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+      }
     };
 
     const reportsRef = collection(db, 'users', uid, 'analysisReports');
-    const reportsQuery = hasFullHistory
+    const reportsQuery = historyLeaseActive
       ? query(reportsRef, orderBy('timestamp', 'desc'))
       : query(reportsRef, orderBy('timestamp', 'desc'), limit(HOT_REPORTS_LIMIT));
 
@@ -136,7 +178,7 @@ export function useAnalysisReports() {
     );
 
     const historyRef = collection(db, 'users', uid, 'analysisHistory');
-    const historyQuery = hasFullHistory
+    const historyQuery = historyLeaseActive
       ? query(historyRef, orderBy('createdAt', 'desc'))
       : query(historyRef, orderBy('createdAt', 'desc'), limit(HOT_AI_HISTORY_LIMIT));
 
@@ -165,7 +207,7 @@ export function useAnalysisReports() {
       unsubReports();
       unsubAi();
     };
-  }, [uid, hasFullHistory]);
+  }, [uid, historyLeaseActive]);
 
   const deleteReport = async (reportId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');

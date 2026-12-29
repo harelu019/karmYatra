@@ -10,7 +10,7 @@ export function FocusNotesPill({ timer, immersive = false }: { timer: FocusTimer
     { id: 'focus:notes', focusSelector: 'textarea' },
     { id: 'focus:distraction', focusSelector: '[data-focus-distraction-input]' },
   ]);
-  const trigger = <><FileText className="size-3.5" aria-hidden="true" />Notes &amp; distractions</>;
+  const trigger = <><FileText className="size-3.5 shrink-0" aria-hidden="true" /><span className="focus-utility-pill-label truncate">Notes &amp; distractions</span></>;
   return <AnchoredToolPanel {...shortcuts} label="Notes & distractions" description="Keep a note or park a thought for later." trigger={trigger} immersive={immersive}>
     <div className="space-y-5">
       <label className="block">

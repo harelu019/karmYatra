@@ -76,6 +76,7 @@ export function TaskHistoryButtons({ canUndo, canRedo, onUndo, onRedo, disabled 
 
 interface Props {
   tasks: SegmentTask[];
+  allTasks?: SegmentTask[];
   categories: Category[];
   goals: Goal[];
   ready: boolean;
@@ -89,7 +90,7 @@ interface Props {
   presenceState?: 'open' | 'closed';
 }
 
-export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence, onExpandedChange, presenceState = 'open' }: Props) {
+export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence, onExpandedChange, presenceState = 'open' }: Props) {
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
   const { settings } = useSettings();
@@ -100,7 +101,9 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
     onExpandedChange?.(expanded);
     return () => onExpandedChange?.(false);
   }, [expanded, onExpandedChange]);
-  const [field, setField] = useState<Field>('categoryId');
+  const subtaskCount = tasks.filter((task) => Boolean(task.parentTaskId)).length;
+  const allSubtasksSelected = tasks.length > 0 && subtaskCount === tasks.length;
+  const [field, setField] = useState<Field>(() => (allSubtasksSelected ? 'estimatedMinutes' : 'categoryId'));
   const [draft, setDraft] = useState<BulkTaskEdits>({});
   const [scope, setScope] = useState<RecurrenceEditScope>();
   const [repeatOpen, setRepeatOpen] = useState(false);
@@ -109,13 +112,21 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   const [error, setError] = useState('');
   const staged = fieldKeys.filter((key) => key in draft);
   const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task));
-  const subtaskCount = tasks.filter((task) => Boolean(task.parentTaskId)).length;
-  const allSubtasksSelected = tasks.length > 0 && subtaskCount === tasks.length;
   const isInheritedField = field === 'categoryId' || field === 'priority';
+  const sumWithSubtasksCount = tasks.filter((task) => !task.parentTaskId && task.estimateMode === 'sum_with_subtasks').length;
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
   const busy = saving || !ready;
   const hasMoveOverlap = draft.dateId && draft.dateId !== 'inbox' ? moveReplacesOccurrence(draft.dateId) : false;
   const hasMatchingStarts = Boolean(draft.scheduledTime && new Set(tasks.map((task) => draft.dateId || task.dateId)).size < tasks.length);
+
+  useEffect(() => {
+    if (allSubtasksSelected && (field === 'categoryId' || field === 'priority')) {
+      setField('estimatedMinutes');
+    }
+  }, [allSubtasksSelected, field]);
+
+  const lookupSource = allTasks ?? tasks;
+  const lookupById = new Map(lookupSource.map((item) => [item.id, item]));
 
   function existing(key: Field, task: SegmentTask): BulkTaskEdits[Field] {
     if (key === 'reminderEnabled') return taskReminderEnabled(task);
@@ -125,6 +136,10 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
       if (!effective) return undefined;
       const { parentSeriesId, occurrenceCount, ...rule } = effective;
       return rule;
+    }
+    if ((key === 'categoryId' || key === 'priority') && task.parentTaskId) {
+      const parent = lookupById.get(task.parentTaskId);
+      if (parent) return parent[key] || undefined;
     }
     return task[key] || undefined;
   }
@@ -238,7 +253,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
       case 'scheduledTime':
         return <Input id={inputId} type="time" value={typeof value === 'string' ? value : ''} onChange={(event) => stage(field, event.target.value || null)} />;
       case 'estimatedMinutes':
-        return <Input id={inputId} type="number" min={1} step={1} placeholder={value === mixed ? 'Mixed values' : 'Minutes'}
+        return <Input id={inputId} type="number" min={sumWithSubtasksCount > 0 ? 0 : 1} step={1} placeholder={value === mixed ? 'Mixed values' : 'Minutes'}
           value={typeof value === 'number' ? value : ''} onChange={(event) => stage(field, event.target.value ? Number(event.target.value) : null)} />;
       case 'recurrence':
         return <Button id={inputId} type="button" variant="outline" onClick={() => setRepeatOpen(true)}><Repeat aria-hidden="true" />Configure repeats</Button>;
@@ -312,6 +327,11 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
                   {allSubtasksSelected
                     ? 'Subtasks inherit priority and category from their parent task.'
                     : `${subtaskCount} selected ${subtaskCount === 1 ? 'subtask inherits' : 'subtasks inherit'} this from its parent and will be skipped.`}
+                </p>
+              )}
+              {field === 'estimatedMinutes' && sumWithSubtasksCount > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {`${sumWithSubtasksCount} selected ${sumWithSubtasksCount === 1 ? 'task uses' : 'tasks use'} “Own + subtasks” mode — this edits only the own/buffer minutes.`}
                 </p>
               )}
             </div>

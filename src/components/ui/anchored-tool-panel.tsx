@@ -70,6 +70,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
   }}>
     <DialogTrigger asChild>
       <button ref={opener} type="button" className="focus-utility-pill" data-immersive={immersive || undefined}
+        aria-label={label}
         title={shortcutLabel ? `${label} (${shortcutLabel})` : label}
         onPointerEnter={event => {
           if (!allowHover || event.pointerType !== 'mouse') return;

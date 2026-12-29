@@ -52,8 +52,15 @@ function PolicySelect({ label, value, options, onChange }: {
   </div>;
 }
 
-/** Keeps the trigger in its host layout and edits alert policies in a shared overlay. */
-export function AlertControl({ category, label, override, onOverrideChange, children, immersive, fallback }: AlertControlProps) {
+export interface AlertPolicyEditorProps {
+  category: AlertCategory;
+  override?: AlertPolicyOverride;
+  onOverrideChange?: (value: AlertPolicyOverride) => void;
+  fallback?: AlertPolicyOverride;
+  children?: ReactNode;
+}
+
+export function useAlertPolicy({ category, override, onOverrideChange, fallback }: Omit<AlertPolicyEditorProps, 'children'>) {
   const { settings, updateSetting } = useSettings();
   const defaults = settings.alertCategoryPolicies?.[category];
   const current = onOverrideChange ? override ?? {} : defaults ?? {};
@@ -66,13 +73,116 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
     else saveDefault({ ...settings.alertCategoryPolicies, [category]: value });
   };
   const update = (patch: AlertPolicyOverride) => save({ ...current, ...patch });
+  const reset = () => {
+    if (onOverrideChange) onOverrideChange({});
+    else { const next = { ...settings.alertCategoryPolicies }; delete next[category]; saveDefault(next); }
+  };
   const enabled = current.enabled ?? defaults?.enabled ?? true;
   const summary = !enabled ? 'Off' : effective.paused ? 'Paused' : effective.quietUntil ? 'Quiet hours' : !effective.sound ? 'Silent' : effective.soundMode === 'alarm' ? 'Alarm' : 'Chime';
   const Icon = enabled ? Bell : BellOff;
+  return { settings, updateSetting, defaults, current, effective, save, update, reset, enabled, summary, Icon };
+}
+
+export function AlertPolicyBody({ category, override, onOverrideChange, fallback, children }: AlertPolicyEditorProps) {
+  const { settings, updateSetting, defaults, current, effective, save, update, enabled } = useAlertPolicy({ category, override, onOverrideChange, fallback });
+  return <div className="px-4 py-2 sm:px-5">
+    {children && <section className="border-b border-border/70 py-2">{children}</section>}
+    <section className="divide-y divide-border/65">
+      <PolicySwitch label="Enable alerts" checked={enabled} onChange={value => update({ enabled: value })} />
+      <PolicySelect
+        label="Sound"
+        value={current.soundMode ?? 'default'}
+        onChange={value => {
+          const next = { ...current };
+          if (value === 'default') delete next.soundMode; else next.soundMode = value as 'silent' | 'chime' | 'alarm';
+          save(next);
+        }}
+        options={[
+          { value: 'default', label: onOverrideChange ? 'Use category setting' : 'Use default' },
+          { value: 'chime', label: 'Chime' },
+          { value: 'alarm', label: 'Continuous alarm' },
+          { value: 'silent', label: 'Silent' },
+        ]}
+      />
+      {(current.soundMode ?? effective.soundMode) === 'alarm' && <>
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">
+          <span>Alarm ringtone</span>
+          <div className="flex items-center gap-1.5">
+            <Select
+              value={settings.alarmPreset || DEFAULT_ALARM_PRESET}
+              onValueChange={preset => {
+                void Promise.resolve(updateSetting('alarmPreset', preset)).catch(() => toast.error('Could not save alarm ringtone.'));
+                const vol = settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0;
+                if (vol > 0) focusAudio.previewChime(preset, vol);
+              }}
+            >
+              <SelectTrigger aria-label="Alarm ringtone" className="app-control h-9 w-auto min-w-[155px] text-xs font-normal">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[10800]">
+                {ALARM_PRESET_OPTIONS.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <button
+              type="button"
+              onClick={() => focusAudio.previewChime(settings.alarmPreset || DEFAULT_ALARM_PRESET, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0)}
+              aria-label="Preview alarm ringtone"
+              title="Preview alarm ringtone"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border text-primary transition hover:bg-primary/10"
+            >
+              <Volume2 className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <PolicySelect
+          label="Rise to volume"
+          value={String(current.rampSeconds ?? defaults?.rampSeconds ?? 0)}
+          onChange={value => update({ rampSeconds: Number(value) as 0 | 10 | 20 | 30 | 60 })}
+          options={[
+            { value: '0', label: 'Off' },
+            ...[10, 20, 30, 60].map(n => ({ value: String(n), label: `${n} seconds` })),
+          ]}
+        />
+      </>}
+      <PolicySwitch label="Bring alert forward" detail="When supported by your desktop" checked={current.attention ?? effective.attention} onChange={value => update({ attention: value })} />
+      <PolicySwitch label="System banner" checked={current.banner ?? effective.bannerEnabled} onChange={value => update({ banner: value })} />
+    </section>
+    <details className="group border-t border-border/65">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <SlidersHorizontal aria-hidden="true" className="size-4" /> Advanced
+        <ChevronDown aria-hidden="true" className="ml-auto size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="divide-y divide-border/65">
+        <PolicySwitch label="Allow during quiet hours" checked={current.quietException ?? defaults?.quietException ?? false} onChange={value => update({ quietException: value })} />
+        <PolicySwitch label="Hide details in system banners" checked={current.privateBanner ?? effective.privateBanner} onChange={value => update({ privateBanner: value })} />
+        <PolicySwitch label="Request fullscreen alert" checked={current.fullscreen ?? effective.fullscreen} onChange={value => update({ fullscreen: value })} />
+        <label className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">Overdue grace
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Input
+              type="text"
+              inputMode="numeric"
+              aria-label="Overdue grace in minutes"
+              value={String(current.graceMinutes ?? effective.graceMinutes)}
+              onChange={e => {
+                const parsed = Number(e.target.value.replace(/[^\d]/g, ''));
+                if (Number.isFinite(parsed)) update({ graceMinutes: Math.max(0, Math.min(1440, parsed)) });
+              }}
+              className="h-9 w-20 text-center font-mono tabular-nums text-xs"
+            /> min
+          </span>
+        </label>
+      </div>
+    </details>
+  </div>;
+}
+
+/** Keeps the trigger in its host layout and edits alert policies in a shared overlay. */
+export function AlertControl({ category, label, override, onOverrideChange, children, immersive, fallback }: AlertControlProps) {
+  const { reset, summary, Icon } = useAlertPolicy({ category, override, onOverrideChange, fallback });
 
   const trigger = <><Icon className="size-3.5 shrink-0" aria-hidden="true" />
-    <span className="min-w-0 truncate">{label}</span>
-    <span className="shrink-0 text-[10px] opacity-65">{summary}</span></>;
+    <span className="focus-utility-pill-label min-w-0 truncate">{label}</span>
+    <span className="focus-utility-pill-meta shrink-0 text-[10px] opacity-65">{summary}</span></>;
   const description = (onOverrideChange ? 'Settings for this alert' : 'Defaults for this alert category') + ' · ' + summary;
   return <AnchoredToolPanel label={label} description={description} trigger={trigger} immersive={immersive} hideHeading hideClose alertEditor unpadded>
       <div>
@@ -84,100 +194,13 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
           </div>
           <DialogClose asChild><Button type="button" size="icon" variant="ghost" aria-label="Close alert settings"><X aria-hidden="true" /></Button></DialogClose>
         </header>
-        <div className="px-4 py-2 sm:px-5">
-          {children && <section className="border-b border-border/70 py-2">{children}</section>}
-          <section className="divide-y divide-border/65">
-            <PolicySwitch label="Enable alerts" checked={enabled} onChange={value => update({ enabled: value })} />
-            <PolicySelect
-              label="Sound"
-              value={current.soundMode ?? 'default'}
-              onChange={value => {
-                const next = { ...current };
-                if (value === 'default') delete next.soundMode; else next.soundMode = value as 'silent' | 'chime' | 'alarm';
-                save(next);
-              }}
-              options={[
-                { value: 'default', label: onOverrideChange ? 'Use category setting' : 'Use default' },
-                { value: 'chime', label: 'Chime' },
-                { value: 'alarm', label: 'Continuous alarm' },
-                { value: 'silent', label: 'Silent' },
-              ]}
-            />
-            {(current.soundMode ?? effective.soundMode) === 'alarm' && <>
-              <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">
-                <span>Alarm ringtone</span>
-                <div className="flex items-center gap-1.5">
-                  <Select
-                    value={settings.alarmPreset || DEFAULT_ALARM_PRESET}
-                    onValueChange={preset => {
-                      void Promise.resolve(updateSetting('alarmPreset', preset)).catch(() => toast.error('Could not save alarm ringtone.'));
-                      const vol = settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0;
-                      if (vol > 0) focusAudio.previewChime(preset, vol);
-                    }}
-                  >
-                    <SelectTrigger aria-label="Alarm ringtone" className="app-control h-9 w-auto min-w-[155px] text-xs font-normal">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="z-[10800]">
-                      {ALARM_PRESET_OPTIONS.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <button
-                    type="button"
-                    onClick={() => focusAudio.previewChime(settings.alarmPreset || DEFAULT_ALARM_PRESET, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0)}
-                    aria-label="Preview alarm ringtone"
-                    title="Preview alarm ringtone"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border text-primary transition hover:bg-primary/10"
-                  >
-                    <Volume2 className="size-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-              <PolicySelect
-                label="Rise to volume"
-                value={String(current.rampSeconds ?? defaults?.rampSeconds ?? 0)}
-                onChange={value => update({ rampSeconds: Number(value) as 0 | 10 | 20 | 30 | 60 })}
-                options={[
-                  { value: '0', label: 'Off' },
-                  ...[10, 20, 30, 60].map(n => ({ value: String(n), label: `${n} seconds` })),
-                ]}
-              />
-            </>}
-            <PolicySwitch label="Bring alert forward" detail="When supported by your desktop" checked={current.attention ?? effective.attention} onChange={value => update({ attention: value })} />
-            <PolicySwitch label="System banner" checked={current.banner ?? effective.bannerEnabled} onChange={value => update({ banner: value })} />
-          </section>
-          <details className="group border-t border-border/65">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-              <SlidersHorizontal aria-hidden="true" className="size-4" /> Advanced
-              <ChevronDown aria-hidden="true" className="ml-auto size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-            </summary>
-            <div className="divide-y divide-border/65">
-              <PolicySwitch label="Allow during quiet hours" checked={current.quietException ?? defaults?.quietException ?? false} onChange={value => update({ quietException: value })} />
-              <PolicySwitch label="Hide details in system banners" checked={current.privateBanner ?? effective.privateBanner} onChange={value => update({ privateBanner: value })} />
-              <PolicySwitch label="Request fullscreen alert" checked={current.fullscreen ?? effective.fullscreen} onChange={value => update({ fullscreen: value })} />
-              <label className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">Overdue grace
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    aria-label="Overdue grace in minutes"
-                    value={String(current.graceMinutes ?? effective.graceMinutes)}
-                    onChange={e => {
-                      const parsed = Number(e.target.value.replace(/[^\d]/g, ''));
-                      if (Number.isFinite(parsed)) update({ graceMinutes: Math.max(0, Math.min(1440, parsed)) });
-                    }}
-                    className="h-9 w-20 text-center font-mono tabular-nums text-xs"
-                  /> min
-                </span>
-              </label>
-            </div>
-          </details>
-        </div>
+        <AlertPolicyBody category={category} override={override} onOverrideChange={onOverrideChange} fallback={fallback}>
+          {children}
+        </AlertPolicyBody>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 p-3 sm:px-5">
-          <button type="button" className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => {
-            if (onOverrideChange) onOverrideChange({});
-            else { const next = { ...settings.alertCategoryPolicies }; delete next[category]; saveDefault(next); }
-          }}>{onOverrideChange ? 'Use category default' : 'Restore defaults'}</button>
+          <button type="button" className="rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground" onClick={reset}>
+            {onOverrideChange ? 'Use category default' : 'Restore defaults'}
+          </button>
           <DialogClose asChild><Button type="button" size="sm">Done</Button></DialogClose>
         </footer>
       </div>

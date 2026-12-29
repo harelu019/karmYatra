@@ -1223,7 +1223,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                       const childReopening = completion.isReopening(child.id);
                       const childVisualCompleted = (childCompleted && !childReopening) || childCompleting;
                       const childAction = effectiveTriage[child.id] ?? "carry";
-                      const childCategory = allCategories.find((c) => c.id === child.categoryId);
                       return (
                         <li
                           key={child.id}
@@ -1260,13 +1259,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                                     childVisualCompleted && "line-through text-muted-foreground",
                                   )}
                                 >
-                                  {childCategory && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="size-1.5 shrink-0 rounded-full"
-                                      style={{ backgroundColor: childCategory.color }}
-                                    />
-                                  )}
                                   <span className="break-words">{child.title}</span>
                                 </span>
                                 <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground">
