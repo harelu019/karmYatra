@@ -60,8 +60,8 @@ test('Header utility triggers match geometry and Quick Schedule omits full-sched
   const alertCenter = read('src/components/alerts/AlertCenter.tsx');
   const todayAgenda = read('src/components/layout/TodayAgenda.tsx');
 
-  assert.match(alertCenter, /size-9 shrink-0 rounded-xl border border-border\/70 bg-muted\/40/);
-  assert.match(todayAgenda, /size-9 shrink-0 .*rounded-xl border border-border\/70 bg-muted\/40/);
+  assert.match(alertCenter, /size-10 shrink-0 rounded-xl border border-border\/70 bg-muted\/40[\s\S]*sm:size-9/);
+  assert.match(todayAgenda, /size-10 shrink-0 .*rounded-xl border border-border\/70 bg-muted\/40[\s\S]*sm:size-9/);
   assert.doesNotMatch(todayAgenda, /Open full schedule/);
   assert.doesNotMatch(todayAgenda, /format\(new Date\(/);
 });
@@ -278,7 +278,7 @@ test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon to
   const taskListsCss = read('src/components/tasks/task-lists.css');
   const surfacesCss = read('src/styles/surfaces.css');
   assert.match(indexCss, /\.day-review-bento[\s\S]*columns:\s*1/);
-  assert.match(indexCss, /\[data-keyboard-item\]:is\(\[data-task-open\], \.task-detail-trigger\):is\(:focus-visible, \[data-keyboard-focused="true"\]\)[\s\S]*outline:\s*2px solid hsl\(var\(--ring\)\)/);
-  assert.doesNotMatch(taskListsCss, /button:not\(\[data-task-open\]\)/);
+  assert.match(indexCss, /\[data-keyboard-item\]:is\(\[data-task-open\], \.task-detail-trigger\):is\(:focus-visible, \[data-keyboard-focused="true"\]\)[\s\S]*outline:\s*none;[\s\S]*color:\s*hsl\(var\(--primary\)\)/);
+  assert.match(taskListsCss, /:is\(button, input\):not\(\[data-task-open\], \.task-detail-trigger\)/);
   assert.match(surfacesCss, /\[data-keyboard-focused="true"\]/);
 });

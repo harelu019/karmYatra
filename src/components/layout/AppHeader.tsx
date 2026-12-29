@@ -134,17 +134,18 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   // Decide inline vs compact modal icon deterministically from fixed slot widths (zero feedback jitter).
   const { showGoalsInline, showHabitsInline } = useMemo(() => {
     const { headerWidth, leftWidth, utilityWidth } = layoutMetrics;
-    const paddingAndGaps = headerWidth >= 640 ? 72 : 40;
-    const titleReserve = Math.min(Math.max(leftWidth, 128), headerWidth >= 1024 ? 260 : 190);
+    // Reserve a clear title-to-controls gutter so the page heading never crowds shortcut icons.
+    const paddingAndGaps = headerWidth >= 640 ? 96 : 56;
+    const titleReserve = Math.min(Math.max(leftWidth, 128), headerWidth >= 1024 ? 260 : 188);
     let available = headerWidth - titleReserve - utilityWidth - paddingAndGaps;
 
     let habitsInline = true;
     if (headerHabits.length > 0) {
-      const habitsButtonStep = headerWidth >= 640 ? 42 : 36;
-      const neededHabitsWidth = headerHabits.length * habitsButtonStep;
-      const singleHabitButtonWidth = 42;
+      const habitsButtonStep = headerWidth >= 640 ? 46 : 46;
+      const neededHabitsWidth = headerHabits.length * habitsButtonStep + 14;
+      const singleHabitButtonWidth = 48;
       // Reserve space for the single Goals button if goals are pinned.
-      const goalsReserve = headerGoals.length > 0 ? 44 : 0;
+      const goalsReserve = headerGoals.length > 0 ? 48 : 0;
       if (available - goalsReserve >= neededHabitsWidth) {
         habitsInline = true;
         available -= neededHabitsWidth;
@@ -241,7 +242,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   return (
     <>
       <header ref={headerRef} className="app-header sticky top-0 z-20 w-full overflow-x-clip border-b border-border/50 bg-background/80 surface-tint">
-        <div className="flex h-14 min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+        <div className="flex h-14 min-w-0 items-center justify-between gap-4 px-3 pt-[3px] sm:gap-6 sm:px-6 md:h-16 md:pt-1">
           {/* Left: Mobile hamburger & Page Title */}
           <div ref={leftRef} className="flex min-w-0 shrink items-center gap-1.5 sm:gap-3">
             <button
@@ -294,11 +295,11 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                     type="button"
                     aria-label={`Pinned goals (${headerGoals.length})`}
                     title="Pinned goals"
-                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="touch-target-expand relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9"
                   >
                     <Target className="h-4 w-4" />
                     {headerGoals.length > 1 && (
-                      <span className="absolute -right-1 -top-1 min-w-4 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-4 tabular-nums text-primary-foreground">
+                      <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
                         {headerGoals.length}
                       </span>
                     )}
@@ -346,11 +347,11 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                     type="button"
                     aria-label={`Pinned habits (${headerHabits.length})`}
                     title="Pinned habits"
-                    className="touch-target-expand relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="touch-target-expand relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary transition-colors hover:border-primary/50 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9"
                   >
                     <Activity className="h-4 w-4" />
                     {headerHabits.length > 1 && (
-                      <span className="absolute -right-1 -top-1 min-w-4 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-4 tabular-nums text-primary-foreground">
+                      <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
                         {headerHabits.length}
                       </span>
                     )}
@@ -507,7 +508,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
                   const isEditingThis = habitEditor?.id === habit.id;
 
-                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
+                  const habitButtonClass = `header-habit-shortcut touch-target-expand group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-[color,border-color,background-color,transform] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary/90' : 'border-primary/25 bg-primary/10 text-primary hover:border-primary/50 hover:bg-primary/20 dark:border-primary/30 dark:bg-primary/15 dark:text-primary'}`;
 
                   if (numeric) {
                     return (
@@ -633,6 +634,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                   );
                 })}
               </div>
+            )}
+
+            {(headerHabits.length > 0 || (headerGoals.length > 0 && !showGoalsInline)) && (
+              <span aria-hidden="true" className="mx-1 hidden h-5 w-px shrink-0 bg-border/60 sm:block" />
             )}
 
             <div ref={utilityRef} className="flex shrink-0 items-center gap-1.5">

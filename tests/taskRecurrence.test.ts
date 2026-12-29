@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   findMissingRecurringOccurrencesForToday, getEffectiveTaskRecurrence, getNextRecurringOccurrence, getRecurrenceOccurrenceId,
-  getRecurringSeriesHistory, getRecurringSeriesPreview, getRecurringSeriesSummaries, isActivelyRepeatingTask,
-  previewRecurringSeriesChange, projectRecurringTasks, recurrenceIndex, replaceRecurringSeriesRules,
+  getRecurrenceSubtaskId, getRecurringSeriesHistory, getRecurringSeriesPreview, getRecurringSeriesSummaries,
+  isActivelyRepeatingTask, previewRecurringSeriesChange, projectRecurringTasks, recurrenceIndex, replaceRecurringSeriesRules,
 } from '../src/utils/taskRecurrence';
 import { validateBackup } from '../src/utils/backupValidation';
 import type { SegmentTask } from '../src/types/tasks';
@@ -309,3 +309,39 @@ test('effective recurrence treats stopped series and detached inbox copies as no
   const projected = projectRecurringTasks([rootWithPurgedDates], ['2026-11-04', '2026-11-05', '2026-11-06'], '2026-11-04');
   assert.deepEqual(projected.map((t) => t.dateId), ['2026-11-04', '2026-11-06']);
 });
+
+test('projectRecurringTasks mirrors active linked subtasks as pending occurrence children without repeat rules', () => {
+  const child: SegmentTask = {
+    id: 'child-1',
+    title: 'Warm up',
+    dateId: root.dateId,
+    status: 'finished',
+    completedAt: '2026-11-02T08:30:00Z',
+    completionDates: ['2026-11-02T08:30:00Z'],
+    actualMinutes: 10,
+    parentTaskId: root.id,
+    segmentId: '',
+    segmentName: '',
+    createdAt: '2026-11-02T08:00:00Z',
+    order: 0,
+  };
+  const futureDate = '2026-11-04';
+  const parentOccId = getRecurrenceOccurrenceId(root.id, futureDate);
+  const childOccId = getRecurrenceSubtaskId(parentOccId, child.id);
+  const projected = projectRecurringTasks([root, child], [root.dateId, futureDate], futureDate);
+  const projectedParent = projected.find((t) => t.id === parentOccId);
+  const projectedChild = projected.find((t) => t.id === childOccId);
+
+  assert.ok(projectedParent);
+  assert.ok(projectedChild);
+  assert.equal(projectedChild.parentTaskId, parentOccId);
+  assert.equal(projectedChild.dateId, futureDate);
+  assert.equal(projectedChild.status, 'pending');
+  assert.equal(projectedChild.completedAt, undefined);
+  assert.equal(projectedChild.completionDates, undefined);
+  assert.equal(projectedChild.actualMinutes, undefined);
+  assert.equal(projectedChild.recurrence, undefined);
+  assert.equal(projectedChild.recurrenceSeriesId, undefined);
+  assert.equal(isActivelyRepeatingTask(projectedChild), false);
+});
+

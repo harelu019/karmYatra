@@ -112,7 +112,7 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
   const [error, setError] = useState('');
   const staged = fieldKeys.filter((key) => key in draft);
   const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task));
-  const isInheritedField = field === 'categoryId' || field === 'priority';
+  const isInheritedField = field === 'categoryId' || field === 'priority' || field === 'recurrence';
   const sumWithSubtasksCount = tasks.filter((task) => !task.parentTaskId && task.estimateMode === 'sum_with_subtasks').length;
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
   const busy = saving || !ready;
@@ -120,7 +120,7 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
   const hasMatchingStarts = Boolean(draft.scheduledTime && new Set(tasks.map((task) => draft.dateId || task.dateId)).size < tasks.length);
 
   useEffect(() => {
-    if (allSubtasksSelected && (field === 'categoryId' || field === 'priority')) {
+    if (allSubtasksSelected && (field === 'categoryId' || field === 'priority' || field === 'recurrence')) {
       setField('estimatedMinutes');
     }
   }, [allSubtasksSelected, field]);
@@ -256,7 +256,7 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
         return <Input id={inputId} type="number" min={sumWithSubtasksCount > 0 ? 0 : 1} step={1} placeholder={value === mixed ? 'Mixed values' : 'Minutes'}
           value={typeof value === 'number' ? value : ''} onChange={(event) => stage(field, event.target.value ? Number(event.target.value) : null)} />;
       case 'recurrence':
-        return <Button id={inputId} type="button" variant="outline" onClick={() => setRepeatOpen(true)}><Repeat aria-hidden="true" />Configure repeats</Button>;
+        return <Button id={inputId} type="button" variant="outline" disabled={allSubtasksSelected} onClick={() => setRepeatOpen(true)}><Repeat aria-hidden="true" />{allSubtasksSelected ? 'Mirrors parent repeat' : 'Configure repeats'}</Button>;
     }
   }
 
@@ -325,7 +325,7 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
               {isInheritedField && subtaskCount > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {allSubtasksSelected
-                    ? 'Subtasks inherit priority and category from their parent task.'
+                    ? 'Subtasks inherit priority, category, and repeat schedule from their parent task.'
                     : `${subtaskCount} selected ${subtaskCount === 1 ? 'subtask inherits' : 'subtasks inherit'} this from its parent and will be skipped.`}
                 </p>
               )}

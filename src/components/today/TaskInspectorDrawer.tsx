@@ -835,22 +835,52 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                 </div>
               </fieldset>
             </InspectorTile>
-            <InspectorTile title="Repeat schedule" icon={Repeat} tone="organize" summary={repeatLabel}>
-              {(isRepeating || belongsToSeries) && <label className="block space-y-1.5 text-sm">
-                <span>Change the repeat schedule for</span>
-                <select value={repeatScope} disabled={saving} onChange={(event) => { setRepeatScope(event.target.value as RecurrenceEditScope); setRepeatScopeTouched(true); }} className={fieldSelect}>
-                  <option value="occurrence">This occurrence</option>
-                  <option value="future">This and future occurrences</option>
-                  <option value="series">Entire series</option>
-                </select>
-              </label>}
-              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setRepeatOpen(true)}>
-                <Repeat aria-hidden="true" /> Configure repeats
-              </Button>
-              {!isChildSubtask && (isRepeating || belongsToSeries) && linkedChildTasks.length > 0 && (
-                <p className="text-[11px] text-muted-foreground">
-                  Only this parent task repeats; linked subtasks stay attached to this occurrence.
-                </p>
+            <InspectorTile
+              title="Repeat schedule"
+              icon={Repeat}
+              tone="organize"
+              summary={isChildSubtask ? (parentTask ? getRecurrenceLabel(getEffectiveTaskRecurrence(parentTask)) : 'Mirrors parent task') : repeatLabel}
+            >
+              {isChildSubtask ? (
+                <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate font-semibold text-foreground">
+                      {parentTask ? getRecurrenceLabel(getEffectiveTaskRecurrence(parentTask)) : 'Mirrors parent task'}
+                    </p>
+                    {parentTask && (
+                      <button
+                        type="button"
+                        disabled={saving || movingDate}
+                        onClick={() => navStack.length > 0 ? close() : openChildOrRelatedTask(parentTask.id)}
+                        className="shrink-0 font-semibold text-primary hover:underline focus-visible:outline-ring"
+                      >
+                        Jump to parent
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Subtasks strictly follow their parent task&apos;s repeat schedule. Edit the parent task to change or stop repeats.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {(isRepeating || belongsToSeries) && <label className="block space-y-1.5 text-sm">
+                    <span>Change the repeat schedule for</span>
+                    <select value={repeatScope} disabled={saving} onChange={(event) => { setRepeatScope(event.target.value as RecurrenceEditScope); setRepeatScopeTouched(true); }} className={fieldSelect}>
+                      <option value="occurrence">This occurrence</option>
+                      <option value="future">This and future occurrences</option>
+                      <option value="series">Entire series</option>
+                    </select>
+                  </label>}
+                  <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setRepeatOpen(true)}>
+                    <Repeat aria-hidden="true" /> Configure repeats
+                  </Button>
+                  {(isRepeating || belongsToSeries) && linkedChildTasks.length > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Linked subtasks mirror this repeat schedule on each occurrence.
+                    </p>
+                  )}
+                </>
               )}
             </InspectorTile>
           </div>

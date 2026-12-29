@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ActiveFocusSession } from '../src/types/focus';
-import { blocksDayReview, pausedFocusForDayReview, samePausedTimer } from '../src/utils/dayReviewTimer';
+import { activeFocusForDayReview, blocksDayReview, pausedFocusForDayReview, sameFocusTimerRun, samePausedTimer } from '../src/utils/dayReviewTimer';
 
 const paused: ActiveFocusSession = {
   schemaVersion: 1, sessionId: 'paused-run', mode: 'pomodoro', phase: 'focus', status: 'paused',
@@ -39,3 +39,37 @@ test('a timer resumed, changed or relinked during review cannot be silently clea
   assert.equal(samePausedTimer(null, paused), false);
   assert.equal(samePausedTimer(null, null), true);
 });
+test('activeFocusForDayReview captures running and paused focus work with live elapsed time and preserves notes', () => {
+  const nowMs = paused.lastTickAt + 60_000;
+  const running: ActiveFocusSession = {
+    ...paused,
+    status: 'running',
+    elapsedSeconds: 420,
+    lastTickAt: paused.lastTickAt,
+    notes: 'Deep work progress',
+  };
+  const runningRecord = activeFocusForDayReview(running, 'owner', nowMs)!;
+  assert.equal(runningRecord.durationSeconds, 480);
+  assert.equal(runningRecord.endedAt, new Date(nowMs).toISOString());
+  assert.equal(runningRecord.notes, 'Deep work progress');
+  assert.equal(runningRecord.completed, false);
+  assert.equal(runningRecord.uid, 'owner');
+
+  const pausedRecord = activeFocusForDayReview(paused, 'owner', nowMs)!;
+  assert.equal(pausedRecord.durationSeconds, 420);
+  assert.equal(pausedRecord.endedAt, new Date(paused.lastTickAt).toISOString());
+
+  assert.equal(activeFocusForDayReview({ ...running, phase: 'shortBreak' }, 'owner', nowMs), undefined);
+  assert.equal(activeFocusForDayReview({ ...paused, elapsedSeconds: 0 }, 'owner', nowMs), undefined);
+});
+test('sameFocusTimerRun matches the same focus run across live ticks but rejects different runs or tasks', () => {
+  const running: ActiveFocusSession = { ...paused, status: 'running' };
+  assert.equal(sameFocusTimerRun(running, { ...running, elapsedSeconds: 499 }), true);
+  assert.equal(sameFocusTimerRun(paused, running), true);
+  assert.equal(sameFocusTimerRun({ ...running, sessionId: 'other-run' }, running), false);
+  assert.equal(sameFocusTimerRun({ ...running, startedAt: running.startedAt + 1000 }, running), false);
+  assert.equal(sameFocusTimerRun({ ...running, taskId: 'other-task' }, running), false);
+  assert.equal(sameFocusTimerRun(null, running), false);
+  assert.equal(sameFocusTimerRun(null, null), true);
+});
+

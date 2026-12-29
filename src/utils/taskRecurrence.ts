@@ -59,6 +59,55 @@ export function getRecurrenceOccurrenceId(seriesId: string, dateId: string): str
   return `rec_${encodeURIComponent(seriesId)}_${dateId}`;
 }
 
+/** Deterministic ID linking a mirrored pending subtask occurrence to its parent occurrence and template child. */
+export function getRecurrenceSubtaskId(parentOccurrenceId: string, templateChildId: string): string {
+  if (!parentOccurrenceId || !templateChildId) throw new Error('Invalid recurring subtask ID');
+  return `recsub_${encodeURIComponent(parentOccurrenceId)}_${encodeURIComponent(templateChildId)}`;
+}
+
+/** Builds a clean pending child subtask mirroring a projected parent occurrence (never owns recurrence rules). */
+export function createRecurringSubtaskOccurrence(
+  childTemplate: SegmentTask,
+  parentOccurrence: SegmentTask,
+): SegmentTask {
+  const {
+    completedAt: _completedAt,
+    completionDates: _completionDates,
+    actualMinutes: _actualMinutes,
+    attributedDayId: _attributedDayId,
+    deletedAt: _deletedAt,
+    purged: _purged,
+    lastTaskMutationId: _lastMutation,
+    updatedAt: _updatedAt,
+    recurrence: _recurrence,
+    recurrenceSeriesId: _seriesId,
+    recurrenceRules: _rules,
+    recurrenceFieldChanges: _fieldChanges,
+    recurrenceFieldOverrides: _fieldOverrides,
+    recurrenceException: _exception,
+    recurrenceDateId: _dateId,
+    recurrenceCarry: _carry,
+    dueDate: _dueDate,
+    categoryId: _cat,
+    priority: _prio,
+    estimateMode: _estMode,
+    resolved: _resolved,
+    segmentTemplateId: _segTemplate,
+    subtasks: _legacySubtasks,
+    ...template
+  } = childTemplate;
+  return {
+    ...template,
+    id: getRecurrenceSubtaskId(parentOccurrence.id, childTemplate.id),
+    parentTaskId: parentOccurrence.id,
+    dateId: parentOccurrence.dateId,
+    status: 'pending',
+    isInbox: false,
+    segmentId: '',
+    segmentName: '',
+  };
+}
+
 export const formatDateId = toLocalDateId;
 export const getTaskSeriesId = (task: SegmentTask): string => task.recurrenceSeriesId || task.recurrence?.parentSeriesId || task.id;
 export function getOccurrenceDate(task: Pick<SegmentTask, 'id' | 'dateId' | 'recurrenceDateId'>): string {
@@ -203,6 +252,8 @@ interface RecurrenceSnapshot {
   byDate: Map<string, SegmentTask[]>;
   byTaskId: Map<string, SeriesPolicy>;
   series: Map<string, SeriesPolicy>;
+  childrenByParent: Map<string, SegmentTask[]>;
+  taskIds: Set<string>;
   projections: Map<string, SegmentTask[]>;
   summaries?: { todayId: string; rows: RecurringSeriesSummary[] };
 }
@@ -233,12 +284,27 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
   const byTaskId = new Map<string, SeriesPolicy>();
   const groups = new Map<string, SegmentTask[]>();
   const series = new Map<string, SeriesPolicy>();
+  const childrenByParent = new Map<string, SegmentTask[]>();
+  const taskIds = new Set<string>();
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   for (const task of tasks) {
+    taskIds.add(task.id);
     append(byDate, task.dateId, task);
-    if (task.isInbox || (!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules)
+    if (task.parentTaskId && !task.deletedAt && !task.purged && !task.id.startsWith('recsub_')) {
+      append(childrenByParent, task.parentTaskId, task);
+    }
+    if (task.isInbox || task.parentTaskId || (!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules)
         || !Number.isFinite(calendarNumber(task.dateId))) continue;
     append(groups, getTaskSeriesId(task), task);
+  }
+  for (const list of childrenByParent.values()) {
+    list.sort((a, b) => {
+      const orderDiff = (a.order ?? 0) - (b.order ?? 0);
+      if (orderDiff !== 0) return orderDiff;
+      const aCreated = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const bCreated = typeof b.createdAt === 'string' ? b.createdAt : '';
+      return aCreated.localeCompare(bCreated) || a.id.localeCompare(b.id);
+    });
   }
   for (const [id, items] of groups) {
     // Older snapshots can lack the explicit series record. Use the earliest identifiable slot.
@@ -269,7 +335,7 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
     series.set(id, policy);
     for (const task of items) byTaskId.set(task.id, policy);
   }
-  const snapshot: RecurrenceSnapshot = { byDate, byTaskId, series, projections: new Map() };
+  const snapshot: RecurrenceSnapshot = { byDate, byTaskId, series, childrenByParent, taskIds, projections: new Map() };
   snapshots.set(tasks, snapshot);
   return snapshot;
 }
@@ -437,7 +503,16 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
     if (!includePreviews || dateId < todayId || !Number.isFinite(calendarNumber(dateId))) continue;
     for (const policy of snapshot.series.values()) {
       const preview = projectOnDate(policy, dateId);
-      if (preview) result.push(preview);
+      if (!preview) continue;
+      result.push(preview);
+      // Mirror direct root subtasks onto each projected occurrence so repeating routines carry their steps.
+      const templateChildren = snapshot.childrenByParent.get(policy.id) ?? [];
+      for (const child of templateChildren) {
+        const mirrored = createRecurringSubtaskOccurrence(child, preview);
+        if (!snapshot.taskIds.has(mirrored.id)) {
+          result.push(mirrored);
+        }
+      }
     }
   }
   if (snapshot.projections.size >= 24) {

@@ -19,3 +19,4 @@ export function reconcileCargoLockRootVersion(
 ): VersionReconcileResult;
 export function reconcileNpmLockRootVersion(lockJsonText: string, targetVersion: string): NpmLockReconcileResult;
 export function reconcileJsonManifestVersion(jsonText: string, targetVersion: string): VersionReconcileResult;
+export function checkNpmLockManifestSync(packageJsonText: string, lockJsonText: string): string[];

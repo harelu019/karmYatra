@@ -1,9 +1,9 @@
 // Owns the Day Closure review, sharing Today's live journal state and collapsible section summaries.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { format, parseISO } from "date-fns";
 import {
-  AlertTriangle,
   BookOpen,
   Calendar,
   Check,
@@ -93,7 +93,8 @@ import { computeDayTimingStatus, formatVarianceLabel } from "@/utils/daySchedule
 import { doc, onSnapshot } from "@/lib/dataStore";
 import { db } from "@/lib/firebase";
 import type { DayRecord } from "@/types/dayCycle";
-import { blocksDayReview, pausedFocusForDayReview } from "@/utils/dayReviewTimer";
+import { activeFocusForDayReview } from "@/utils/dayReviewTimer";
+import type { ActiveFocusSession } from "@/types/focus";
 import type { ReviewDraft } from "@/lib/dayClosureDraft";
 import { cn } from "@/lib/utils";
 
@@ -188,7 +189,16 @@ function DayReviewMetric({
 
 const DONE_BADGE_CLASS = "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
 
+function ActiveFocusClock({ session }: { session: ActiveFocusSession }) {
+  const now = useWallClock(1000, session.status === "running");
+  const elapsed = session.status === "running"
+    ? Math.floor(session.elapsedSeconds + Math.max(0, (now - session.lastTickAt) / 1000))
+    : Math.floor(session.elapsedSeconds);
+  return <span className="font-mono tabular-nums">{formatDurationSeconds(elapsed)}</span>;
+}
+
 export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
+  const [, setLocation] = useLocation();
   const { user } = useAuth();
   const { openDay, todayId, queueDayReview, dayRecords, pendingReviews, setTopPrioritiesForDate } = useDayCycle();
   const reviewDate = useRef<string | null>(null);
@@ -218,8 +228,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     pendingFocusRecords,
     getChill,
     stopChill,
-    assertPausedTimerForDayReview,
-    releasePausedTimerForDayReview,
+    assertActiveFocusForDayReview,
+    releaseActiveFocusForDayReview,
+    setPendingRatingSession,
     clearFocusQueue,
   } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
@@ -247,13 +258,13 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     if (currentChill && currentChill.startedAt < reviewEnd && Date.now() >= reviewStart) {
       throw new Error("Stop and log Break before closing this day.");
     }
-    assertPausedTimerForDayReview(activeSession);
+    assertActiveFocusForDayReview(activeSession);
   };
   const pausedFocus = useMemo(() => {
-    const record = pausedFocusForDayReview(activeSession, user?.uid ?? "");
+    const record = activeFocusForDayReview(activeSession, user?.uid ?? "", reviewClock);
     const [start, end] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
     return record && focusSecondsWithin(record, start, end) > 0 ? record : undefined;
-  }, [activeSession, user?.uid, targetDateId, settings.dayBoundaryHour]);
+  }, [activeSession, user?.uid, targetDateId, settings.dayBoundaryHour, reviewClock]);
   const pausedFocusToSave =
     pausedFocus &&
     !sessions.some(
@@ -542,31 +553,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   if (!isOpen) return null;
 
-  // Active Timer Guard
-  if (blocksDayReview(activeSession)) {
-    return (
-      <EveningReviewShell open={isOpen} onClose={closeReview}>
-        <div className="app-popup-surface end-day-panel neu-panel relative my-auto w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <h2 className="text-lg font-bold text-foreground">Focus Timer Running</h2>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Pause or complete your running timer to review and finish your day.
-            Paused focus time will be included in Day Closure.
-          </p>
-          <button
-            type="button"
-            onClick={closeReview}
-            className="neu-control w-full min-h-10 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md"
-          >
-            Return to Focus
-          </button>
-        </div>
-      </EveningReviewShell>
-    );
-  }
-
   const journal = unifiedJournal.content;
   const ratingValue = unifiedJournal.rating;
   const reviewedJournal = journalPatch(journal, ratingValue);
@@ -722,7 +708,18 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           });
         }
       }
-      const savedFocusQueue = captureFocusQueueSnapshot(activeSession, new Date().toISOString());
+      const submitNowMs = Date.now();
+      const freshFocusSnapshot = activeFocusForDayReview(activeSession, uid, submitNowMs);
+      const focusToPersist =
+        freshFocusSnapshot &&
+        focusSecondsWithin(freshFocusSnapshot, reviewStart, reviewEnd) > 0 &&
+        !sessions.some(
+          (session) => session.id === freshFocusSnapshot.id && session.durationSeconds >= freshFocusSnapshot.durationSeconds,
+        )
+          ? freshFocusSnapshot
+          : undefined;
+      const savedFocusQueue = captureFocusQueueSnapshot(activeSession, new Date(submitNowMs).toISOString());
+      const wasRunningFocus = activeSession?.status === "running" && activeSession.phase === "focus";
       // The dialog closes only after its full recovery intent is in IndexedDB.
       await queueDayReview(
         {
@@ -730,7 +727,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           tasks: pendingTasks,
           triage: effectiveTriage,
           snapshot,
-          pausedFocus: pausedFocusToSave,
+          pausedFocus: focusToPersist,
+          allowRunningFocus: wasRunningFocus,
           savedFocusQueue,
           ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour)
             ? { ritual: { dateId: ritualDate } }
@@ -740,16 +738,51 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         assertTimersForReview,
       );
       if (journalDraft.hasDraft && !queuedReflection) journalDraft.clearDraft(journalDraft.draft);
-      if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
+      if (freshFocusSnapshot || activeSession?.elapsedSeconds === 0) {
+        releaseActiveFocusForDayReview(activeSession);
+      }
       if (savedFocusQueue) clearFocusQueue();
       setIsClosing(true);
       window.setTimeout(() => {
         onClose();
         fireDayCelebration();
-        toast.success("Day complete. Every effort counts.", {
-          description: "Rest well. Bring what you learned into your next day.",
-          duration: 6000,
-        });
+        if (focusToPersist) {
+          setPendingRatingSession({
+            recordId: focusToPersist.id,
+            alreadyPersisted: true,
+            mode: focusToPersist.mode,
+            phase: focusToPersist.phase,
+            startedAt: focusToPersist.startedAt,
+            endedAt: focusToPersist.endedAt,
+            durationSeconds: focusToPersist.durationSeconds,
+            targetDurationSeconds: focusToPersist.targetDurationSeconds,
+            completed: false,
+            focusCyclesCompleted: focusToPersist.focusCyclesCompleted,
+            focusRunId: focusToPersist.focusRunId,
+            activeIntervals: focusToPersist.activeIntervals,
+            taskId: focusToPersist.taskId ?? null,
+            taskTitle: focusToPersist.taskTitle ?? null,
+            segmentId: focusToPersist.segmentId ?? null,
+            segmentName: focusToPersist.segmentName ?? null,
+            subject: focusToPersist.subject ?? null,
+            categoryId: focusToPersist.categoryId ?? null,
+            taskAttributions: focusToPersist.taskAttributions,
+            habitAttributions: focusToPersist.habitAttributions,
+            attributedDayId: focusToPersist.attributedDayId,
+            notes: focusToPersist.notes,
+            distractions: focusToPersist.distractions,
+          });
+          setLocation("/focus");
+          toast.success("Day closed & focus session saved.", {
+            description: "Add your session notes and review in Focus.",
+            duration: 6000,
+          });
+        } else {
+          toast.success("Day complete. Every effort counts.", {
+            description: "Rest well. Bring what you learned into your next day.",
+            duration: 6000,
+          });
+        }
       }, 360);
       toast.success("Review kept safely on this device. Your day is saving in the background.");
     } catch (error) {
@@ -1813,10 +1846,14 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   Break is running on another device. Stop it there to include it in this review.
                 </p>
               )}
-              {pausedFocusToSave && (
-                <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-                  Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below.
-                  Completing this review will log it and clear the paused timer.
+              {(pausedFocusToSave || (activeSession?.status === "running" && activeSession.phase === "focus")) && activeSession && (
+                <p role="status" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-foreground/85">
+                  <Timer className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    {activeSession.status === "running" ? "Focus session running" : "Focus session paused"} (
+                    <ActiveFocusClock session={activeSession} />)
+                    {activeSession.taskTitle ? ` on "${activeSession.taskTitle}"` : ""}. Closing your day will auto-save it and take you to Focus for notes and your review.
+                  </span>
                 </p>
               )}
             </div>

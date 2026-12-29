@@ -1320,7 +1320,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       <Dialog open={Boolean(taskSeed)} onOpenChange={open => { if (!open) setTaskSeed(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>New task</DialogTitle><DialogDescription>{taskSeed?.date}</DialogDescription></DialogHeader>
-          {taskSeed && <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={taskSeed.date}
+          {taskSeed && <SmartCaptureInput appearance="inline" captureScope="schedule-modal" defaultDateId={taskSeed.date}
             defaultScheduledTime={taskSeed.time} onAddTask={async values => {
               await addTask(values);
               setTaskSeed(null);

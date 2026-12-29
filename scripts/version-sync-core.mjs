@@ -145,3 +145,69 @@ export function reconcileJsonManifestVersion(jsonText, targetVersion) {
   if (usesCrlf) nextText = nextText.replace(/\n/g, '\r\n');
   return { changed: true, previousVersion, nextText };
 }
+
+const DEPENDENCY_SECTIONS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+];
+
+function sortedEntries(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+  return Object.entries(obj).sort(([a], [b]) => a.localeCompare(b));
+}
+
+function stableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const parts = sortedEntries(value).map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`);
+  return `{${parts.join(',')}}`;
+}
+
+/**
+ * Compare dependency specifiers between package.json and package-lock.json's root
+ * entry (`packages[""]`) offline so CI and local checks catch `npm ci` EUSAGE drift
+ * immediately with actionable messages.
+ */
+export function checkNpmLockManifestSync(packageJsonText, lockJsonText) {
+  const pkg = JSON.parse(packageJsonText);
+  const lock = JSON.parse(lockJsonText);
+  const root = lock?.packages?.[''];
+  const issues = [];
+
+  if (!root || typeof root !== 'object') {
+    issues.push('package-lock.json is missing the root packages[""] entry.');
+    return issues;
+  }
+
+  for (const section of DEPENDENCY_SECTIONS) {
+    const pkgMap = pkg[section] && typeof pkg[section] === 'object' ? pkg[section] : {};
+    const lockMap = root[section] && typeof root[section] === 'object' ? root[section] : {};
+    const keys = new Set([...Object.keys(pkgMap), ...Object.keys(lockMap)]);
+    for (const name of [...keys].sort((a, b) => a.localeCompare(b))) {
+      const inPkg = Object.prototype.hasOwnProperty.call(pkgMap, name);
+      const inLock = Object.prototype.hasOwnProperty.call(lockMap, name);
+      if (inPkg && !inLock) {
+        issues.push(`${section}.${name}: present in package.json (${pkgMap[name]}) but missing from package-lock.json`);
+      } else if (!inPkg && inLock) {
+        issues.push(`${section}.${name}: present in package-lock.json (${lockMap[name]}) but removed from package.json`);
+      } else if (pkgMap[name] !== lockMap[name]) {
+        issues.push(`${section}.${name}: package.json has "${pkgMap[name]}" but package-lock.json has "${lockMap[name]}"`);
+      }
+    }
+  }
+
+  const pkgOverrides = pkg.overrides ?? null;
+  const lockOverrides = root.overrides ?? lock.overrides ?? null;
+  // npm lockfile v3 omits top-level `overrides` from package-lock.json, so only
+  // compare overrides when the lockfile explicitly records them.
+  if (lockOverrides !== null) {
+    if (stableStringify(pkgOverrides) !== stableStringify(lockOverrides)) {
+      issues.push('overrides: package.json overrides differ from package-lock.json.');
+    }
+  }
+
+  return issues;
+}
+

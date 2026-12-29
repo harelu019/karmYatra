@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import {
+  checkNpmLockManifestSync,
   isValidSemver,
   parseCargoLockPackageVersion,
   parseCargoTomlVersion,
@@ -63,8 +64,15 @@ if (!syncLockfilesOnly) {
 }
 
 if (existsSync(npmLockPath)) {
-  const npmLockResult = reconcileNpmLockRootVersion(readFileSync(npmLockPath, 'utf8'), targetVersion);
+  const npmLockText = readFileSync(npmLockPath, 'utf8');
+  const npmLockResult = reconcileNpmLockRootVersion(npmLockText, targetVersion);
   checkOrWrite(npmLockPath, npmLockResult, npmLockPath);
+  if (checkOnly) {
+    const depDrift = checkNpmLockManifestSync(pkgText, npmLockText);
+    for (const issue of depDrift) {
+      drifted.push(`package-lock.json dependency drift: ${issue}`);
+    }
+  }
 }
 
 if (existsSync(cargoLockPath)) {

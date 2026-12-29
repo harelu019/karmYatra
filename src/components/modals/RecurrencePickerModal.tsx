@@ -44,24 +44,27 @@ export function RecurrencePickerModal({
   );
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialRecurrence) {
-        setType(initialRecurrence.type);
-        setDaysOfWeek(initialRecurrence.daysOfWeek ?? [new Date().getDay()]);
-        setIntervalDays(initialRecurrence.intervalDays ?? 2);
-        if (initialRecurrence.endsOnDate) {
-          setEndCondition('on_date');
-          setEndsOnDate(initialRecurrence.endsOnDate);
-        } else if (initialRecurrence.endsAfterOccurrences) {
-          setEndCondition('after_occurrences');
-          setEndsAfterOccurrences(initialRecurrence.endsAfterOccurrences);
-        } else {
-          setEndCondition('never');
-        }
+    if (!isOpen) return;
+    if (initialRecurrence) {
+      setType(initialRecurrence.type);
+      setDaysOfWeek(initialRecurrence.daysOfWeek ?? [new Date().getDay()]);
+      setIntervalDays(initialRecurrence.intervalDays ?? 2);
+      setEndsOnDate(initialRecurrence.endsOnDate ?? '');
+      setEndsAfterOccurrences(initialRecurrence.endsAfterOccurrences ?? 10);
+      if (initialRecurrence.endsOnDate) {
+        setEndCondition('on_date');
+      } else if (initialRecurrence.endsAfterOccurrences) {
+        setEndCondition('after_occurrences');
       } else {
-        setType('none');
         setEndCondition('never');
       }
+    } else {
+      setType('none');
+      setDaysOfWeek([new Date().getDay()]);
+      setIntervalDays(2);
+      setEndCondition('never');
+      setEndsOnDate('');
+      setEndsAfterOccurrences(10);
     }
   }, [isOpen, initialRecurrence]);
 

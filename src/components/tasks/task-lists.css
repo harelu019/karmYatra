@@ -138,7 +138,7 @@
 .tasks-select-hit { display: grid; place-items: center; position: relative; flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border: 1px solid hsl(var(--border)); border-radius: 50%; color: hsl(var(--primary)); }
 .tasks-select-hit:hover, .tasks-select-hit[aria-checked="true"] { border-color: hsl(var(--primary) / .65); background: hsl(var(--primary) / .1); }
 .tasks-row:has(.tasks-select-hit) [data-task-open] { cursor: pointer; }
-.tasks-workspace :is(button, input):is(:focus-visible, [data-keyboard-focused="true"]) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.tasks-workspace :is(button, input):not([data-task-open], .task-detail-trigger):is(:focus-visible, [data-keyboard-focused="true"]) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
 .tasks-workspace[data-bulk-open], .home-workspace[data-bulk-open] { padding-bottom: 5.5rem; }
 .tasks-workspace[data-bulk-open][data-bulk-expanded="true"], .home-workspace[data-bulk-open][data-bulk-expanded="true"] { padding-bottom: calc(min(48dvh, 24rem) + 4.5rem); }

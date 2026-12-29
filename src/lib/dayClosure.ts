@@ -127,8 +127,10 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
     const timer = await cached('focusActive', 'current');
     const active = timer.data();
     if (active && active.sessionId === record.focusRunId && active.startedAt === Date.parse(record.startedAt)) {
-      if (active.status === 'running' || Math.floor(active.elapsedSeconds) !== record.durationSeconds) throw new DayClosureConflict();
-      writes.push({ collection: 'focusActive', id: 'current', before: closureData(active), patch: {}, guard: true });
+      if (!input.allowRunningFocus) {
+        if (active.status === 'running' || Math.floor(active.elapsedSeconds) !== record.durationSeconds) throw new DayClosureConflict();
+        writes.push({ collection: 'focusActive', id: 'current', before: closureData(active), patch: {}, guard: true });
+      }
     }
   }
   writes.push({

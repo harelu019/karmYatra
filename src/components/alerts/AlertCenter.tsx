@@ -31,13 +31,13 @@ export function AlertCenter() {
         <Button
           variant="ghost"
           size="icon"
-          className="touch-target-expand relative size-9 shrink-0 rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="touch-target-expand relative size-10 shrink-0 rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:size-9"
           aria-label={`Alert center${count ? ', ' + count + ' need attention' : ''}`}
           title="Alert center"
         >
           <Bell className="size-4" />
           {(count > 0 || error) && (
-            <span className="absolute -right-1 -top-1 min-w-4 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-4 tabular-nums text-primary-foreground">
+            <span className="absolute right-0.5 top-0.5 min-w-3.5 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-3.5 tabular-nums text-primary-foreground shadow-sm">
               {count || '!'}
             </span>
           )}

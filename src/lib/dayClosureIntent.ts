@@ -133,6 +133,8 @@ export interface DayReviewInput {
   reflection: { good: string; wrong: string; improve: string; rating: number; journal?: string; createdAt?: string };
   snapshot: DaySummarySnapshot;
   pausedFocus?: FocusSession;
+  /** True when pausedFocus was snapped from an active running timer being auto-saved on close. */
+  allowRunningFocus?: boolean;
   /** Queue snapshot captured on close so Reopen Day can restore it until Start Day clears it permanently. */
   savedFocusQueue?: SavedFocusQueueSnapshot | null;
   /** Optional gesture, checked against the local date before durable queuing. */

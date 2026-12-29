@@ -238,8 +238,8 @@ export function parseRecurrenceToken(raw: string): TaskRecurrence | null {
     return { type: 'specific_days', daysOfWeek: matchedDays };
   }
 
-  // Interval: ^every 2 days or ^2days or ^3d
-  const intMatch = clean.match(/^(?:every\s*)?(\d+)\s*(?:d|days?)?$/);
+  // Interval: ^every 2 days or ^2days or ^3d (require an explicit unit so bare "^1" never turns into a daily repeat).
+  const intMatch = clean.match(/^(?:every\s+)?(\d+)\s*(?:d|days?)$/);
   if (intMatch) {
     return { type: 'interval', intervalDays: parseInt(intMatch[1], 10) };
   }
@@ -654,10 +654,24 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
       }
     }
 
-    // Recurrence: ^...
+    // Recurrence: ^... (subtasks strictly mirror their parent's repeat schedule).
     if (word.startsWith('^')) {
       const parsedRec = parseRecurrenceToken(word);
       if (parsedRec) {
+        if (options.allowSubtasks === false) {
+          const msg = 'Subtasks mirror the parent task repeat schedule; repeat token ignored.';
+          warnings.push(msg);
+          tokens.push({
+            type: 'recurrence',
+            raw: word,
+            start,
+            end: offset,
+            value: undefined,
+            label: word,
+            warning: msg,
+          });
+          continue;
+        }
         recurrence = parsedRec;
         tokens.push({
           type: 'recurrence',

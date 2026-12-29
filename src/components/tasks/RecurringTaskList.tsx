@@ -180,7 +180,7 @@ function SeriesActionDialog({ action, open, storedTasks, todayId, onClose, fallb
   const initialRule = action.kind === 'edit' ? action.occurrence?.task.recurrence ?? series.rule : series.rule;
   const [scope, setScope] = useState<'future' | 'series'>('future');
   const [date, setDate] = useState(() => initialEffectiveDate(action, todayId));
-  const [type, setType] = useState<TaskRecurrence['type']>(initialRule?.type ?? 'daily');
+  const [type, setType] = useState<TaskRecurrence['type'] | ''>(initialRule?.type ?? '');
   const [days, setDays] = useState<number[]>(initialRule?.daysOfWeek ?? [parseLocalDateId(date)?.getDay() ?? 1]);
   const [interval, setInterval] = useState(initialRule?.intervalDays?.toString() ?? '2');
   const [end, setEnd] = useState<'never' | 'date' | 'count'>(initialRule?.endsOnDate ? 'date' : initialRule?.endsAfterOccurrences ? 'count' : 'never');
@@ -191,12 +191,13 @@ function SeriesActionDialog({ action, open, storedTasks, todayId, onClose, fallb
   const effectiveDate = kind === 'edit' && scope === 'series' ? series.anchor : date;
   const effective = kind === 'edit' && scope === 'series' ? 'series' : effectiveDate;
   const valid = Boolean(parseLocalDateId(effectiveDate)) && effectiveDate >= series.anchor && (kind !== 'edit' || (
-    (type !== 'specific_days' || days.length > 0)
+    type !== ''
+    && (type !== 'specific_days' || days.length > 0)
     && (type !== 'interval' || (Number.isInteger(Number(interval)) && Number(interval) >= 1 && Number(interval) <= 365))
     && (end !== 'date' || (Boolean(parseLocalDateId(endDate)) && endDate >= effectiveDate))
     && (end !== 'count' || (Number.isInteger(Number(endCount)) && Number(endCount) >= 1 && Number(endCount) <= 1000))
   ));
-  const rule = useMemo((): TaskRecurrence | null => kind === 'edit' ? {
+  const rule = useMemo((): TaskRecurrence | null => kind === 'edit' && type !== '' ? {
     type,
     ...(type === 'interval' ? { intervalDays: Number(interval) } : {}),
     ...(type === 'specific_days' ? { daysOfWeek: days } : {}),
@@ -269,7 +270,8 @@ function SeriesActionDialog({ action, open, storedTasks, todayId, onClose, fallb
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid min-w-0 gap-1.5 text-xs font-medium">
               Repeat
-              <select className={inputClass} value={type} onChange={(event) => setType(event.target.value as TaskRecurrence['type'])}>
+              <select className={inputClass} required value={type} onChange={(event) => setType(event.target.value as TaskRecurrence['type'] | '')}>
+                {!type && <option value="" disabled>Select frequency…</option>}
                 <option value="daily">Daily</option>
                 <option value="weekdays">Weekdays</option>
                 <option value="specific_days">Selected days</option>

@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast';
 import { habitCompletionSuggestions } from '@/utils/focusHabitWork';
 const LazyFocusRatingModal = React.lazy(() => import('./FocusRatingModal').then((module) => ({ default: module.FocusRatingModal })));
 
-type Submit = (rating?: number, note?: string, completedHabitIds?: string[]) => void;
+type Submit = (rating?: number, note?: string, completedHabitIds?: string[], sessionNotes?: string) => void;
 type FocusSessionReviewProps = { onPendingWriteChange?: (pending: boolean) => void };
 
 function PendingFocusReview({ session, onSubmit }: { session: NewFocusSessionInput; onSubmit: Submit }) {
@@ -29,7 +29,7 @@ function PendingFocusReview({ session, onSubmit }: { session: NewFocusSessionInp
 
 export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewProps) {
   const { isLocalWorkspace } = useAuth();
-  const { addSession } = useFocusSessions();
+  const { addSession, editSession } = useFocusSessions();
   const timer = useFocusTimer();
   const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "queued" | "synced" | "error"; attempt: number } | null>(null);
   const inFlightSessionSaves = React.useRef(new Map<string, Promise<void>>());
@@ -57,7 +57,7 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
   const pendingSession = timer.pendingRatingSession;
   const persistSessionInBackground = React.useCallback((session: NonNullable<typeof pendingSession>) => {
     const sessionId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
-    if (persistedSessionIds.current.has(sessionId)) return Promise.resolve();
+    if (persistedSessionIds.current.has(sessionId) && !session.alreadyPersisted) return Promise.resolve();
     const existing = inFlightSessionSaves.current.get(sessionId);
     if (existing) return existing;
 
@@ -74,7 +74,16 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         report("saving", attempt);
         try {
-          await observePendingWrite(addSession({ ...session, recordId: sessionId }), () => report("queued", attempt));
+          const write = session.alreadyPersisted
+            ? editSession(sessionId, {
+                rating: session.rating,
+                ratingNote: session.ratingNote,
+                notes: session.notes,
+                ...(session.completedHabitIds ? { completedHabitIds: session.completedHabitIds } : {}),
+                ...(session.habitDecisionAt ? { habitDecisionAt: session.habitDecisionAt } : {}),
+              })
+            : addSession({ ...session, recordId: sessionId }).then(() => undefined);
+          await observePendingWrite(write, () => report("queued", attempt));
           persistedSessionIds.current.add(sessionId);
           report("synced", attempt);
           return;
@@ -90,16 +99,29 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
     });
     inFlightSessionSaves.current.set(sessionId, save);
     return save;
-  }, [addSession, onPendingWriteChange]);
+  }, [addSession, editSession, onPendingWriteChange]);
 
-  const handleRatingSubmit = (rating?: number, note?: string, completedHabitIds?: string[]) => {
+  const handleRatingSubmit = (rating?: number, note?: string, completedHabitIds?: string[], sessionNotes?: string) => {
     const session = timer.pendingRatingSession;
     if (!session) return;
+    const hasMetadataUpdate =
+      rating !== undefined ||
+      note !== undefined ||
+      sessionNotes !== undefined ||
+      Boolean(completedHabitIds?.length);
+    // An auto-saved Day Closure session is already durable; skipping with no edits just closes the sheet.
+    if (session.alreadyPersisted && !hasMetadataUpdate) {
+      timer.setPendingRatingSession(null, session.recordId);
+      return;
+    }
+    const nextNotes = sessionNotes !== undefined
+      ? sessionNotes
+      : (session.notes ?? (note && note.trim() ? note.trim() : undefined));
     const completedSession = {
       ...session,
       rating,
       ratingNote: note,
-      notes: note && note.trim() ? note.trim() : session.notes,
+      notes: nextNotes,
       completedHabitIds: completedHabitIds ?? session.completedHabitIds,
       habitDecisionAt: completedHabitIds ? new Date().toISOString() : session.habitDecisionAt,
     };
@@ -110,7 +132,13 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
     // persistent cache (and the device workspace) can queue this while offline.
     const save = persistSessionInBackground(completedSession);
     timer.setPendingRatingSession(null, session.recordId);
-    toast.success(navigator.onLine ? "Focus session saved" : "Focus session saved offline and queued to sync");
+    toast.success(
+      session.alreadyPersisted
+        ? "Focus session notes and review saved"
+        : navigator.onLine
+          ? "Focus session saved"
+          : "Focus session saved offline and queued to sync",
+    );
     void save.catch(() => {
       // Restore the complete record, including the chosen rating/reflection, so
       // a rejected permission/write cannot silently lose completed focus time.

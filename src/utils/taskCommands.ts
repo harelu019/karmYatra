@@ -88,6 +88,22 @@ export function getProjectedTaskKey(taskId: string): { seriesId: string; dateId:
   }
 }
 
+export function getProjectedSubtaskKey(taskId: string): { parentOccurrenceId: string; templateChildId: string; seriesId: string; dateId: string } | undefined {
+  if (!taskId.startsWith('recsub_')) return;
+  const rest = taskId.slice('recsub_'.length);
+  const splitIdx = rest.indexOf('_');
+  if (splitIdx <= 0 || splitIdx >= rest.length - 1) return;
+  try {
+    const parentOccurrenceId = decodeURIComponent(rest.slice(0, splitIdx));
+    const templateChildId = decodeURIComponent(rest.slice(splitIdx + 1));
+    const parentKey = getProjectedTaskKey(parentOccurrenceId);
+    if (!parentKey || !templateChildId || templateChildId.includes('/')) return;
+    return { parentOccurrenceId, templateChildId, ...parentKey };
+  } catch {
+    // Ignore malformed subtask occurrence IDs.
+  }
+}
+
 function createTaskReader(context: TaskCommandContext, transaction: ApplicationTransaction) {
   const cached = context.getStoredTasks();
   const known = new Set(cached.map((task) => task.id));
@@ -113,6 +129,19 @@ function createTaskReader(context: TaskCommandContext, transaction: ApplicationT
     const saved = await read(taskId);
     if (known.has(taskId)) return saved && { task: saved, saved: true };
     if (saved?.deletedAt) return { task: saved, saved: true };
+    const subKey = getProjectedSubtaskKey(taskId);
+    if (subKey) {
+      const root = await read(subKey.seriesId);
+      const childTemplate = await read(subKey.templateChildId);
+      if (!root || !childTemplate || childTemplate.deletedAt || childTemplate.purged) return saved && { task: saved, saved: true };
+      const candidates = (series.get(subKey.seriesId) ?? []).filter((item) => item.id !== subKey.seriesId && item.id !== subKey.parentOccurrenceId);
+      candidates.push(root, childTemplate);
+      if (saved) candidates.push(saved);
+      const canonical = projectRecurringTasks(candidates, [subKey.dateId], context.todayId)
+        .find((item) => item.id === taskId);
+      if (!canonical) return;
+      return { task: saved ?? canonical, saved: Boolean(saved) };
+    }
     const key = getProjectedTaskKey(taskId);
     if (!key) return saved && { task: saved, saved: true };
     const root = await read(key.seriesId);
@@ -321,13 +350,70 @@ export async function getTaskMoveFields(
 
 export async function persistProjectedTask(context: TaskCommandContext, taskId: string): Promise<SegmentTask> {
   return taskTransaction(context, async (transaction) => {
-    const record = await createTaskReader(context, transaction).resolve(taskId);
-    if (!record || record.task.deletedAt) throw new Error('This occurrence is no longer available.');
+    const reader = createTaskReader(context, transaction);
+    const subKey = getProjectedSubtaskKey(taskId);
+    const parentIdToMaterialize = subKey?.parentOccurrenceId ?? taskId;
+    const parentRecord = await reader.resolve(parentIdToMaterialize);
+    if (!parentRecord || parentRecord.task.deletedAt) throw new Error('This occurrence is no longer available.');
     assertWorkspace(context);
-    if (record.saved) return record.task;
-    const task = { ...record.task, createdAt: new Date().toISOString() };
-    transaction.set(taskRef(context, taskId), taskData(task));
-    return task;
+
+    const nowIso = new Date().toISOString();
+    let materializedTarget: SegmentTask | undefined;
+    if (!parentRecord.saved) {
+      const parentTask = { ...parentRecord.task, createdAt: nowIso };
+      transaction.set(taskRef(context, parentTask.id), taskData(parentTask));
+      if (parentTask.id === taskId) materializedTarget = parentTask;
+    } else if (parentRecord.task.id === taskId) {
+      materializedTarget = parentRecord.task;
+    }
+
+    const parentKey = getProjectedTaskKey(parentRecord.task.id);
+    if (parentKey) {
+      // Materialize mirrored pending child subtasks alongside their parent occurrence so edits stay atomic.
+      const templateChildren = reader.cached.filter(
+        (item) =>
+          !item.deletedAt &&
+          !item.purged &&
+          item.parentTaskId === parentKey.seriesId &&
+          !item.id.startsWith('recsub_'),
+      );
+      const existingChildIds = new Set(reader.cached.map((item) => item.id));
+      for (const childTemplate of templateChildren) {
+        const projectedChild = projectRecurringTasks(
+          [parentRecord.task, ...reader.cached.filter((item) => item.id === parentKey.seriesId), childTemplate],
+          [parentKey.dateId],
+          context.todayId,
+        ).find((item) => item.parentTaskId === parentRecord.task.id && item.id.endsWith(`_${encodeURIComponent(childTemplate.id)}`));
+        if (!projectedChild) continue;
+        if (existingChildIds.has(projectedChild.id)) {
+          if (projectedChild.id === taskId) {
+            const existing = await reader.read(taskId);
+            materializedTarget = existing;
+          }
+          continue;
+        }
+        const savedChild = await reader.read(projectedChild.id);
+        if (savedChild) {
+          if (projectedChild.id === taskId) materializedTarget = savedChild;
+          continue;
+        }
+        const childDoc = { ...projectedChild, createdAt: nowIso };
+        transaction.set(taskRef(context, childDoc.id), taskData(childDoc));
+        if (childDoc.id === taskId) materializedTarget = childDoc;
+      }
+    }
+
+    if (!materializedTarget) {
+      const fallback = await reader.resolve(taskId);
+      if (!fallback || fallback.task.deletedAt) throw new Error('This occurrence is no longer available.');
+      if (!fallback.saved) {
+        const created = { ...fallback.task, createdAt: nowIso };
+        transaction.set(taskRef(context, created.id), taskData(created));
+        return created;
+      }
+      return fallback.task;
+    }
+    return materializedTarget;
   });
 }
 

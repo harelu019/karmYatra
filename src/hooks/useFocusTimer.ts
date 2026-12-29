@@ -42,7 +42,7 @@ import { useGoals } from './useGoals';
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { webAlertAudio } from "@/lib/alerts/web/audio";
-import { samePausedTimer } from '@/utils/dayReviewTimer';
+import { sameFocusTimerRun, samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
@@ -333,6 +333,27 @@ function useFocusTimerEngine() {
     try { assertPausedTimerForDayReview(expected); }
     catch { return; }
     if (expected?.status === 'paused') { persistActiveSession(null); setSoundPlaying(false); }
+  };
+
+  const assertActiveFocusForDayReview = (expected: ActiveFocusSession | null) => {
+    let current = activeSessionRef.current;
+    try {
+      const saved = deviceStateStorage.getItem(storageKey);
+      if (saved) current = readActiveSession(saved);
+    } catch { /* In-memory clock protects this window when storage read fails. */ }
+    if (!sameFocusTimerRun(current, expected)) {
+      throw new Error('Your timer changed while the review was open. Close and reopen the review to refresh it.');
+    }
+  };
+
+  // Releases either a running or paused focus timer after Day Closure durably saves its snapshot.
+  const releaseActiveFocusForDayReview = (expected: ActiveFocusSession | null) => {
+    try { assertActiveFocusForDayReview(expected); }
+    catch { return; }
+    if (expected && (expected.status === 'paused' || expected.status === 'running')) {
+      persistActiveSession(null);
+      setSoundPlaying(false);
+    }
   };
 
   // The existing cloud timer document coordinates ownership for both timers.
@@ -1771,6 +1792,8 @@ function useFocusTimerEngine() {
     lastFocusMode,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
+    assertActiveFocusForDayReview,
+    releaseActiveFocusForDayReview,
     clearFocusQueue: () => {
       const session = getActiveSession();
       const cleared = clearFocusQueueFromSession(session);

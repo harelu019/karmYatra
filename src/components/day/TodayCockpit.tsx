@@ -188,7 +188,7 @@ export function TodayCockpit({
           <div className="app-stat p-2.5 text-center">
             <span className="text-sm sm:text-base font-semibold text-foreground">
               {todayTasks.filter((t) => t.status === "finished").length}/
-              {todayTasks.length}
+              {todayTasks.filter((t) => t.status !== "dropped").length}
             </span>
             <p className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">
               Tasks

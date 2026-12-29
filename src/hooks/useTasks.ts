@@ -69,6 +69,7 @@ import {
   commitRecurringTaskEdits,
   commitTaskChanges,
   commitTaskStatuses,
+  getProjectedSubtaskKey,
   getProjectedTaskKey,
   getTaskMoveFields,
   persistProjectedTask,
@@ -495,7 +496,9 @@ function useTasksState(): UseTasksReturn {
     const dateId = isInbox ? 'inbox' : (task.dateId || todayId);
     if (!isInbox) assertTaskDate(dateId);
     taskEditFields({ dueDate: task.dueDate, scheduledTime: isInbox ? undefined : task.scheduledTime }, false);
-    const recurrence = !isInbox && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
+    const isSubtask = Boolean(task.parentTaskId);
+    // Subtasks strictly mirror their parent task's repeat schedule and never store independent recurrence rules.
+    const recurrence = !isInbox && !isSubtask && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
     const computedOrder = typeof task.order === 'number'
       ? task.order
       : typeof fallbackOrder === 'number'
@@ -509,8 +512,6 @@ function useTasksState(): UseTasksReturn {
               0,
             ) - 1;
           })();
-
-    const isSubtask = Boolean(task.parentTaskId);
     return {
       segmentId: isInbox ? '' : (task.segmentId || ''),
       segmentName: isInbox ? '' : (task.segmentName || ''),
@@ -681,6 +682,10 @@ function useTasksState(): UseTasksReturn {
           .find((task) => task.id === taskId) ?? existing;
       }
       return existing;
+    }
+    const subProjection = getProjectedSubtaskKey(taskId);
+    if (subProjection) {
+      return projectRecurringTasks(storedTasks, [subProjection.dateId], todayId).find((task) => task.id === taskId);
     }
     const projection = getProjectedTaskKey(taskId);
     return projection
@@ -948,12 +953,22 @@ function useTasksState(): UseTasksReturn {
         const childMovePatch: TaskPatch = moves.has(childId)
           ? { ...moves.get(childId), ...segmentPatch }
           : {};
-        patchMap.set(childId, { ...childMovePatch, parentTaskId: parentId, estimateMode: undefined });
+        const clearedRecurrence: TaskPatch = {
+          recurrence: undefined,
+          recurrenceSeriesId: undefined,
+          recurrenceRules: undefined,
+          recurrenceFieldChanges: undefined,
+          recurrenceFieldOverrides: undefined,
+          recurrenceException: undefined,
+          recurrenceDateId: undefined,
+          recurrenceCarry: undefined,
+        };
+        patchMap.set(childId, { ...childMovePatch, ...clearedRecurrence, parentTaskId: parentId, estimateMode: undefined });
         for (const grandChild of grandChildren) {
           const grandChildMovePatch: TaskPatch = moves.has(grandChild.id)
             ? { ...moves.get(grandChild.id), ...segmentPatch }
             : {};
-          patchMap.set(grandChild.id, { ...grandChildMovePatch, parentTaskId: parentId, estimateMode: undefined });
+          patchMap.set(grandChild.id, { ...grandChildMovePatch, ...clearedRecurrence, parentTaskId: parentId, estimateMode: undefined });
         }
         return patchMap;
       },

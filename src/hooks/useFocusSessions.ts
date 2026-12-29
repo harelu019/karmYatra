@@ -35,6 +35,8 @@ import { createLatestActionMap } from '@/utils/focusLatestActions';
 
 export interface NewFocusSessionInput {
   recordId?: string;
+  /** True when the session was already saved (e.g. auto-saved by Day Closure) and review only patches metadata. */
+  alreadyPersisted?: boolean;
   taskAttributions?: FocusTaskWork[];
   habitAttributions?: FocusSession['habitAttributions'];
   completedHabitIds?: string[];

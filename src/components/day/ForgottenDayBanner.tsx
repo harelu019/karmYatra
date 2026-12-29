@@ -28,9 +28,9 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
         <div
           key="forgotten-day-banner"
           data-state={state}
-          className="ui-presence-surface bg-amber-500/10 border-b border-amber-500/25 text-xs text-foreground"
+          className="ui-presence-surface rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs text-foreground shadow-sm"
         >
-          <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
               <span>

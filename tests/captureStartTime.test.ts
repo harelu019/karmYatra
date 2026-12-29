@@ -89,3 +89,18 @@ test('buildDefaultCaptureSeed formats visible editable @today and ~duration defa
   );
 });
 
+test('bare ^1 does not create a repeat rule, explicit ^2d works, and subtask ^repeat tokens are ignored', () => {
+  const bareNumber = parseSmartCapture('Review chapter ^1 @today', { referenceDate: new Date(2026, 10, 11, 12) });
+  assert.equal(bareNumber.recurrence, undefined);
+
+  const explicitDays = parseSmartCapture('Review chapter ^2d @today', { referenceDate: new Date(2026, 10, 11, 12) });
+  assert.deepEqual(explicitDays.recurrence, { type: 'interval', intervalDays: 2 });
+
+  const withSubtask = parseSmartCapture('Morning routine ^daily [Stretch ^daily] [Hydrate]', {
+    referenceDate: new Date(2026, 10, 11, 12),
+  });
+  assert.deepEqual(withSubtask.recurrence, { type: 'daily' });
+  assert.equal(withSubtask.subtasks?.length, 2);
+  assert.equal(withSubtask.subtasks?.[0]?.recurrence, undefined);
+  assert.ok(withSubtask.subtasks?.[0]?.warnings.some((warning) => warning.toLowerCase().includes('repeat')));
+});

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  checkNpmLockManifestSync,
   isValidSemver,
   parseCargoLockPackageVersion,
   parseCargoTomlVersion,
@@ -103,5 +104,50 @@ test('GitHub workflows target Node.js 24 runtime/actions and run root-only lockf
     } else {
       assert.match(content, /node scripts\/version-sync\.mjs --sync-lockfiles/);
     }
+    assert.match(content, /node scripts\/ci-install\.mjs/);
   }
 });
+
+test('checkNpmLockManifestSync catches missing, extra, changed specs, and override drift', () => {
+  const pkg = JSON.stringify({
+    name: 'karmyatra',
+    version: '1.19.39',
+    dependencies: { react: '^18.3.1', lodash: '^4.17.21' },
+    devDependencies: { typescript: '^6.0.0' },
+    overrides: { rollup: '4.40.0' },
+  });
+  const matchingLock = JSON.stringify({
+    name: 'karmyatra',
+    version: '1.19.39',
+    packages: {
+      '': {
+        name: 'karmyatra',
+        version: '1.19.39',
+        dependencies: { react: '^18.3.1', lodash: '^4.17.21' },
+        devDependencies: { typescript: '^6.0.0' },
+        overrides: { rollup: '4.40.0' },
+      },
+    },
+  });
+  assert.deepEqual(checkNpmLockManifestSync(pkg, matchingLock), []);
+
+  const driftedLock = JSON.stringify({
+    name: 'karmyatra',
+    version: '1.19.39',
+    packages: {
+      '': {
+        name: 'karmyatra',
+        version: '1.19.39',
+        dependencies: { react: '^18.2.0', axios: '^1.7.0' },
+        devDependencies: { typescript: '^6.0.0' },
+        overrides: { rollup: '4.39.0' },
+      },
+    },
+  });
+  const issues = checkNpmLockManifestSync(pkg, driftedLock);
+  assert.ok(issues.some((m) => m.includes('dependencies.react')));
+  assert.ok(issues.some((m) => m.includes('dependencies.lodash')));
+  assert.ok(issues.some((m) => m.includes('dependencies.axios')));
+  assert.ok(issues.some((m) => m.includes('overrides')));
+});
+

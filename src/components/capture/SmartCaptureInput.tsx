@@ -483,7 +483,6 @@ export function SmartCaptureInput({
           segmentId: childUnscheduled ? '' : (sub.segmentId ?? ''),
           segmentName: childUnscheduled ? '' : (sub.segmentName ?? ''),
           notes: sub.notes,
-          recurrence: childUnscheduled ? undefined : sub.recurrence,
         });
       }
 
@@ -517,6 +516,14 @@ export function SmartCaptureInput({
           inputRef.current?.focus();
           requestAnimationFrame(() => placeCaretAtPromptStart());
         }
+      } else if (newTask.recurrence) {
+        // Never leave a previously selected repeat rule armed for the next task typed mid-save.
+        setFields((prev) => {
+          if (!prev.recurrence) return prev;
+          const next = { ...prev };
+          delete next.recurrence;
+          return next;
+        });
       }
     } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save the task. Please try again.'); }
     finally { setSavingTask(false); }

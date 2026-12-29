@@ -8,7 +8,7 @@ import { formatDurationSeconds } from "@/utils/focusTime";
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
   habits?: FocusHabitWork[];
-  onSubmit: (rating?: number, note?: string, completedHabitIds?: string[]) => void;
+  onSubmit: (rating?: number, note?: string, completedHabitIds?: string[], sessionNotes?: string) => void;
 }
 
 export function FocusRatingModal({
@@ -18,19 +18,25 @@ export function FocusRatingModal({
 }: FocusRatingModalProps) {
   const [rating, setRating] = React.useState<number>(session.rating ?? 5);
   const [hoverRating, setHoverRating] = React.useState<number>(0);
-  const [note, setNote] = React.useState<string>(session.ratingNote ?? session.notes ?? "");
+  const [sessionNotes, setSessionNotes] = React.useState<string>(session.notes ?? "");
+  const [note, setNote] = React.useState<string>(session.ratingNote ?? "");
   const [completed, setCompleted] = React.useState(() => new Set(session.completedHabitIds));
   const submittedRef = React.useRef(false);
   const opener = React.useRef<HTMLElement | null>(null);
 
-  const submitOnce = React.useCallback((nextRating?: number, nextNote?: string) => {
+  const submitOnce = React.useCallback((nextRating?: number, nextNote?: string, nextSessionNotes?: string) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
-    onSubmit(nextRating, nextNote, habits.filter(habit => completed.has(habit.habitId)).map(habit => habit.habitId));
+    onSubmit(
+      nextRating,
+      nextNote,
+      habits.filter(habit => completed.has(habit.habitId)).map(habit => habit.habitId),
+      nextSessionNotes,
+    );
   }, [onSubmit, habits, completed]);
 
-  const handleSubmit = () => submitOnce(rating, note.trim() || undefined);
-  const handleSkip = () => submitOnce(undefined, undefined);
+  const handleSubmit = () => submitOnce(rating, note.trim() || undefined, sessionNotes.trim());
+  const handleSkip = () => submitOnce(undefined, undefined, session.alreadyPersisted ? undefined : session.notes);
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
@@ -60,7 +66,9 @@ export function FocusRatingModal({
               </div>
               <div>
                 <Dialog.Title asChild>
-                  <h3 className="font-semibold text-base text-foreground leading-snug">Session Complete!</h3>
+                  <h3 className="font-semibold text-base text-foreground leading-snug">
+                    {session.alreadyPersisted ? "Focus Session Saved" : "Session Complete!"}
+                  </h3>
                 </Dialog.Title>
                 <Dialog.Description asChild>
                   <p className="text-xs text-muted-foreground">
@@ -119,19 +127,34 @@ export function FocusRatingModal({
             </p>
           </div>
 
-          {/* Optional one-liner note */}
-          <div className="space-y-1.5">
-            <label htmlFor="focus-rating-note" className="text-xs font-medium text-foreground">
-              Quick Reflection (Optional)
-            </label>
-            <input
-              id="focus-rating-note"
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="What went well? Any breakthroughs or roadblocks?"
-              className="w-full px-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
-            />
+          {/* Session notes + optional one-liner reflection */}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="focus-session-notes" className="text-xs font-medium text-foreground">
+                Session notes
+              </label>
+              <textarea
+                id="focus-session-notes"
+                rows={3}
+                value={sessionNotes}
+                onChange={(e) => setSessionNotes(e.target.value)}
+                placeholder="Capture key takeaways, progress, or next steps from this session…"
+                className="w-full resize-none rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="focus-rating-note" className="text-xs font-medium text-foreground">
+                Quick Reflection (Optional)
+              </label>
+              <input
+                id="focus-rating-note"
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="What went well? Any breakthroughs or roadblocks?"
+                className="w-full px-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+              />
+            </div>
           </div>
 
           {habits.length > 0 && <fieldset className="mt-5 space-y-2">
@@ -162,7 +185,7 @@ export function FocusRatingModal({
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-sm shadow-primary/25 hover:bg-primary/95 transition-all"
             >
               <Check className="w-3.5 h-3.5" />
-              Save Record
+              {session.alreadyPersisted ? "Save Review" : "Save Record"}
             </button>
           </Dialog.Footer>
           </div>

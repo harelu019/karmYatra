@@ -68,7 +68,7 @@ html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]
 
 /* Match the workspace edges while keeping only the timeline scrollable. */
 #today-agenda {
-  top: var(--navigation-header-height, 57px);
+  top: var(--navigation-header-height, 64px);
   right: 0;
   bottom: var(--navigation-bottom-height, calc(3.5rem + env(safe-area-inset-bottom)));
   width: 100%;
@@ -901,21 +901,30 @@ html.performance-mode .lumina-app-frame.lumina-mesh-bg::before {
   line-height: 1.5;
   min-width: 0;
 }
-.task-detail-trigger { position: relative; cursor: pointer; }
-.task-detail-trigger::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 1px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 200ms ease;
-  pointer-events: none;
+/* Underline only actual text glyphs (tracking wraps cleanly) rather than stretching edge-to-edge. */
+.task-detail-trigger {
+  position: relative;
+  cursor: pointer;
+  transition: text-decoration-color 180ms ease, color 160ms ease;
 }
-.task-detail-trigger:hover::after, .task-detail-trigger:focus-visible::after { transform: scaleX(1); }
-.reduce-motion .task-detail-trigger::after { transition: none; }
-@media (prefers-reduced-motion: reduce) { .task-detail-trigger::after { transition: none; } }
+.task-detail-trigger:not(.line-through) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: transparent;
+}
+.task-detail-trigger:not(.line-through):hover,
+.task-detail-trigger:not(.line-through):focus-visible {
+  text-decoration-color: currentColor;
+}
+.task-detail-trigger.line-through:hover,
+.task-detail-trigger.line-through:focus-visible {
+  text-decoration-line: line-through underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.reduce-motion .task-detail-trigger { transition: none; }
+@media (prefers-reduced-motion: reduce) { .task-detail-trigger { transition: none; } }
 
 /* Soft ambient colour without an expensive filter layer. */
 .ambient-tint {
@@ -2288,10 +2297,11 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
   outline: none;
   box-shadow: inset 0 0 0 1px hsl(var(--ring) / .38);
 }
+/* Task titles rely on the full-row highlight tint + left accent bar + primary title color
+   instead of a separate rectangular focus box around the title text. */
 [data-keyboard-item]:is([data-task-open], .task-detail-trigger):is(:focus-visible, [data-keyboard-focused="true"]) {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 3px;
-  border-radius: 6px;
+  outline: none;
+  color: hsl(var(--primary));
 }
 
 .journal-answer {
