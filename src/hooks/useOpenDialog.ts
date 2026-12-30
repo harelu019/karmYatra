@@ -22,8 +22,8 @@ function refreshFallback() {
 
 function ensureObserver() {
   if (bodyObserver || typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
-  // Observe only direct children of document.body (where Radix and modal portals mount)
-  // rather than scanning every subtree attribute change across the whole workspace.
+  // Observe body subtrees and dialog visibility attributes so retained closed portals
+  // cannot leave fallbackHasDialog stuck true.
   bodyObserver = new MutationObserver(() => {
     if (registeredOpenCount === 0) refreshFallback();
   });
@@ -72,6 +72,16 @@ function subscribe(onChange: () => void): () => void {
 
 function readHasOpenDialog(): boolean {
   return registeredOpenCount > 0 || fallbackHasDialog;
+}
+
+/** Subscribe to open-dialog transitions (used by React and DOM integration tests). */
+export function subscribeOpenDialog(onChange: () => void): () => void {
+  return subscribe(onChange);
+}
+
+/** Read current open-dialog snapshot synchronously. */
+export function hasOpenDialogSnapshot(): boolean {
+  return readHasOpenDialog();
 }
 
 /** Subscribe to whether any visible, interactive modal dialog is open. */

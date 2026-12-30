@@ -47,6 +47,41 @@ test('Arch PKGBUILD, .SRCINFO, and package-lock.json stay synchronized with pack
   assert.match(pkgbuild, /--appimage-extract/);
 });
 
+test('arch-pkgbuild --check passes on Windows CRLF checkouts, catches real drift by filename, and .gitattributes pins LF', async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { spawnSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+
+  const gitattributes = readFileSync('.gitattributes', 'utf8');
+  assert.match(gitattributes, /packaging\/arch\/PKGBUILD\s+text\s+eol=lf/);
+  assert.match(gitattributes, /packaging\/arch\/\.SRCINFO\s+text\s+eol=lf/);
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'ky-arch-eol-'));
+  try {
+    const pkgbuild = readFileSync('packaging/arch/PKGBUILD', 'utf8').replace(/\r?\n/g, '\r\n');
+    const srcinfo = readFileSync('packaging/arch/.SRCINFO', 'utf8').replace(/\r?\n/g, '\r\n');
+    writeFileSync(join(tempDir, 'PKGBUILD'), pkgbuild, 'utf8');
+    writeFileSync(join(tempDir, '.SRCINFO'), srcinfo, 'utf8');
+
+    const crlfResult = spawnSync(process.execPath, ['scripts/arch-pkgbuild.mjs', '--check', '--out-dir', tempDir], {
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.equal(crlfResult.status, 0, `CRLF check should pass: ${crlfResult.stderr}`);
+
+    writeFileSync(join(tempDir, '.SRCINFO'), srcinfo.replace(/pkgver = .+/, 'pkgver = 0.0.1'), 'utf8');
+    const driftResult = spawnSync(process.execPath, ['scripts/arch-pkgbuild.mjs', '--check', '--out-dir', tempDir], {
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.notEqual(driftResult.status, 0);
+    assert.match(driftResult.stderr, /\.SRCINFO/);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test('Desktop App & System Tray settings are marked desktopOnly and Settings renders updates in both Desktop and About sections', () => {
   const desktopSectionItems = SETTINGS_REGISTRY.filter(
     (def) => def.section === 'Desktop App & System Tray',

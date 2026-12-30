@@ -1,0 +1,40 @@
+# Enforce consistent LF line endings across Windows, Linux, and macOS checkouts
+# so shell scripts, Arch packaging metadata, workflows, and diff-based checks never fail on CRLF.
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mts text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.rs text eol=lf
+
+packaging/arch/PKGBUILD text eol=lf
+packaging/arch/.SRCINFO text eol=lf
+
+# Windows batch/PowerShell wrappers stay CRLF-friendly if added later.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.m4a binary
+*.ogg binary
+*.mp3 binary
+*.wav binary
+*.pdf binary

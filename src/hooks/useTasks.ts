@@ -16,7 +16,7 @@ import {
 } from '@/utils/taskHierarchy';
 import { useActivityDay } from "./useActivityDay";
 import { useOptionalDayCycle } from "./useDayCycle";
-import { reportNonFatal } from "@/lib/diagnostics";
+import { reportLegacyUsage, reportNonFatal } from "@/lib/diagnostics";
 import { createLatestActionMap } from '@/utils/focusLatestActions';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -353,11 +353,16 @@ function useTasksState(): UseTasksReturn {
       queueMicrotask(applyHotSlices);
     };
 
+    let reportedLegacySlice = false;
     const unsubscribers = hotQueries.map(([sliceName, sliceQuery]) =>
       onSnapshot(
         sliceQuery,
         (snapshot) => {
           if (disposed || activeUid.current !== uid) return;
+          if (sliceName === 'recurringLegacy' && snapshot.docs.length > 0 && !reportedLegacySlice) {
+            reportedLegacySlice = true;
+            reportLegacyUsage('segmentTasks.recurringLegacy', snapshot.docs.length);
+          }
           hotSlicesRef.current.delete('cached');
           hotSlicesRef.current.set(sliceName, mapDocs(snapshot.docs));
           readySlices.add(sliceName);
@@ -391,7 +396,7 @@ function useTasksState(): UseTasksReturn {
         localCache.set(uid, 'taskTemplates', fetched);
       },
       (err) => {
-        console.warn('[useTasks] Task templates listener error:', err);
+        reportNonFatal('useTasks.templatesListener', err);
       }
     );
 

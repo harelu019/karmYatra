@@ -1,10 +1,32 @@
+export interface RoutePrefetchPolicy {
+  saveData: boolean;
+  effectiveType?: string;
+  deviceMemory?: number;
+  hidden?: boolean;
+  performanceMode?: boolean;
+}
+
+/** Pure policy guard so idle route preloading skips constrained devices, data saver, slow links, and hidden tabs. */
+export function shouldPrefetchRoutes(policy: RoutePrefetchPolicy): boolean {
+  if (policy.performanceMode || policy.hidden || policy.saveData) return false;
+  if (/(^|-)2g$/.test(policy.effectiveType ?? '')) return false;
+  if (typeof policy.deviceMemory === 'number' && policy.deviceMemory <= 2) return false;
+  return true;
+}
+
 /** Load one common route per idle turn, only on an unconstrained connection. */
 export function preloadRoutes(
   loaders: Array<() => Promise<unknown>>,
   onProgress?: (completed: number, total: number, phase: 'started' | 'completed') => void,
+  options?: { performanceMode?: boolean },
 ): () => void {
   const nav = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string }; deviceMemory?: number };
-  if (nav.connection?.saveData || /(^|-)2g$/.test(nav.connection?.effectiveType ?? '') || (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2)) return () => {};
+  if (!shouldPrefetchRoutes({
+    saveData: Boolean(nav.connection?.saveData),
+    effectiveType: nav.connection?.effectiveType,
+    deviceMemory: nav.deviceMemory,
+    performanceMode: options?.performanceMode,
+  })) return () => {};
   let cancelled = false;
   let inFlight = false;
   let completed = 0;

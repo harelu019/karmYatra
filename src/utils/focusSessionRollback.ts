@@ -1,4 +1,5 @@
 import type { FocusSession } from '@/types/focus';
+import { rollbackOptimisticRecord } from './optimisticRollback';
 
 /**
  * Safely rolls back an optimistic focus session write without clobbering a newer
@@ -10,11 +11,7 @@ export function rollbackOptimisticFocusSession(
   failedUpdatedAt: string,
   replacedSession: FocusSession | undefined,
 ): FocusSession[] {
-  const current = previous.find((session) => session.id === sessionId);
-  // If another edit updated the entry or a delete already removed it, leave state untouched.
-  if (!current || current.updatedAt !== failedUpdatedAt) {
-    return previous;
-  }
-  const withoutFailedWrite = previous.filter((session) => session.id !== sessionId);
-  return replacedSession ? [replacedSession, ...withoutFailedWrite] : withoutFailedWrite;
+  return rollbackOptimisticRecord(previous, sessionId, failedUpdatedAt, replacedSession, {
+    prependRestored: true,
+  });
 }

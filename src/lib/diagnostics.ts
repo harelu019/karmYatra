@@ -15,6 +15,8 @@ export interface DiagnosticEntry {
 const MAX_DIAGNOSTIC_ENTRIES = 50;
 const MAX_MESSAGE_LENGTH = 160;
 const entries: DiagnosticEntry[] = [];
+// Track observed legacy compatibility paths separately so they never crowd out error entries.
+const legacyUsage = new Map<string, { count: number; lastSeenAt: string }>();
 
 function sanitizeMessage(raw: string): string {
   return raw
@@ -53,6 +55,25 @@ export function reportNonFatal(scope: string, error: unknown): void {
   }
 }
 
+/**
+ * Records privacy-safe observation of a legacy compatibility alias or data slice
+ * (e.g. `recurringLegacy` returning docs or a `/kaalchakra` redirect) with no user content.
+ */
+export function reportLegacyUsage(key: string, observedCount = 1): void {
+  const safeKey = key.trim().slice(0, 64);
+  if (!safeKey || observedCount <= 0) return;
+  const prev = legacyUsage.get(safeKey);
+  legacyUsage.set(safeKey, {
+    count: (prev?.count ?? 0) + observedCount,
+    lastSeenAt: new Date().toISOString(),
+  });
+}
+
+/** Returns a copy of observed legacy path counters for diagnostics and tests. */
+export function getLegacyUsageSnapshot(): Record<string, { count: number; lastSeenAt: string }> {
+  return Object.fromEntries(legacyUsage.entries());
+}
+
 /** Returns a shallow snapshot of buffered diagnostic entries in chronological order. */
 export function getDiagnosticEntries(): DiagnosticEntry[] {
   return entries.slice();
@@ -66,16 +87,26 @@ export function formatDiagnosticsReport(appVersion?: string): string {
     `Generated: ${new Date().toISOString()}`,
     `Entries: ${entries.length}`,
   ];
-  if (!entries.length) {
-    return `${header.join('\n')}\n\nNo non-fatal errors recorded in this session.`;
-  }
-  const lines = entries.map(
-    (entry) => `[${entry.timestamp}] ${entry.scope} (${entry.code}): ${entry.message}`,
+  const legacyLines = [...legacyUsage.entries()].map(
+    ([key, meta]) => `- ${key}: ${meta.count} (last seen ${meta.lastSeenAt})`,
   );
-  return `${header.join('\n')}\n\n${lines.join('\n')}`;
+  const sections: string[] = [header.join('\n')];
+  if (legacyLines.length > 0) {
+    sections.push(`Legacy paths observed:\n${legacyLines.join('\n')}`);
+  }
+  if (!entries.length) {
+    sections.push('No non-fatal errors recorded in this session.');
+  } else {
+    const lines = entries.map(
+      (entry) => `[${entry.timestamp}] ${entry.scope} (${entry.code}): ${entry.message}`,
+    );
+    sections.push(lines.join('\n'));
+  }
+  return sections.join('\n\n');
 }
 
-/** Clears buffered diagnostic entries (primarily for tests and privacy resets). */
+/** Clears buffered diagnostic entries and legacy counters (primarily for tests and privacy resets). */
 export function clearDiagnostics(): void {
   entries.length = 0;
+  legacyUsage.clear();
 }

@@ -8,6 +8,8 @@ import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { configureChillAlert, finishStoredChill, readActiveChill, readChillPreferences, validChillDuration } from '@/utils/chillTime';
 import type { ActiveChill, ChillAlertOptions, ChillOptions, ChillSession } from '@/types/chill';
 import { decideChillStart } from '@/utils/chillStart';
+import { reportNonFatal } from '@/lib/diagnostics';
+import { safeJsonParse } from '@/lib/safeJson';
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 const WINDOW_ID = newId();
@@ -66,8 +68,16 @@ export function useChillTimer(uid: string) {
   const [pendingRatingChill, setPendingRatingChill] = useState<ChillSession | null>(() => {
     try {
       const raw = deviceStateStorage.getItem(pendingRatingKey);
-      return raw ? (JSON.parse(raw) as ChillSession) : null;
-    } catch { return null; }
+      return safeJsonParse<ChillSession | null>(raw, {
+        fallback: null,
+        validate: (value): value is ChillSession | null =>
+          value === null || (typeof value === 'object' && !Array.isArray(value) && typeof (value as ChillSession).id === 'string'),
+        scope: 'useChillTimer.pendingRating.read',
+      });
+    } catch (error) {
+      reportNonFatal('useChillTimer.pendingRating.read', error);
+      return null;
+    }
   });
 
   const setPendingRatingChillWithStorage = useCallback((session: ChillSession | null) => {
@@ -75,7 +85,9 @@ export function useChillTimer(uid: string) {
     try {
       if (session) deviceStateStorage.setItem(pendingRatingKey, JSON.stringify(session));
       else deviceStateStorage.removeItem(pendingRatingKey);
-    } catch {}
+    } catch (error) {
+      reportNonFatal('useChillTimer.pendingRating.write', error);
+    }
   }, [pendingRatingKey]);
 
   const submitChillRating = useCallback((rating?: number, note?: string) => {

@@ -158,7 +158,7 @@ test('Goal Calendar uses rounded-square cells without inline event text inside d
 test('Goal Calendar route keeps the old bookmark path as a redirect alias', () => {
   const workspace = read('src/WorkspaceApp.tsx');
   assert.match(workspace, /<Route path="\/goal-calendar"\s+component={GoalCalendar} \/>/);
-  assert.match(workspace, /<Route path="\/kaalchakra"><Redirect to="\/goal-calendar" \/><\/Route>/);
+  assert.match(workspace, /<Route path="\/kaalchakra"><(?:LegacyRouteRedirect from="\/kaalchakra"|Redirect) to="\/goal-calendar" \/><\/Route>/);
 });
 
 test('Global W is context-aware across Today, active Tasks views, and other routes; Shift toggles/inverts bulk selection, ArrowRight inspects, and ArrowLeft reassigns subtasks', () => {

@@ -101,12 +101,19 @@ pkgname = karmyatra-bin
 const pkgbuildPath = join(outDir, "PKGBUILD");
 const srcinfoPath = join(outDir, ".SRCINFO");
 
+function normalizeEol(value) {
+  return String(value).replace(/\r\n?/g, "\n");
+}
+
 if (checkMode) {
-  const existingPkgbuild = readFileSync(pkgbuildPath, "utf8");
-  const existingSrcinfo = readFileSync(srcinfoPath, "utf8");
-  if (existingPkgbuild !== pkgbuild || existingSrcinfo !== srcinfo) {
+  const existingPkgbuild = normalizeEol(readFileSync(pkgbuildPath, "utf8"));
+  const existingSrcinfo = normalizeEol(readFileSync(srcinfoPath, "utf8"));
+  const mismatches = [];
+  if (existingPkgbuild !== normalizeEol(pkgbuild)) mismatches.push("PKGBUILD");
+  if (existingSrcinfo !== normalizeEol(srcinfo)) mismatches.push(".SRCINFO");
+  if (mismatches.length > 0) {
     console.error(
-      `Arch packaging files in ${outDir}/ are out of sync with package.json v${version}. Run: node scripts/arch-pkgbuild.mjs`,
+      `Arch packaging files in ${outDir}/ (${mismatches.join(", ")}) are out of sync with package.json v${version}. Run: node scripts/arch-pkgbuild.mjs`,
     );
     process.exit(1);
   }

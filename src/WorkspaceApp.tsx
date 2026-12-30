@@ -1,6 +1,6 @@
 // Owns workspace navigation, shared providers, and route retention. Shared timers and data stay above the screen cache.
 
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { Suspense, lazy, startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { FEATURES } from "@/lib/features";
 import { preloadRoutes } from "@/lib/routePreload";
@@ -11,6 +11,7 @@ import { DesktopUpdaterProvider, useDesktopUpdater } from "@/context/DesktopUpda
 import { useDayCycle } from "@/hooks/useDayCycle";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { reportLegacyUsage } from "@/lib/diagnostics";
 import { CommandPalette } from "@/components/capture/CommandPalette";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { TaskRecoveryControls } from "@/components/TaskRecoveryControls";
@@ -236,6 +237,13 @@ function PageLoader({ route }: { route: string }) {
   );
 }
 
+function LegacyRouteRedirect({ from, to }: { from: string; to: string }) {
+  useEffect(() => {
+    reportLegacyUsage(`route:${from}`);
+  }, [from]);
+  return <Redirect to={to} />;
+}
+
 function Router() {
   const [location] = useLocation();
   const { settings } = useSettings();
@@ -261,13 +269,15 @@ function Router() {
       routeTimers.current.delete(locationKey);
     }
 
-    setRetainedRoutes(routes => activateWorkspaceRoute(
-      pruneInactiveWorkspaceRoutes(routes, previous, now, canRetainRoute, retentionMs),
-      previous,
-      location,
-      now,
-      canRetainRoute,
-    ));
+    startTransition(() => {
+      setRetainedRoutes(routes => activateWorkspaceRoute(
+        pruneInactiveWorkspaceRoutes(routes, previous, now, canRetainRoute, retentionMs),
+        previous,
+        location,
+        now,
+        canRetainRoute,
+      ));
+    });
     previousLocation.current = location;
   }, [location, canRetainRoute, retentionMs]);
 
@@ -368,7 +378,7 @@ function Router() {
             preloadActivity.current.update({ progress: { current: completed, total, unit: 'screens' } });
           }
         }
-      });
+      }, { performanceMode: settings.performanceMode });
       return true;
     };
     if (!startIfReady()) stopListening = subscribeStartupProgress(() => { startIfReady(); });
@@ -411,7 +421,7 @@ function Router() {
                 <Route path="/planner"><Redirect to="/tasks?view=grid" /></Route>
                 <Route path="/accomplishments" component={Accomplishments} />
                 <Route path="/goal-calendar"  component={GoalCalendar} />
-                <Route path="/kaalchakra"><Redirect to="/goal-calendar" /></Route>
+                <Route path="/kaalchakra"><LegacyRouteRedirect from="/kaalchakra" to="/goal-calendar" /></Route>
                 <Route path="/goals"           component={Goals} />
                 <Route path="/promises"        component={Promises} />
                 <Route path="/habits"><Redirect to="/habit-tracker" /></Route>

@@ -161,17 +161,18 @@ export default function TasksPage() {
   const windowStart = route.start > tomorrow ? route.start : tomorrow;
   const upcoming = route.view === 'upcoming' && route.scope === 'view';
   const dateWindow = useMemo(() => upcoming ? taskDateWindow(windowStart) : [], [upcoming, windowStart]);
+  const { getTasksForDates, todayTasks } = tasks;
   const dayTasks = useMemo(() => {
     if (route.scope !== 'view') return [];
     if (route.view === 'today' || route.view === 'day' && route.date === todayId) {
-      const projected = tasks.getTasksForDates([todayId]);
+      const projected = getTasksForDates([todayId]);
       const ids = new Set(projected.map((task) => task.id));
-      return [...projected, ...tasks.todayTasks.filter((task) => !ids.has(task.id))];
+      return [...projected, ...todayTasks.filter((task) => !ids.has(task.id))];
     }
-    if (route.view === 'day') return tasks.getTasksForDates([route.date]);
-    if (upcoming) return tasks.getTasksForDates(dateWindow);
+    if (route.view === 'day') return getTasksForDates([route.date]);
+    if (upcoming) return getTasksForDates(dateWindow);
     return [];
-  }, [dateWindow, route.date, route.scope, route.view, tasks.getTasksForDates, tasks.todayTasks, todayId, upcoming]);
+  }, [dateWindow, getTasksForDates, route.date, route.scope, route.view, todayId, todayTasks, upcoming]);
   const savedIds = useMemo(() => new Set(tasks.storedTasks.filter((task) => !task.deletedAt).map((task) => task.id)), [tasks.storedTasks]);
   const hasSearchQuery = deferredSearch.trim().length > 0;
   const searchIndex = useMemo(() => (hasSearchQuery ? indexTaskSearch(tasks.allTasks) : EMPTY_SEARCH_INDEX), [hasSearchQuery, tasks.allTasks]);

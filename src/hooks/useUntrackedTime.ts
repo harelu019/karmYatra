@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useFocusSessions } from './useFocusSessions';
 import { useTasks } from './useTasks';
 import { toast } from '@/lib/toast';
+import { reportNonFatal } from '@/lib/diagnostics';
+import { readStorageText, writeStorageText } from '@/lib/safeJson';
 
 const UNTRACKED_STORAGE_KEY = 'lumina:untracked_start';
 // Minimum threshold in seconds to trigger the untracked banner (default 120 seconds / 2 minutes)
@@ -23,15 +25,13 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
 
   const [untrackedSeconds, setUntrackedSeconds] = useState<number>(() => {
     if (typeof window === 'undefined' || !uid) return 0;
-    try {
-      const stored = localStorage.getItem(`${UNTRACKED_STORAGE_KEY}_${uid}`);
-      if (stored) {
-        const start = parseInt(stored, 10);
-        if (!isNaN(start) && start > 0) {
-          return Math.max(0, Math.floor((Date.now() - start) / 1000));
-        }
+    const stored = readStorageText(`${UNTRACKED_STORAGE_KEY}_${uid}`, '', 'useUntrackedTime.read');
+    if (stored) {
+      const start = parseInt(stored, 10);
+      if (Number.isFinite(start) && start > 0) {
+        return Math.max(0, Math.floor((Date.now() - start) / 1000));
       }
-    } catch {}
+    }
     return 0;
   });
 
@@ -65,19 +65,17 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
   const dismiss = useCallback(() => {
     setIsDismissed(true);
     if (!uid) return;
-    try {
-      localStorage.setItem(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()));
+    if (writeStorageText(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()), 'useUntrackedTime.dismiss')) {
       setUntrackedSeconds(0);
-    } catch {}
+    }
   }, [uid]);
 
   const resetTimer = useCallback(() => {
     setIsDismissed(false);
     if (!uid) return;
-    try {
-      localStorage.setItem(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()));
+    if (writeStorageText(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()), 'useUntrackedTime.reset')) {
       setUntrackedSeconds(0);
-    } catch {}
+    }
   }, [uid]);
 
   const assignToTask = useCallback(
@@ -124,7 +122,7 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
         toast.success(`Logged ${durationMinutes}m focus to "${taskTitle || 'Task'}"`);
         resetTimer();
       } catch (err) {
-        console.error('Failed to assign untracked time:', err);
+        reportNonFatal('useUntrackedTime.assignToTask', err);
         toast.error('Could not save untracked session');
       }
     },
