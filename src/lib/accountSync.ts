@@ -10,16 +10,30 @@ import { setFirestoreDocument } from './firestoreFieldNames';
 
 export type AccountSyncHealth = { bufferedWrites: number; pendingWrites: number; nextSyncAt: number | null; lastWriteError: string | null; lastSuccessfulWriteAt: number | null };
 const RESERVED_FIELD_NAME_ERROR = 'Document fields cannot begin and end with "__"';
+const SYSTEMIC_SYNC_CODES = new Set([
+  'permission-denied',
+  'unauthenticated',
+  'resource-exhausted',
+  'failed-precondition',
+]);
 const listeners = new Set<(health: AccountSyncHealth) => void>();
 let health: AccountSyncHealth = { bufferedWrites: 0, pendingWrites: 0, nextSyncAt: null, lastWriteError: null, lastSuccessfulWriteAt: null };
 let current: { uid: string; db: cloud.Firestore; generation: number } | null = null;
 let generation = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let activeFlush: Promise<{ flushed: number; failed: number }> | null = null;
+let rescheduleAfterFlush = false;
 const ready = new Map<string, Promise<unknown>>();
 let normalize: (value: Record<string, unknown> | undefined) => Record<string, unknown> | undefined;
-let revive: (value: unknown) => any;
+let revive: (value: unknown) => unknown;
 let onDocumentsChanged: (paths: string[]) => void = () => {};
+
+/** Systemic Firebase rejections affect all records equally and must abort without quarantining healthy user data. */
+export function isSystemicSyncError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code ?? '').replace(/^firestore\//, '');
+  return SYSTEMIC_SYNC_CODES.has(code);
+}
 
 let queuedRecordCount = 0;
 function publish(patch: Partial<AccountSyncHealth>) {
@@ -68,13 +82,18 @@ function cancelTimer() {
 function schedule() {
   cancelTimer();
   if (!current || !health.bufferedWrites || !connected()) { publish({ nextSyncAt: null }); return; }
+  if (activeFlush) {
+    rescheduleAfterFlush = true;
+    return;
+  }
   publish({ nextSyncAt: Date.now() + CLOUD_SYNC_DEBOUNCE_MS });
   timer = setTimeout(() => { timer = undefined; void flushAccountWrites().catch(() => {}); }, CLOUD_SYNC_DEBOUNCE_MS);
 }
-async function refreshHealth(selected: NonNullable<typeof current>) {
+async function refreshHealth(selected: NonNullable<typeof current>, preservedError?: string | null) {
   const records = await readAccountOutbox(selected.uid);
   if (current !== selected) return;
-  publish({ bufferedWrites: records.length, lastWriteError: records.find(record => record.state === 'conflict' || record.state === 'failed')?.lastError ?? null });
+  const recordError = records.find(record => record.state === 'conflict' || record.state === 'failed')?.lastError ?? null;
+  publish({ bufferedWrites: records.length, lastWriteError: recordError ?? preservedError ?? null });
 }
 
 let outboxChannel: BroadcastChannel | undefined;
@@ -99,6 +118,7 @@ export function activateAccountSync(db: cloud.Firestore, uid: string | null): vo
   cancelTimer(); generation += 1;
   current = uid ? { db, uid, generation } : null;
   activeFlush = null;
+  rescheduleAfterFlush = false;
   publish({ bufferedWrites: 0, pendingWrites: 0, nextSyncAt: null, lastWriteError: null, lastSuccessfulWriteAt: null });
   const selected = current;
   getOutboxChannel();
@@ -187,16 +207,24 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
   const run = async () => {
     let flushed = 0;
     let failed = 0;
+    let systemicErrorMessage: string | null = null;
     await prepareAccountStorage(selected.uid);
     // Timer leases are ephemeral server coordination. Never replay a lease
     // saved by an older app version after the session has already expired.
     const obsoleteLeasePath = `users/${selected.uid}/focusActive/current`;
-    await rewriteAccountOutbox(selected.uid, records => ({
-      records: records
-        .map(record => retryReservedFieldNameFailure({ ...record, ops: record.ops.filter(op => op.path !== obsoleteLeasePath) }))
-        .filter(record => record.ops.length), mutations: [],
-    }));
     let records = await readAccountOutbox(selected.uid);
+    const needsPreFlushCleanup = records.some(record =>
+      record.ops.some(op => op.path === obsoleteLeasePath) ||
+      (record.state === 'failed' && Boolean(record.lastError?.includes(RESERVED_FIELD_NAME_ERROR))),
+    );
+    if (needsPreFlushCleanup) {
+      await rewriteAccountOutbox(selected.uid, currentRecords => ({
+        records: currentRecords
+          .map(record => retryReservedFieldNameFailure({ ...record, ops: record.ops.filter(op => op.path !== obsoleteLeasePath) }))
+          .filter(record => record.ops.length), mutations: [],
+      }));
+      records = await readAccountOutbox(selected.uid);
+    }
     const blockedPaths = new Set<string>();
     const countedFailedIds = new Set<string>();
     const markBlocked = (record: AccountOutboxRecord) => {
@@ -301,7 +329,7 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
               const next = documents.get(ref.path);
               if (sameDocumentValue(next, initialDocs.get(ref.path))) continue;
               if (next === undefined) transaction.delete(ref);
-              else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
+              else setFirestoreDocument(data => transaction.set(ref, data), revive(next) as Record<string, unknown>);
             }
             return documents;
           });
@@ -312,7 +340,10 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
           onDocumentsChanged(changed);
           broadcastOutboxChange(selected.uid);
           flushed += batchRecords.length;
-          if (current === selected) publish({ lastSuccessfulWriteAt: Date.now(), lastWriteError: null });
+          if (current === selected) {
+            const hasRemainingFailure = failed > 0 || records.some(item => item.state === 'conflict' || item.state === 'failed');
+            publish({ lastSuccessfulWriteAt: Date.now(), ...(hasRemainingFailure ? {} : { lastWriteError: null }) });
+          }
           reportFirestoreNetworkHealthy();
           return { ok: true as const, abort: false };
         } catch (error) {
@@ -320,8 +351,15 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
             reportFirestoreNetworkFailure(error);
             return { ok: false as const, abort: true };
           }
+          // Systemic permission, auth, precondition, or quota errors apply globally; abort cleanly without quarantining user edits.
+          if (!conflictingPath && isSystemicSyncError(error)) {
+            const message = error instanceof Error ? error.message : 'Cloud sync is temporarily blocked.';
+            systemicErrorMessage = message;
+            if (current === selected) publish({ lastWriteError: message });
+            return { ok: false as const, abort: true };
+          }
           // When a multi-record batch fails without a specific conflicting path,
-          // do NOT blame batchRecords[0]; caller will isolate each record individually.
+          // do NOT blame batchRecords[0]; caller will binary-split to isolate the culprit.
           if (!conflictingPath && batchRecords.length > 1) {
             return { ok: false as const, abort: false, needsIsolation: true as const };
           }
@@ -336,46 +374,61 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
         }
       };
 
-      publish({ pendingWrites: group.length });
-      try {
-        const outcome = await commitGroup(group, groupPaths);
-        if (outcome.abort) break;
-        let abortedDuringIsolation = false;
-        if (outcome.needsIsolation) {
-          // Retry each record in the failed batch individually so unrelated edits sync cleanly
-          // and only the genuinely failing record enters quarantine.
-          for (const single of group) {
-            if (!canCommit()) { abortedDuringIsolation = true; break; }
-            if (touchesBlocked(single)) {
-              markBlocked(single);
-              continue;
-            }
-            const singlePaths = new Set<string>();
-            for (const op of single.ops) singlePaths.add(String(op.path));
-            for (const guard of single.guards ?? []) singlePaths.add(guard.path);
-            publish({ pendingWrites: 1 });
-            const singleOutcome = await commitGroup([single], singlePaths);
-            if (singleOutcome.abort) { abortedDuringIsolation = true; break; }
-          }
+      const collectPaths = (slice: AccountOutboxRecord[]): Set<string> => {
+        const set = new Set<string>();
+        for (const item of slice) {
+          for (const op of item.ops) set.add(String(op.path));
+          for (const guard of item.guards ?? []) set.add(guard.path);
         }
-        if (abortedDuringIsolation) break;
+        return set;
+      };
+
+      const commitWithIsolation = async (slice: AccountOutboxRecord[]): Promise<{ aborted: boolean; succeeded: boolean }> => {
+        if (!canCommit()) return { aborted: true, succeeded: false };
+        const executable = slice.filter(item => {
+          if (touchesBlocked(item)) {
+            markBlocked(item);
+            return false;
+          }
+          return true;
+        });
+        if (!executable.length) return { aborted: false, succeeded: false };
+        publish({ pendingWrites: executable.length });
+        const outcome = await commitGroup(executable, collectPaths(executable));
+        if (outcome.abort) return { aborted: true, succeeded: false };
+        if (!outcome.needsIsolation) return { aborted: false, succeeded: outcome.ok };
+
+        // Recursive binary split isolates failing records in O(log N) round-trips instead of serial per-record retries.
+        const mid = Math.ceil(executable.length / 2);
+        const left = await commitWithIsolation(executable.slice(0, mid));
+        if (left.aborted) return { aborted: true, succeeded: false };
+        const right = await commitWithIsolation(executable.slice(mid));
+        if (right.aborted) return { aborted: true, succeeded: false };
+        return { aborted: false, succeeded: left.succeeded && right.succeeded };
+      };
+
+      try {
+        const result = await commitWithIsolation(group);
+        if (result.aborted) break;
         // Re-read after batch completion: another window may have saved an edit
         // during the network request, and its rebased baseline is authoritative.
         records = await readAccountOutbox(selected.uid);
-        if (outcome.ok) blockedPaths.clear();
+        if (result.succeeded) blockedPaths.clear();
         index = 0;
       } finally {
         if (current === selected) publish({ pendingWrites: 0 });
       }
     }
-    await refreshHealth(selected);
+    await refreshHealth(selected, systemicErrorMessage);
     return { flushed, failed };
   };
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   const promise = (locks ? locks.request(`karmyatra-account-sync:${selected.uid}`, run) : run()).finally(() => {
     if (current === selected) {
       activeFlush = null;
-      if (connected() && health.bufferedWrites && !health.lastWriteError) schedule();
+      const shouldReschedule = rescheduleAfterFlush;
+      rescheduleAfterFlush = false;
+      if (connected() && health.bufferedWrites && (shouldReschedule || !health.lastWriteError)) schedule();
     }
   });
   activeFlush = promise;

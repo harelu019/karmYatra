@@ -129,7 +129,8 @@ export default function HomePage() {
     isYesterdayOpen,
     reopenDay,
   } = useDayCycle();
-  const now = new Date(useWallClock());
+  const nowMs = useWallClock();
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
   const { settings } = useSettings();
   const showKeyboardHints = useShortcutHints(settings);
   const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
@@ -147,11 +148,11 @@ export default function HomePage() {
         clockTodayId,
         dayRecords,
         dayStartTime: settings.dayStartTime,
-        nowMs: now.getTime(),
+        nowMs,
         dayLoading,
         earlyStartUnlocked,
       }),
-    [clockTodayId, dayRecords, settings.dayStartTime, now, dayLoading, earlyStartUnlocked],
+    [clockTodayId, dayRecords, settings.dayStartTime, nowMs, dayLoading, earlyStartUnlocked],
   );
   const {
     phase,

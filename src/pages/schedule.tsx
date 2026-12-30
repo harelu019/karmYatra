@@ -359,6 +359,25 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     }
   };
 
+  const scheduleActionsRef = React.useRef({
+    stepRange,
+    toggleTasksPanel,
+    togglePlansPanel,
+    togglePanelDock,
+    focusTaskSearch,
+    jumpNow,
+    openNewEvent,
+  });
+  scheduleActionsRef.current = {
+    stepRange,
+    toggleTasksPanel,
+    togglePlansPanel,
+    togglePanelDock,
+    focusTaskSearch,
+    jumpNow,
+    openNewEvent,
+  };
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || !settings.enableShortcuts || isTypingTarget(event.target)) return;
@@ -368,16 +387,25 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       if (event.target instanceof Element && event.target.closest('[data-keyboard-tabs]') &&
           ['ArrowLeft', 'ArrowRight'].includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) return;
       const bindings = settings.keyboardBindings;
+      const {
+        stepRange: currentStepRange,
+        toggleTasksPanel: currentToggleTasksPanel,
+        togglePlansPanel: currentTogglePlansPanel,
+        togglePanelDock: currentTogglePanelDock,
+        focusTaskSearch: currentFocusTaskSearch,
+        jumpNow: currentJumpNow,
+        openNewEvent: currentOpenNewEvent,
+      } = scheduleActionsRef.current;
       const actions: Array<[string, () => void]> = [
         ['schedule:day', () => setViewMode('day')], ['schedule:week', () => setViewMode('week')],
         ['schedule:month', () => setViewMode('month')], ['day:today', () => setSelectedDate(new Date())],
-        ['schedule:previous', () => stepRange(-1)], ['schedule:next', () => stepRange(1)],
+        ['schedule:previous', () => currentStepRange(-1)], ['schedule:next', () => currentStepRange(1)],
         ['day:previous', () => setSelectedDate(date => addDays(date, -1))],
         ['day:next', () => setSelectedDate(date => addDays(date, 1))],
         ['schedule:add', () => { addTrigger.current?.focus({ preventScroll: true }); setAddOpen(true); }],
-        ['schedule:tasks', toggleTasksPanel], ['schedule:plans', togglePlansPanel], ['schedule:dock', togglePanelDock],
-        ['view:search', focusTaskSearch],
-        ['schedule:now', () => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }], ['schedule:newEvent', () => openNewEvent()],
+        ['schedule:tasks', currentToggleTasksPanel], ['schedule:plans', currentTogglePlansPanel], ['schedule:dock', currentTogglePanelDock],
+        ['view:search', currentFocusTaskSearch],
+        ['schedule:now', () => { setShowPlannerSummary(false); requestAnimationFrame(currentJumpNow); }], ['schedule:newEvent', () => currentOpenNewEvent()],
       ];
       const action = actions.find(([id]) => {
         if (((id === 'schedule:tasks' || id === 'view:search') && viewMode !== 'day') || (id === 'schedule:dock' && (!canDock || viewMode !== 'day' || showPlannerSummary || (!dayTasksExpanded && !showTemplates)))) return false;

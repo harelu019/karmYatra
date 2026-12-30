@@ -1,4 +1,5 @@
 import { deviceStateStorage } from './storage/deviceState';
+import { safeJsonParse } from './safeJson';
 import {
   clearAllCacheEntries,
   deleteUserCacheEntries,
@@ -294,18 +295,14 @@ async function preloadUserCache(uid: string): Promise<void> {
     for (const row of rows) {
       if (!row || typeof row.fullKey !== 'string' || typeof row.payload !== 'string') continue;
       if (pendingIdbWrites.has(row.fullKey)) continue;
-      try {
-        const envelope = JSON.parse(row.payload) as CacheEnvelope<unknown>;
-        if (envelope?.uid !== uid) continue;
-        idbEntries.set(row.fullKey, {
-          uid,
-          suffix: row.suffix,
-          raw: row.payload,
-          data: envelope.data,
-        });
-      } catch {
-        // Skip corrupt row
-      }
+      const envelope = safeJsonParse<CacheEnvelope<unknown> | null>(row.payload, { fallback: null, scope: 'localCache.preload' });
+      if (!envelope || envelope.uid !== uid) continue;
+      idbEntries.set(row.fullKey, {
+        uid,
+        suffix: row.suffix,
+        raw: row.payload,
+        data: envelope.data,
+      });
     }
 
     // Migrate and remove any legacy large collection keys still sitting in localStorage.
@@ -318,14 +315,10 @@ async function preloadUserCache(uid: string): Promise<void> {
       if (!idbEntries.has(fullKey)) {
         const raw = localStorage.getItem(fullKey);
         if (raw) {
-          try {
-            const envelope = JSON.parse(raw) as CacheEnvelope<unknown>;
-            if (envelope?.uid === uid && 'data' in envelope) {
-              idbEntries.set(fullKey, { uid, suffix, raw, data: envelope.data });
-              migrated.push({ fullKey, uid, suffix, payload: raw });
-            }
-          } catch {
-            // Skip malformed legacy item
+          const envelope = safeJsonParse<CacheEnvelope<unknown> | null>(raw, { fallback: null, scope: 'localCache.legacyMigrate' });
+          if (envelope && envelope.uid === uid && 'data' in envelope) {
+            idbEntries.set(fullKey, { uid, suffix, raw, data: envelope.data });
+            migrated.push({ fullKey, uid, suffix, payload: raw });
           }
         }
       }
@@ -463,8 +456,8 @@ function get<T>(uid: string, key: CacheKey): T | null {
       if (typeof localStorage !== 'undefined') {
         const raw = localStorage.getItem(fullKey);
         if (!raw) return null;
-        const envelope = JSON.parse(raw) as CacheEnvelope<T>;
-        if (envelope.uid !== uid) return null;
+        const envelope = safeJsonParse<CacheEnvelope<T> | null>(raw, { fallback: null, scope: 'localCache.get.idb' });
+        if (!envelope || envelope.uid !== uid) return null;
         idbEntries.set(fullKey, { uid, suffix: key, raw, data: envelope.data });
         return envelope.data;
       }
@@ -480,9 +473,9 @@ function get<T>(uid: string, key: CacheKey): T | null {
     if (!raw) return null;
     const memoized = parsedValues.get(fullKey);
     if (memoized?.raw === raw) return memoized.data as T;
-    const envelope = JSON.parse(raw) as CacheEnvelope<T>;
+    const envelope = safeJsonParse<CacheEnvelope<T> | null>(raw, { fallback: null, scope: 'localCache.get.storage' });
     // Guard: make sure the stored uid matches (safety net)
-    if (envelope.uid !== uid) return null;
+    if (!envelope || envelope.uid !== uid) return null;
     if (parsedValues.size >= MAX_MEMOIZED_ENTRIES) parsedValues.delete(parsedValues.keys().next().value!);
     parsedValues.set(fullKey, { raw, data: envelope.data });
     return envelope.data;
@@ -524,22 +517,18 @@ function importUserEntries(uid: string, entries: Record<string, string>, onlyIfM
       if (isIdbCollectionKey(suffix)) {
         const exists = idbEntries.has(fullKey) || (typeof localStorage !== 'undefined' && localStorage.getItem(fullKey) !== null);
         if (onlyIfMissing && exists) continue;
+        const envelope = safeJsonParse<CacheEnvelope<unknown> | null>(value, { fallback: null, scope: 'localCache.import' });
+        if (!envelope || envelope.uid !== uid) continue;
+        idbEntries.set(fullKey, { uid, suffix, raw: value, data: envelope.data });
+        pendingIdbWrites.set(fullKey, { fullKey, uid, suffix, payload: value });
+        lastWrittenByKey.delete(fullKey);
         try {
-          const envelope = JSON.parse(value) as CacheEnvelope<unknown>;
-          if (envelope?.uid !== uid) continue;
-          idbEntries.set(fullKey, { uid, suffix, raw: value, data: envelope.data });
-          pendingIdbWrites.set(fullKey, { fullKey, uid, suffix, payload: value });
-          lastWrittenByKey.delete(fullKey);
-          try {
-            localStorage.removeItem(fullKey);
-          } catch {
-            // Ignore cleanup errors
-          }
-          schedulePendingIdbFlush();
-          restored += 1;
+          localStorage.removeItem(fullKey);
         } catch {
-          // Skip invalid envelope
+          // Ignore cleanup errors
         }
+        schedulePendingIdbFlush();
+        restored += 1;
         continue;
       }
       if (onlyIfMissing && localStorage.getItem(fullKey) !== null) continue;
@@ -633,7 +622,7 @@ function getCachedSession(): CachedSession | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedSession>;
+    const parsed = safeJsonParse<Partial<CachedSession> | null>(raw, { fallback: null, scope: 'localCache.session' });
     if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid) return null;
     return {
       uid: parsed.uid,

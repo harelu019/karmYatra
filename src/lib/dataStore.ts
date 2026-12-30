@@ -10,8 +10,8 @@ import { activateAccountSync as selectAccountSync, configureAccountSync, flushAc
 import { createCloudWriteBuffer, CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
 import { decodeFirestoreFieldNames, encodeFirestoreFieldKey, encodeFirestoreFieldNames, setFirestoreDocument } from './firestoreFieldNames';
 export { Timestamp } from 'firebase/firestore';
-export type { DocumentReference } from 'firebase/firestore';
-export { collection, doc } from 'firebase/firestore';
+export type { DocumentReference, Firestore } from 'firebase/firestore';
+export { collection, doc, getDocsFromServer } from 'firebase/firestore';
 export { CLOUD_SYNC_DEBOUNCE_MS };
 export function activateAccountSync(db: cloud.Firestore, uid: string | null): void {
   accountDataRevision += 1;
@@ -216,7 +216,7 @@ const decode = (value: unknown): LocalTransform | undefined => {
   if (value instanceof cloud.Timestamp) return { kind: 'timestamp', value: { [TIMESTAMP_TAG]: { seconds: value.seconds, nanoseconds: value.nanoseconds } } };
   return value && typeof value === 'object' ? transforms.get(value) : undefined;
 };
-function revive(value: unknown): any {
+function revive(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   if (TIMESTAMP_TAG in value) {
     const stored = (value as Record<string, unknown>)[TIMESTAMP_TAG];
@@ -233,11 +233,11 @@ function revive(value: unknown): any {
   if (Array.isArray(value)) return value.map(revive);
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, revive(item)]));
 }
-function fieldValue(data: Record<string, any>, field: string): any {
-  return field.split('.').reduce((value, key) => value?.[key], data);
+function fieldValue(data: Record<string, unknown>, field: string): unknown {
+  return field.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), data);
 }
 function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unknown> | undefined, pending = false) {
-  return { id: ref.id, ref, exists: () => data !== undefined, data: () => data ? revive(data) : undefined,
+  return { id: ref.id, ref, exists: () => data !== undefined, data: () => data ? revive(data) as Record<string, unknown> : undefined,
     get: (field: string) => {
       if (!data) return undefined;
       const raw = fieldValue(data, field);
@@ -250,7 +250,7 @@ function normalizeCloudRecord(value: Record<string, unknown> | undefined): Recor
   return decodeFirestoreFieldNames(mergeLocalValues({}, value, decode, true)) as Record<string, unknown>;
 }
 
-function comparableValue(value: unknown): any {
+function comparableValue(value: unknown): unknown {
   if (value instanceof cloud.Timestamp) return value.toMillis();
   if (value && typeof value === 'object' && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
     return (value as { toMillis: () => number }).toMillis();
@@ -313,15 +313,16 @@ function matchesConstraints(data: Record<string, unknown>, list: Constraint[], d
   return true;
 }
 
-function sortAndLimitSnapshots(docs: any[], constraintsList: Constraint[]): any[] {
+type SnapshotItem = { get: (field: string) => unknown; ref: { path: string } };
+function sortAndLimitSnapshots<T extends SnapshotItem>(docs: T[], constraintsList: Constraint[]): T[] {
   let result = docs;
   const orders = constraintsList.filter((item): item is Extract<Constraint, { kind: 'order' }> => item.kind === 'order');
   if (orders.length > 0) {
     result = result.filter(docSnap => orders.every(spec => docSnap.get(spec.field) !== undefined));
     result.sort((a, b) => {
       for (const spec of orders) {
-        const av = comparableValue(a.get(spec.field));
-        const bv = comparableValue(b.get(spec.field));
+        const av = comparableValue(a.get(spec.field)) as number | string;
+        const bv = comparableValue(b.get(spec.field)) as number | string;
         const cmp = av < bv ? -1 : av > bv ? 1 : 0;
         if (cmp) return spec.direction === 'desc' ? -cmp : cmp;
       }
@@ -334,7 +335,7 @@ function sortAndLimitSnapshots(docs: any[], constraintsList: Constraint[]): any[
   return result;
 }
 
-async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<any> {
+async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<unknown> {
   const path = selections.get(reference)?.path ?? (reference as cloud.DocumentReference).path;
   const uid = accountUid(path);
   if (uid) await prepareAccountStorage(uid);
@@ -441,34 +442,42 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 }
 
-function seedRawSnapshot(snapshot: any, isDoc: boolean) {
+function seedRawSnapshot(snapshot: cloud.DocumentSnapshot | cloud.QuerySnapshot | null | undefined, isDoc: boolean) {
   if (!snapshot) return;
   if (isDoc) {
-    cloudWriteBuffer.seedKnownDoc(snapshot.ref.path, snapshot.exists() ? normalizeCloudRecord(snapshot.data()) : undefined);
+    const docSnap = snapshot as cloud.DocumentSnapshot;
+    cloudWriteBuffer.seedKnownDoc(docSnap.ref.path, docSnap.exists() ? normalizeCloudRecord(docSnap.data()) : undefined);
     return;
   }
-  for (const docSnap of snapshot.docs ?? []) {
+  const querySnap = snapshot as cloud.QuerySnapshot;
+  for (const docSnap of querySnap.docs ?? []) {
     cloudWriteBuffer.seedKnownDoc(docSnap.ref.path, normalizeCloudRecord(docSnap.data()));
   }
 }
 
-function overlayCloudSnapshot(ref: cloud.Query | cloud.DocumentReference, selection: Selection | undefined, rawSnapshot: any): any {
+function overlayCloudSnapshot(
+  ref: cloud.Query | cloud.DocumentReference,
+  selection: Selection | undefined,
+  rawSnapshot: cloud.DocumentSnapshot | cloud.QuerySnapshot | null | undefined,
+): cloud.DocumentSnapshot | cloud.QuerySnapshot | null | undefined {
   if (!rawSnapshot) return rawSnapshot;
   if (ref.type === 'document') {
+    const docSnap = rawSnapshot as cloud.DocumentSnapshot;
     const entry = cloudWriteBuffer.getOverlay(ref.path);
-    if (!entry) return rawSnapshot;
+    if (!entry) return docSnap;
     const snap = documentSnapshot(ref, entry.exists ? entry.data : undefined);
     return {
       ...snap,
-      metadata: rawSnapshot.metadata ?? snap.metadata,
-    };
+      metadata: docSnap.metadata ?? snap.metadata,
+    } as unknown as cloud.DocumentSnapshot;
   }
   const collectionPath = selection?.path ?? (ref as cloud.CollectionReference).path;
   const entries = cloudWriteBuffer.entriesForCollection(collectionPath);
   if (entries.length === 0) return rawSnapshot;
 
-  const docsByPath = new Map<string, any>();
-  for (const docSnap of rawSnapshot.docs ?? []) {
+  const querySnap = rawSnapshot as cloud.QuerySnapshot;
+  const docsByPath = new Map<string, cloud.QueryDocumentSnapshot | ReturnType<typeof documentSnapshot>>();
+  for (const docSnap of querySnap.docs ?? []) {
     docsByPath.set(docSnap.ref.path, docSnap);
   }
   const firestore = (ref as cloud.CollectionReference).firestore;
@@ -490,18 +499,23 @@ function overlayCloudSnapshot(ref: cloud.Query | cloud.DocumentReference, select
     empty: docs.length === 0,
     size: docs.length,
     forEach: (fn: (value: unknown) => void) => docs.forEach(fn),
-  };
+  } as unknown as cloud.QuerySnapshot;
 }
 
-async function hydrateServerSnapshot(ref: cloud.Query | cloud.DocumentReference, selection: Selection | undefined, snapshot: any, revision = accountDataRevision): Promise<void> {
+async function hydrateServerSnapshot(
+  ref: cloud.Query | cloud.DocumentReference,
+  selection: Selection | undefined,
+  snapshot: cloud.DocumentSnapshot | cloud.QuerySnapshot,
+  revision = accountDataRevision,
+): Promise<void> {
   const path = selection?.path ?? (ref as cloud.DocumentReference).path;
   const uid = accountUid(path);
   if (revision !== accountDataRevision || !uid || !isActiveAccount(uid) || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
   await prepareAccountStorage(uid);
   if (!isActiveAccount(uid)) return;
   const isDoc = ref.type === 'document';
-  const docs = isDoc ? snapshot.exists() ? [snapshot] : [] : snapshot.docs;
-  const rows = docs.map((snap: any) => ({ path: snap.ref.path, data: normalizeCloudRecord(snap.data())! }));
+  const docs = isDoc ? (snapshot as cloud.DocumentSnapshot).exists() ? [snapshot as cloud.DocumentSnapshot] : [] : (snapshot as cloud.QuerySnapshot).docs;
+  const rows = docs.map((snap: cloud.DocumentSnapshot) => ({ path: snap.ref.path, data: normalizeCloudRecord(snap.data())! }));
   const scope = isDoc ? { documentPath: path } : !(selection?.constraints.length) ? { collectionPath: path } : {};
   const changed = await hydrateAccountDocuments(uid, rows, scope, () => revision === accountDataRevision && isActiveAccount(uid));
   if (!isActiveAccount(uid) || revision !== accountDataRevision) return;
@@ -605,8 +619,8 @@ export async function getFullCollectionQuery(ref: cloud.Query): Promise<cloud.Qu
   return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
 }
 
-type Listener = { next: (snapshot: any) => void; error?: (error: Error) => void };
-type Subscription = { path: string; refresh: () => void; listeners: Set<Listener>; snapshot?: any };
+type Listener = { next: (snapshot: unknown) => void; error?: (error: Error) => void };
+type Subscription = { path: string; refresh: () => void; listeners: Set<Listener>; snapshot?: unknown };
 const subscriptions = new Map<string, Subscription>();
 let channel: BroadcastChannel | undefined;
 function notify(paths: string[]) {
@@ -646,7 +660,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
       }
       cloudReadStates.set(readId, 'pending'); publishCloudReadHealth();
       try {
-        stopListener = (cloud.onSnapshot as (...args: any[]) => () => void)(ref, { includeMetadataChanges: true }, (snapshot: any) => {
+        stopListener = (cloud.onSnapshot as (target: cloud.Query | cloud.DocumentReference, options: { includeMetadataChanges: boolean }, onNext: (snap: cloud.DocumentSnapshot | cloud.QuerySnapshot) => void, onErr: (err: Error) => void) => () => void)(ref, { includeMetadataChanges: true }, (snapshot: cloud.DocumentSnapshot | cloud.QuerySnapshot) => {
           if (disposed || !isActiveAccount(uid) || getAuth(ref.firestore.app).currentUser?.uid !== uid) return;
           const revision = accountDataRevision;
           hydrationQueue = hydrationQueue.then(async () => {
@@ -716,7 +730,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
       reading = true;
       const read = async () => {
         dirty = false;
-        let snapshot: any;
+        let snapshot: unknown;
         try {
           snapshot = await readSnapshot(ref);
         } catch (failure) {
@@ -738,7 +752,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
     subscriptions.set(key, subscription);
   }
   const listener = {
-    next: (snapshot: any) => {
+    next: (snapshot: unknown) => {
       if (localReadStates.delete(readId)) publishCloudReadHealth();
       next(snapshot);
     },

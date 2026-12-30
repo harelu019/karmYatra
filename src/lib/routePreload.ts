@@ -27,16 +27,17 @@ export function preloadRoutes(
     deviceMemory: nav.deviceMemory,
     performanceMode: options?.performanceMode,
   })) return () => {};
+  const queue = [...loaders];
   let cancelled = false;
   let inFlight = false;
   let completed = 0;
-  const total = loaders.length;
+  const total = queue.length;
   let cancelScheduled = () => {};
   const schedule = () => {
-    if (cancelled || inFlight || !loaders.length) return;
+    if (cancelled || inFlight || !queue.length || document.visibilityState !== 'visible') return;
     const run = () => {
       if (cancelled || document.visibilityState !== 'visible') return;
-      const loader = loaders.shift();
+      const loader = queue.shift();
       if (loader) {
         inFlight = true;
         onProgress?.(completed, total, 'started');

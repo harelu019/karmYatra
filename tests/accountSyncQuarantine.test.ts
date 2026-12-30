@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { AccountSyncHealth } from '../src/lib/accountSync';
 
 // Verify path-scoped non-blocking quarantine: a conflicted edit on doc A must never
 // block an unrelated valid edit on doc B queued behind it in the outbox.
@@ -141,6 +142,94 @@ test('non-conflict batch failure isolates only the failing record instead of bla
     assert.equal(remaining[0].state, 'failed');
     assert.equal(remaining[0].ops[0].path, failPath);
   } finally {
+    state.documents.set = originalDocsSet;
+  }
+});
+
+test('systemic sync errors abort flush immediately without quarantining healthy records', async () => {
+  const uid = 'systemic-abort';
+  state.uid = uid;
+  state.online = false;
+  sync.activateAccountSync(db, uid);
+  await sync.prepareAccountStorage(uid);
+  await sync.refreshAccountSync();
+
+  const paths = [1, 2, 3].map((n) => `users/${uid}/segmentTasks/sys-${n}`);
+  for (const [i, docPath] of paths.entries()) {
+    await sync.saveAccountWrites([{ kind: 'set', ref: ref(docPath), data: { title: `Sys ${i + 1}`, status: 'pending' } }], () => undefined);
+  }
+
+  let healthSnapshot: AccountSyncHealth | undefined;
+  const unsub = sync.subscribeAccountSyncHealth((next) => { healthSnapshot = next; });
+  const originalDocsSet = state.documents.set.bind(state.documents);
+  let attemptedSetCalls = 0;
+  state.documents.set = () => {
+    attemptedSetCalls += 1;
+    throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  };
+  try {
+    state.online = true;
+    const result = await sync.flushAccountWrites();
+    assert.equal(result.flushed, 0);
+    assert.equal(result.failed, 0, 'systemic errors must NOT mark pending records as permanently failed');
+    assert.equal(attemptedSetCalls, 1, 'systemic failure must abort on first failed write without splitting or retrying siblings');
+    assert.match(healthSnapshot?.lastWriteError ?? '', /permissions/i);
+
+    const remaining = await sync.readAccountOutbox(uid);
+    assert.equal(remaining.length, 3);
+    assert.equal(remaining.every((record) => record.state !== 'failed' && record.state !== 'conflict'), true);
+  } finally {
+    unsub();
+    state.documents.set = originalDocsSet;
+  }
+});
+
+test('binary-split isolation finds a single culprit in O(log N) batches and preserves sticky lastWriteError', async () => {
+  const uid = 'binary-split';
+  state.uid = uid;
+  state.online = false;
+  sync.activateAccountSync(db, uid);
+  await sync.prepareAccountStorage(uid);
+  await sync.refreshAccountSync();
+
+  const paths = Array.from({ length: 8 }, (_, idx) => `users/${uid}/segmentTasks/item-${idx}`);
+  const culpritPath = paths[5];
+  for (const [i, docPath] of paths.entries()) {
+    await sync.saveAccountWrites([{ kind: 'set', ref: ref(docPath), data: { title: `Item ${i}`, status: 'pending' } }], () => undefined);
+  }
+
+  const sawNullAfterFailure: boolean[] = [];
+  let sawNonNullError = false;
+  const unsub = sync.subscribeAccountSyncHealth((next) => {
+    if (next.lastWriteError) sawNonNullError = true;
+    else if (sawNonNullError) sawNullAfterFailure.push(true);
+  });
+
+  let transactionAttempts = 0;
+  const originalDocsSet = state.documents.set.bind(state.documents);
+  state.documents.set = (key: string, val: Record<string, unknown>) => {
+    if (key === culpritPath) {
+      throw Object.assign(new Error('Invalid culprit payload'), { code: 'invalid-argument' });
+    }
+    transactionAttempts += 1;
+    return originalDocsSet(key, val);
+  };
+
+  try {
+    state.online = true;
+    const result = await sync.flushAccountWrites();
+    assert.equal(result.flushed, 7, 'all 7 healthy records must sync around culprit');
+    assert.equal(result.failed, 1, 'only culprit record should be quarantined');
+    // Healthy left half commits as one batch of 4 + split on right half; strictly fewer writes than naive 8-record serial retries.
+    assert.ok(transactionAttempts <= 10, `expected batched binary-split commits, saw ${transactionAttempts}`);
+    assert.equal(sawNullAfterFailure.length, 0, 'partial flush success must never clear lastWriteError mid-run');
+
+    const remaining = await sync.readAccountOutbox(uid);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].state, 'failed');
+    assert.equal(remaining[0].ops[0].path, culpritPath);
+  } finally {
+    unsub();
     state.documents.set = originalDocsSet;
   }
 });

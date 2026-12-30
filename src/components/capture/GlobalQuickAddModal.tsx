@@ -65,12 +65,12 @@ export function GlobalQuickAddModal({
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
-      <Dialog.Overlay className="capture-dialog-shade fixed inset-0 z-[10030] bg-[var(--app-scrim-bg)]" />
+      <Dialog.Overlay className="capture-dialog-shade fixed inset-0 z-[10040] bg-[var(--app-scrim-bg)]" />
       <Dialog.Content popupLayout="wide" returnFocusTo={opener.current} onKeyDown={event => {
         if (event.defaultPrevented || event.repeat || isTypingTarget(event.target) || !settings.enableShortcuts) return;
         if ((event.target as HTMLElement).closest('[role="dialog"]') !== event.currentTarget) return;
         if (shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'quickAdd'))) { event.preventDefault(); onClose(); }
-      }} aria-describedby="quick-task-description" className="capture-dialog-sheet app-popup-surface z-[10031] overflow-hidden rounded-3xl border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6">
+      }} aria-describedby="quick-task-description" className="capture-dialog-sheet app-popup-surface z-[10041] overflow-hidden rounded-3xl border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6">
         {/* Header */}
         <Dialog.Header className="flex items-center justify-between border-b border-border/50 pb-3">
           <div className="flex items-center gap-2.5">

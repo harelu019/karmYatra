@@ -181,7 +181,7 @@ export function shouldAutoStartAmbientInFocus(
   sound: string,
   soundEnabled: boolean,
   explicitlyMuted: boolean,
-  session: ActiveFocusSession | null,
+  session: Pick<ActiveFocusSession, 'status' | 'phase'> | null,
   userStartedAudioThisRun: boolean,
 ): boolean {
   return userStartedAudioThisRun &&

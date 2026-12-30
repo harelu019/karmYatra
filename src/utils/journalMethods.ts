@@ -1,4 +1,5 @@
 import type { ReflectionEntry } from '@/hooks/useReflections';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export interface JournalPrompt { heading: string; color: string }
 export interface JournalMethod { name: string; stars: 0 | 3 | 5; prompts: JournalPrompt[] }
@@ -54,21 +55,17 @@ export function normalizeJournalMethod(value: unknown): JournalMethod {
 
 export function parseJournal(value?: string): JournalContent | undefined {
   if (!value) return;
-  try {
-    const data = JSON.parse(value) as JournalContent;
-    if (!data?.method || !Array.isArray(data.answers)) return;
-    const method = normalizeJournalMethod(data.method);
-    return { method, answers: method.prompts.map((_, i) => typeof data.answers[i] === 'string' ? data.answers[i] : '') };
-  } catch { return; }
+  const data = safeJsonParse<JournalContent | null>(value, { fallback: null, scope: 'journal.parseJournal' });
+  if (!data?.method || !Array.isArray(data.answers)) return;
+  const method = normalizeJournalMethod(data.method);
+  return { method, answers: method.prompts.map((_, i) => typeof data.answers[i] === 'string' ? data.answers[i] : '') };
 }
 
 /** Older autosaves stored plain text before drafts began storing structured entries. */
 export function readJournalDraft(value: string): Partial<ReflectionEntry> | undefined {
   if (!value) return;
-  try {
-    const decoded: unknown = JSON.parse(value);
-    if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) return decoded as Partial<ReflectionEntry>;
-  } catch { /* Preserve legacy plain text. */ }
+  const decoded = safeJsonParse<unknown>(value, { fallback: null });
+  if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) return decoded as Partial<ReflectionEntry>;
   return { good: value };
 }
 

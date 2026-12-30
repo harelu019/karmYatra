@@ -1,8 +1,6 @@
 // Owns the app-wide focus and break timer, including user-started ambient playback.
 
-import { ambientMixForSelection, ambientSelectionForMix, focusAmbientPlaybackBlock } from '@/lib/ambientMixer';
-import { normalizeAmbientMix, type AmbientMix } from '@/lib/ambientSounds';
-import { deviceStateStorage } from '@/lib/storage/deviceState';
+import { useFocusAmbientSync } from './focus/useFocusAmbientSync';
 import { breakAfterFocus, focusCycleSeconds } from '@/utils/focusCycleTiming';
 import { finalizeHabitWork } from '@/utils/focusHabitWork';
 import type { FocusHabitTarget } from '@/types/focus';
@@ -46,8 +44,9 @@ import { sameFocusTimerRun, samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient, unlinkedFocusCategoryFields, type ActiveTaskUnavailableReason } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, unlinkedFocusCategoryFields, type ActiveTaskUnavailableReason } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
+import { deviceStateStorage } from '@/lib/storage/deviceState';
 
 function cycleBreakEndAlertId(session: Pick<ActiveFocusSession, 'sessionId' | 'phase' | 'startedAt' | 'targetDurationSeconds'>): string {
   return `focus:${session.sessionId}:${session.phase}:${session.startedAt}:end:${session.targetDurationSeconds}`;
@@ -147,11 +146,12 @@ function useFocusTimerEngine() {
       return readActiveSession(stored ?? (activeSessionRef.current && LEGACY_OWNER_UID === uid ? deviceStateStorage.getItem(STORAGE_KEY) : null));
     } catch { return activeSessionRef.current; }
   }, [storageKey, uid]);
+  const activeSessionMode = activeSession?.mode ?? null;
   useEffect(() => {
-    if (!activeSession) return;
-    setLastFocusMode(activeSession.mode);
-    try { deviceStateStorage.setItem(lastModeKey, activeSession.mode); } catch { /* Remember in memory when storage is unavailable. */ }
-  }, [activeSession?.mode, lastModeKey]);
+    if (!activeSessionMode) return;
+    setLastFocusMode(activeSessionMode);
+    try { deviceStateStorage.setItem(lastModeKey, activeSessionMode); } catch { /* Remember in memory when storage is unavailable. */ }
+  }, [activeSessionMode, lastModeKey]);
 
   // Displayed countdown ticks
   const [clockStore] = useState(() => createFocusClockStore((() => {
@@ -169,29 +169,27 @@ function useFocusTimerEngine() {
   })()));
   const setRemainingSeconds = clockStore.set;
 
-  // Focus selection is an account preference, stored offline with settings.
-  const [currentMix, setCurrentMix] = useState<AmbientMix>(settings.ambientMix);
-  const currentSound = currentMix.length ? 'mix' : 'none';
-  const pendingMixEditRef = useRef(false);
-  const currentMixSignature = JSON.stringify(currentMix);
-  const savedMixSignature = JSON.stringify(settings.ambientMix);
-  // Keep saved mixes silent after launch. Audio should start from a Play action
-  // or a timer action this run, so a failed device cannot trap the app in a restart loop.
-  const [soundPlaying, setSoundPlaying] = useState(false);
-  const setCurrentMixFromUser = (layers: AmbientMix, selection?: string, persist = true) => {
-    const mix = normalizeAmbientMix(layers);
-    pendingMixEditRef.current = !persist;
-    setCurrentMix(mix);
-    if (persist) void updateSettings({ ambientMix: mix, soundDefault: ambientSelectionForMix(mix, settings.ambientPresets, selection) });
-  };
-  const setCurrentSoundFromUser = (sound: string) => setCurrentMixFromUser(ambientMixForSelection(sound, currentMix, settings.ambientPresets), sound);
-  const ambientMutedRef = useRef(false);
-  const ambientPlaybackStartedThisRunRef = useRef(false);
-  const setSoundPlayingFromUser = (playing: boolean) => {
-    ambientPlaybackStartedThisRunRef.current = true;
-    ambientMutedRef.current = !playing;
-    setSoundPlaying(playing);
-  };
+  const {
+    currentMix,
+    currentSound,
+    soundPlaying,
+    setSoundPlaying,
+    ambientMutedRef,
+    setCurrentMixFromUser,
+    setCurrentSoundFromUser,
+    setSoundPlayingFromUser,
+    activateSessionAmbientFromGesture,
+  } = useFocusAmbientSync({
+    activeSession,
+    settings,
+    updateSettings,
+    chill,
+    chillSound: chillTimer.chillSound,
+    chillMix: chillTimer.chillMix,
+    chillSoundPlaying: chillTimer.chillSoundPlaying,
+    chillOwnedHere: chillTimer.chillOwnedHere,
+    toggleChillSound: chillTimer.toggleChillSound,
+  });
 
   // Queue completed records so auto-advance cannot overwrite unrated work.
   const ratingKey = `${PENDING_RATING_KEY}:${uid}`;
@@ -296,9 +294,27 @@ function useFocusTimerEngine() {
     return true;
   }, [storageKey, uid, getChill, saveBreakSession]);
 
+  const reportOwnershipError = useCallback((error: unknown) => {
+    console.error('Could not acquire timer ownership', error);
+    toast.error('Could not change the timer. Please try again.', { id: 'timer-ownership-error' });
+  }, []);
+
+  const runTimerAction = useCallback((action: () => void) => {
+    try {
+      void Promise.resolve(withTimerOwnership(action)).catch(reportOwnershipError);
+    } catch (error) {
+      reportOwnershipError(error);
+    }
+  }, [withTimerOwnership, reportOwnershipError]);
+
+  const reviewHoldRecordId = activeSession?.reviewHold?.recordId ?? null;
+  const activeSessionPhase = activeSession?.phase ?? null;
+  const activeSessionStatus = activeSession?.status ?? null;
+  const activeSessionId = activeSession?.sessionId ?? null;
+  const chillId = chill?.id ?? null;
   useEffect(() => {
-    if (!activeSession || activeSession.phase === 'focus' || remoteConflict || remoteChill || chill ||
-        (!activeSession.reviewHold && !(pendingRatings.length && activeSession.status === 'running'))) return;
+    if (!activeSessionId || activeSessionPhase === 'focus' || remoteConflict || remoteChill || chillId ||
+        (!reviewHoldRecordId && !(pendingRatings.length && activeSessionStatus === 'running'))) return;
     runTimerAction(() => {
       const current = getActiveSession();
       if (!current || remoteFocusRef.current || remoteChillRef.current || getChill()) return;
@@ -315,8 +331,8 @@ function useFocusTimerEngine() {
       const released = releaseCycleBreakReview(current, ids, now);
       if (released) persistActiveSession(released, now);
     });
-  }, [activeSession?.reviewHold?.recordId, activeSession?.phase, activeSession?.status, activeSession?.sessionId,
-    pendingRatings, getActiveSession, ratingKey, remoteConflict, remoteChill, chill?.id, persistActiveSession, getChill]);
+  }, [reviewHoldRecordId, activeSessionPhase, activeSessionStatus, activeSessionId,
+    pendingRatings, getActiveSession, ratingKey, remoteConflict, remoteChill, chillId, persistActiveSession, getChill, runTimerAction]);
 
   const assertPausedTimerForDayReview = (expected: ActiveFocusSession | null) => {
     let current = activeSessionRef.current;
@@ -436,7 +452,7 @@ function useFocusTimerEngine() {
       window.clearTimeout(idleCleanupTimeout);
       window.removeEventListener('offline', markStale);
     };
-  }, [uid, storageKey, getChill, getActiveSession]);
+  }, [uid, storageKey, getChill, getActiveSession, setSoundPlaying]);
 
   const persistActiveSessionRef = useRef(persistActiveSession);
   persistActiveSessionRef.current = persistActiveSession;
@@ -447,6 +463,7 @@ function useFocusTimerEngine() {
 
   const cloudFocus = hasStartedFocus(activeSession) && (activeSession?.status === 'running' || !remoteConflict && !remoteChill)
     ? activeSession : null;
+  const cloudFocusStatus = cloudFocus?.status ?? null;
   const activeCloudRun = chill?.id ?? (cloudFocus ? `${cloudFocus.sessionId}:${cloudFocus.startedAt}` : null);
   const cloudRunNeedsHeartbeat = Boolean(chill || cloudFocus?.status === 'running');
   // Domain changes publish immediately; elapsed display ticks do not change
@@ -471,7 +488,7 @@ function useFocusTimerEngine() {
       const owner = hasStartedFocus(focus) && (focus?.status === 'running' || !remoteFocusRef.current && !remoteChillRef.current)
         ? focus : null;
       return currentSyncSignature.current === activeSyncSignature && activeCloudRun === (currentChill?.id ?? (owner ? `${owner.sessionId}:${owner.startedAt}` : null)) &&
-        (!activeCloudRun || Boolean(currentChill) || owner?.status === cloudFocus?.status);
+        (!activeCloudRun || Boolean(currentChill) || owner?.status === cloudFocusStatus);
     };
     let disposed = false;
     let syncing = false;
@@ -588,7 +605,7 @@ function useFocusTimerEngine() {
       window.removeEventListener('offline', handleOffline);
       unsubscribeNetwork();
     };
-  }, [uid, activeCloudRun, activeSyncSignature, cloudRunNeedsHeartbeat, getChill, getActiveSession]);
+  }, [uid, activeCloudRun, activeSyncSignature, cloudRunNeedsHeartbeat, cloudFocusStatus, getChill, getActiveSession]);
 
   // Cross-tab synchronization via storage event
   useEffect(() => {
@@ -611,67 +628,136 @@ function useFocusTimerEngine() {
   // Ref to track flow milestone alerts
   const lastFlowMilestoneRef = useRef<number>(0);
 
+  // Sync unstarted pre-start durations from Settings into paused phase drafts
+  const sessionStartedAt = activeSession?.startedAt ?? null;
+  const sessionDurationOverride = Boolean(activeSession?.durationOverride);
+  const sessionElapsedSeconds = activeSession?.elapsedSeconds ?? 0;
+  const sessionTargetDurationSeconds = activeSession?.targetDurationSeconds ?? 0;
+  const sessionFocusOverrideSeconds = activeSession?.focusDurationOverrideSeconds;
+  const sessionBreakOverrideSeconds = activeSession?.breakDurationOverrideSeconds;
+  const pausedBreakOvertime = activeSessionStatus !== 'running' && activeSessionPhase !== 'focus' && !settings.autoAdvanceTimer;
+
+  useEffect(() => {
+    if (
+      !activeSessionId ||
+      !activeSessionMode ||
+      !activeSessionPhase ||
+      activeSessionMode === 'flow' ||
+      sessionDurationOverride ||
+      sessionElapsedSeconds !== 0 ||
+      activeSessionStatus !== 'paused' ||
+      sessionStartedAt === null
+    ) {
+      return;
+    }
+    const phaseOverride = activeSessionPhase === 'focus'
+      ? sessionFocusOverrideSeconds
+      : activeSessionPhase === 'shortBreak' || activeSessionPhase === 'recovery'
+        ? sessionBreakOverrideSeconds
+        : undefined;
+    const defaultSeconds = activeSessionMode === 'ultradian'
+      ? activeSessionPhase === 'focus' ? settings.ultradianFocusDuration * 60 : settings.ultradianBreakDuration * 60
+      : activeSessionPhase === 'focus' ? settings.pomodoroFocusDuration * 60
+        : activeSessionPhase === 'shortBreak' ? settings.pomodoroShortBreakDuration * 60
+          : settings.pomodoroLongBreakDuration * 60;
+    if (phaseOverride !== undefined || sessionTargetDurationSeconds === defaultSeconds) return;
+
+    const expectedIdentity = `${activeSessionId}:${activeSessionPhase}:${sessionStartedAt}`;
+    const expectedTarget = sessionTargetDurationSeconds;
+    runTimerAction(() => {
+      const current = getActiveSession();
+      if (
+        current &&
+        focusPhaseIdentity(current) === expectedIdentity &&
+        current.status === 'paused' &&
+        current.elapsedSeconds === 0 &&
+        !current.durationOverride &&
+        current.targetDurationSeconds === expectedTarget
+      ) {
+        persistActiveSession({ ...current, targetDurationSeconds: defaultSeconds });
+      }
+    });
+  }, [
+    activeSessionId,
+    activeSessionMode,
+    activeSessionPhase,
+    activeSessionStatus,
+    sessionStartedAt,
+    sessionDurationOverride,
+    sessionElapsedSeconds,
+    sessionFocusOverrideSeconds,
+    sessionBreakOverrideSeconds,
+    sessionTargetDurationSeconds,
+    settings.ultradianFocusDuration,
+    settings.ultradianBreakDuration,
+    settings.pomodoroFocusDuration,
+    settings.pomodoroShortBreakDuration,
+    settings.pomodoroLongBreakDuration,
+    getActiveSession,
+    persistActiveSession,
+    runTimerAction,
+  ]);
+
+  // Ref snapshot keeps the running 1-second interval loop immune to unrelated
+  // settings or ambient-audio toggles so active timers never tear down mid-run.
+  const countdownLoopRef = useRef({
+    activeSession,
+    flowAlertIntervalMinutes: settings.flowAlertIntervalMinutes,
+    autoAdvanceTimer: settings.autoAdvanceTimer,
+    soundPlaying,
+    handlePhaseComplete: ((_expectedPhase: string, _automatic: boolean) => false) as (expectedPhase: string, automatic: boolean) => boolean,
+    withTimerOwnership,
+    reportOwnershipError,
+    setRemainingSeconds,
+  });
+  countdownLoopRef.current.activeSession = activeSession;
+  countdownLoopRef.current.flowAlertIntervalMinutes = settings.flowAlertIntervalMinutes;
+  countdownLoopRef.current.autoAdvanceTimer = settings.autoAdvanceTimer;
+  countdownLoopRef.current.soundPlaying = soundPlaying;
+  countdownLoopRef.current.withTimerOwnership = withTimerOwnership;
+  countdownLoopRef.current.reportOwnershipError = reportOwnershipError;
+  countdownLoopRef.current.setRemainingSeconds = setRemainingSeconds;
+
   // Main countdown timer interval loop
   useEffect(() => {
-    if (!activeSession) {
-      setRemainingSeconds(0);
+    if (!activeSessionId || !activeSessionMode || !activeSessionPhase || !activeSessionStatus) {
+      countdownLoopRef.current.setRemainingSeconds(0);
       return;
     }
 
-    const isFlowMode = activeSession.mode === "flow";
-
-    // Realtime sync from Settings if session hasn't started ticking yet (non-flow)
-    if (!isFlowMode && !activeSession.durationOverride && activeSession.elapsedSeconds === 0 && activeSession.status === "paused") {
-      const phaseOverride = activeSession.phase === "focus"
-        ? activeSession.focusDurationOverrideSeconds
-        : activeSession.phase === "shortBreak" || activeSession.phase === "recovery"
-          ? activeSession.breakDurationOverrideSeconds
-          : undefined;
-      const defaultSeconds = activeSession.mode === "ultradian"
-        ? activeSession.phase === "focus" ? settings.ultradianFocusDuration * 60 : settings.ultradianBreakDuration * 60
-        : activeSession.phase === "focus" ? settings.pomodoroFocusDuration * 60
-          : activeSession.phase === "shortBreak" ? settings.pomodoroShortBreakDuration * 60
-            : settings.pomodoroLongBreakDuration * 60;
-      if (phaseOverride === undefined && activeSession.targetDurationSeconds !== defaultSeconds) {
-        runTimerAction(() => {
-          const current = getActiveSession();
-          if (current && focusPhaseIdentity(current) === focusPhaseIdentity(activeSession) &&
-              current.status === 'paused' && current.elapsedSeconds === 0 && !current.durationOverride &&
-              current.targetDurationSeconds === activeSession.targetDurationSeconds) {
-            persistActiveSession({ ...current, targetDurationSeconds: defaultSeconds });
-          }
-        });
-      }
-    }
-
-    if (activeSession.status !== "running") {
+    const isFlowMode = activeSessionMode === 'flow';
+    if (activeSessionStatus !== 'running') {
       fadeOutTriggeredRef.current = false;
-      const displaySeconds = isFlowMode || activeSession.phase === 'focus'
-        ? Math.round(activeSession.elapsedSeconds)
-        : breakDisplayValue(activeSession.targetDurationSeconds, activeSession.elapsedSeconds, !settings.autoAdvanceTimer);
-      setRemainingSeconds(displaySeconds);
+      const displaySeconds = isFlowMode || activeSessionPhase === 'focus'
+        ? Math.round(sessionElapsedSeconds)
+        : breakDisplayValue(sessionTargetDurationSeconds, sessionElapsedSeconds, pausedBreakOvertime);
+      countdownLoopRef.current.setRemainingSeconds(displaySeconds);
       return;
     }
 
     let advancing = false;
     const interval = setInterval(() => {
-      const now = Date.now();
-      const totalElapsed = getElapsedSeconds(activeSession, now);
+      const loop = countdownLoopRef.current;
+      const liveSession = loop.activeSession;
+      if (!liveSession || liveSession.status !== 'running') return;
 
-      if (isFlowMode) {
+      const now = Date.now();
+      const totalElapsed = getElapsedSeconds(liveSession, now);
+
+      if (liveSession.mode === 'flow') {
         const currentElapsedSec = Math.round(totalElapsed);
-        setRemainingSeconds(currentElapsedSec);
+        loop.setRemainingSeconds(currentElapsedSec);
 
         // Check optional Flow State milestone chime
-        const alertIntervalMins = settings.flowAlertIntervalMinutes;
+        const alertIntervalMins = loop.flowAlertIntervalMinutes;
         if (alertIntervalMins > 0) {
           const alertIntervalSec = alertIntervalMins * 60;
           const currentMilestone = Math.floor(currentElapsedSec / alertIntervalSec);
           if (currentMilestone > 0 && currentMilestone > lastFlowMilestoneRef.current) {
             lastFlowMilestoneRef.current = currentMilestone;
-            window.dispatchEvent(new CustomEvent("karmyatra:focus-flow-milestone", {
+            window.dispatchEvent(new CustomEvent('karmyatra:focus-flow-milestone', {
               detail: {
-                sessionId: activeSession.sessionId,
+                sessionId: liveSession.sessionId,
                 milestone: currentMilestone,
                 minutes: currentMilestone * alertIntervalMins,
               },
@@ -679,29 +765,29 @@ function useFocusTimerEngine() {
           }
         }
       } else {
-        const rem = Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
-        const displaySeconds = activeSession.phase === 'focus'
+        const rem = Math.max(0, Math.ceil(liveSession.targetDurationSeconds - totalElapsed));
+        const displaySeconds = liveSession.phase === 'focus'
           ? Math.round(totalElapsed)
-          : breakDisplayValue(activeSession.targetDurationSeconds, totalElapsed, !settings.autoAdvanceTimer);
-        setRemainingSeconds(displaySeconds);
+          : breakDisplayValue(liveSession.targetDurationSeconds, totalElapsed, !loop.autoAdvanceTimer);
+        loop.setRemainingSeconds(displaySeconds);
 
         // Smooth ambient audio fade-out when 4 seconds remain
-        if (activeSession.phase !== 'focus' && rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
+        if (liveSession.phase !== 'focus' && rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && loop.soundPlaying) {
           fadeOutTriggeredRef.current = true;
           focusAudio.fadeAmbientSound(3);
         }
 
         // Only auto-advance cycle breaks when autoAdvanceTimer is enabled;
         // otherwise keep counting overtime until the user starts focus.
-        if (rem <= 0 && activeSession.phase !== 'focus' && settings.autoAdvanceTimer && !advancing) {
+        if (rem <= 0 && liveSession.phase !== 'focus' && loop.autoAdvanceTimer && !advancing) {
           advancing = true;
-          const expectedPhase = focusPhaseIdentity(activeSession);
+          const expectedPhase = focusPhaseIdentity(liveSession);
           const advance = () => {
-            try { if (handlePhaseComplete(expectedPhase, true)) clearInterval(interval); }
+            try { if (loop.handlePhaseComplete(expectedPhase, true)) clearInterval(interval); }
             finally { advancing = false; }
           };
-          try { void Promise.resolve(withTimerOwnership(advance)).catch(reportOwnershipError); }
-          catch (error) { reportOwnershipError(error); advancing = false; }
+          try { void Promise.resolve(loop.withTimerOwnership(advance)).catch(loop.reportOwnershipError); }
+          catch (error) { loop.reportOwnershipError(error); advancing = false; }
         }
       }
     }, 1000);
@@ -709,59 +795,15 @@ function useFocusTimerEngine() {
     return () => {
       clearInterval(interval);
     };
-  }, [activeSession, settings, soundPlaying]);
-
-  // Keep the selected mix in sync with settings, but never treat a saved mix
-  // or turning sound feedback back on as permission to start playback.
-  useEffect(() => {
-    if (!pendingMixEditRef.current) setCurrentMix(settings.ambientMix);
-    if (!settings.soundEnabled) {
-      ambientPlaybackStartedThisRunRef.current = false;
-      ambientMutedRef.current = false;
-      setSoundPlaying(false);
-    }
-  }, [savedMixSignature, settings.soundEnabled, settings.playAmbientOnlyInSession]);
-
-  // Once the user starts audio this run, keep it aligned with Focus phases.
-  // A saved running timer alone must not start sound during application startup.
-  useEffect(() => {
-    if (settings.playAmbientOnlyInSession) {
-      setSoundPlaying(shouldAutoStartAmbientInFocus(
-        currentSound, settings.soundEnabled, ambientMutedRef.current, activeSession,
-        ambientPlaybackStartedThisRunRef.current,
-      ));
-    }
-  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound, currentMixSignature]);
-
-  useEffect(() => () => focusAudio.stop(), []);
-
-  // Timer-owned playback keeps state and audio aligned if the mixer closes
-  // while loops are loading. Old requests cannot report deliberate cancellation.
-  const chillMixSignature = JSON.stringify(chillTimer.chillMix);
-  useEffect(() => {
-    let cancelled = false;
-    const startMix = (mix: AmbientMix, resting: boolean) => {
-      void focusAudio.playMix(mix, settings.soundVolume).then(started => {
-        if (started || cancelled) return;
-        if (resting) chillTimer.toggleChillSound(false);
-        else setSoundPlaying(false);
-        toast.error('Audio could not start. Check your output device and try Play again.', { id: 'ambient-playback-error' });
-      });
-    };
-    if (chill) {
-      if (chillTimer.chillOwnedHere && chillTimer.chillSoundPlaying && chillTimer.chillSound !== 'none' && settings.soundEnabled) {
-        startMix(chillTimer.chillMix, true);
-      } else { void focusAudio.fadeAmbientSound(0.7); }
-      return () => { cancelled = true; };
-    }
-    if (!soundPlaying || currentSound === "none" || focusAmbientPlaybackBlock(activeSession, settings, false)) {
-      void focusAudio.fadeAmbientSound(0.7);
-      return () => { cancelled = true; };
-    }
-    startMix(currentMix, false);
-    return () => { cancelled = true; };
-  }, [soundPlaying, currentMixSignature, currentSound, activeSession?.phase, activeSession?.status, settings.soundFollowsTimer, settings.playAmbientOnlyInSession, settings.soundVolume, settings.soundEnabled,
-    chill?.id, chillMixSignature, chillTimer.chillSound, chillTimer.chillSoundPlaying, chillTimer.chillOwnedHere]);
+  }, [
+    activeSessionId,
+    activeSessionMode,
+    activeSessionPhase,
+    activeSessionStatus,
+    sessionElapsedSeconds,
+    sessionTargetDurationSeconds,
+    pausedBreakOvertime,
+  ]);
 
   // Phase completion logic
   const handlePhaseComplete = (expectedPhase: string, automatic: boolean) => {
@@ -810,10 +852,10 @@ function useFocusTimerEngine() {
 
     // Determine next phase
     let nextPhase: FocusPhase = "focus";
-    let nextTargetSeconds = settings.pomodoroFocusDuration * 60;
+    let nextTargetSeconds: number;
     let nextRound = activeSession.round;
     let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
-    let completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
+    const completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
 
     const nextBreak = wasFocus ? breakAfterFocus(activeSession, settings) : null;
     if (nextBreak) {
@@ -872,19 +914,9 @@ function useFocusTimerEngine() {
     }
     return true;
   };
+  countdownLoopRef.current.handlePhaseComplete = handlePhaseComplete;
 
   // User actions
-  const activateSessionAmbientFromGesture = () => {
-    ambientPlaybackStartedThisRunRef.current = true;
-    if (!isDesktopApp()) void webAlertAudio.activate();
-    if (!shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) return;
-    void focusAudio.resumeFromUserGesture().then((ready) => {
-      if (ready && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
-        focusAudio.playMix(currentMix, settings.soundVolume);
-      }
-    });
-  };
-
   const focusBlockedByChill = () => {
     if (!getChill() && !remoteChillRef.current) return false;
     toast.warning(END_BREAK_BEFORE_FOCUS, { id: 'focus-blocked-by-chill' });
@@ -974,12 +1006,12 @@ function useFocusTimerEngine() {
     }
   };
 
-  const pauseTimerAt = (now: number) => {
+  const pauseTimerAt = useCallback((now: number) => {
     const activeSession = getActiveSession();
     if (!activeSession || activeSession.status !== "running") return true;
     const updated = pauseFocusClock(activeSession, now);
     return persistActiveSession(updated, updated.lastTickAt);
-  };
+  }, [getActiveSession, persistActiveSession]);
 
   const pauseTimer = () => pauseTimerAt(Date.now());
 
@@ -1011,7 +1043,7 @@ function useFocusTimerEngine() {
     if (hold.phase) releaseQueuePause(hold.phase);
   };
 
-  const releaseQueuePause = (phase: string) => {
+  const releaseQueuePause = useCallback((phase: string) => {
     runTimerAction(() => {
       const session = getActiveSession();
       if (queuePause.current) return;
@@ -1021,7 +1053,7 @@ function useFocusTimerEngine() {
       try { if (sessionStorage.getItem(queuePauseKey) === phase) sessionStorage.removeItem(queuePauseKey); }
       catch { /* A restricted WebView may not provide tab storage. */ }
     });
-  };
+  }, [getActiveSession, getChill, persistActiveSession, queuePauseKey, runTimerAction]);
 
   useEffect(() => {
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -1030,14 +1062,15 @@ function useFocusTimerEngine() {
       const phase = sessionStorage.getItem(queuePauseKey);
       if (phase) releaseQueuePause(phase);
     } catch { /* Reload recovery is best effort when tab storage is unavailable. */ }
-  }, [queuePauseKey]);
+  }, [queuePauseKey, releaseQueuePause]);
 
+  const chillStartedAt = chill?.startedAt ?? null;
   useEffect(() => {
-    if (chill) {
-      if (activeSessionRef.current?.status === 'running') pauseTimerAt(chill.startedAt);
+    if (chillStartedAt !== null) {
+      if (activeSessionRef.current?.status === 'running') pauseTimerAt(chillStartedAt);
       setSoundPlaying(false);
     }
-  }, [chill?.id, activeSession?.status]);
+  }, [chillStartedAt, activeSessionStatus, pauseTimerAt, setSoundPlaying]);
 
   const prepareChillAlerts = (options: ChillAlertOptions) => {
     if (!isDesktopApp()) void webAlertAudio.activate();
@@ -1588,7 +1621,7 @@ function useFocusTimerEngine() {
         }
       }
     });
-  }, [taskId, targetUnavailable, getActiveSession, getTaskById, goals, isPendingFocusTarget, persistActiveSession, remoteConflict, resolveCategoryName, settings.allowUnlinkedFocus]);
+  }, [taskId, targetUnavailable, getActiveSession, getTaskById, goals, isPendingFocusTarget, persistActiveSession, resolveCategoryName, runTimerAction, settings.allowUnlinkedFocus]);
 
   // If unattached focus is turned off while a running focus timer has no linked item,
   // pause immediately so unlinked work cannot keep ticking past the policy change.
@@ -1607,7 +1640,7 @@ function useFocusTimerEngine() {
         window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       }
     });
-  }, [settings.allowUnlinkedFocus, runningUnlinkedFocus, getActiveSession, persistActiveSession]);
+  }, [settings.allowUnlinkedFocus, runningUnlinkedFocus, getActiveSession, persistActiveSession, runTimerAction]);
 
   // Register lifecycle handlers with DayCycleProvider so Day Closure/Reopen/Start Day
   // keep the focus queue consistent across every entry point without duplicate owners.
@@ -1759,18 +1792,6 @@ function useFocusTimerEngine() {
       }
     }
   };
-
-  const runTimerAction = (action: () => void) => {
-    try {
-      void Promise.resolve(withTimerOwnership(action)).catch(reportOwnershipError);
-    } catch (error) {
-      reportOwnershipError(error);
-    }
-  };
-  function reportOwnershipError(error: unknown) {
-    console.error('Could not acquire timer ownership', error);
-    toast.error('Could not change the timer. Please try again.', { id: 'timer-ownership-error' });
-  }
 
   return {
     ...breakTimer,

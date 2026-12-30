@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rollbackOptimisticFamily, rollbackOptimisticRecord } from '../src/utils/optimisticRollback';
-import { shouldPrefetchRoutes } from '../src/lib/routePreload';
+import { preloadRoutes, shouldPrefetchRoutes } from '../src/lib/routePreload';
 
 test('rollbackOptimisticRecord restores failed writes only when mutation stamp still matches', () => {
   const prev = { id: 'a', updatedAt: 't1', title: 'Original' };
@@ -55,4 +55,68 @@ test('shouldPrefetchRoutes respects performanceMode, hidden tabs, data saver, sl
   assert.equal(shouldPrefetchRoutes({ saveData: false, effectiveType: '4g', deviceMemory: 2 }), false);
   assert.equal(shouldPrefetchRoutes({ saveData: false, effectiveType: '4g', deviceMemory: 8, hidden: true }), false);
   assert.equal(shouldPrefetchRoutes({ saveData: false, effectiveType: '4g', deviceMemory: 8, performanceMode: true }), false);
+});
+
+test('preloadRoutes clones caller loaders array and skips scheduling while document is hidden', async () => {
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+
+  const idleQueue: Array<() => void> = [];
+  const listeners = new Map<string, Set<() => void>>();
+  let visibilityState: 'visible' | 'hidden' = 'hidden';
+
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { connection: { saveData: false, effectiveType: '4g' }, deviceMemory: 8 },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, 'window', {
+    value: {
+      requestIdleCallback: (cb: () => void) => {
+        idleQueue.push(cb);
+        return idleQueue.length;
+      },
+      cancelIdleCallback: () => {},
+    },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      get visibilityState() { return visibilityState; },
+      addEventListener: (event: string, fn: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(fn);
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        listeners.get(event)?.delete(fn);
+      },
+    },
+    configurable: true,
+  });
+
+  try {
+    let loaded = 0;
+    const loaders = [async () => { loaded += 1; }];
+    const stop = preloadRoutes(loaders);
+
+    assert.equal(idleQueue.length, 0, 'must not schedule idle callback while document is hidden');
+    assert.equal(loaders.length, 1, 'must never mutate caller array');
+
+    visibilityState = 'visible';
+    for (const fn of listeners.get('visibilitychange') ?? []) fn();
+    assert.equal(idleQueue.length, 1, 'becoming visible schedules preload queue');
+
+    idleQueue.shift()!();
+    await Promise.resolve();
+    assert.equal(loaded, 1);
+    assert.equal(loaders.length, 1, 'caller array still untouched after load');
+    stop();
+  } finally {
+    if (prevNavigator) Object.defineProperty(globalThis, 'navigator', prevNavigator);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+    else delete (globalThis as { window?: unknown }).window;
+    if (prevDocument) Object.defineProperty(globalThis, 'document', prevDocument);
+    else delete (globalThis as { document?: unknown }).document;
+  }
 });

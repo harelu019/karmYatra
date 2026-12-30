@@ -122,13 +122,15 @@ test('HomePage keeps the closed-day surface until configured start time, then sh
 
 test('TodayJournalModal auto-saves with debouncing without a manual Save button while historical drilldown preserves explicit Save', () => {
   const todayModal = read('src/components/today/TodayJournalModal.tsx');
+  const unifiedJournal = read('src/hooks/useUnifiedJournal.ts');
   const drilldown = read('src/components/analysis/DayDrilldownModal.tsx');
 
   assert.doesNotMatch(todayModal, /type="submit"/);
   assert.doesNotMatch(todayModal, /Save journal/);
   assert.doesNotMatch(todayModal, /Save changes/);
   assert.match(todayModal, /AUTO_SAVE_DELAY_MS/);
-  assert.match(todayModal, /scheduleAutoSave/);
+  assert.match(todayModal, /useUnifiedJournal/);
+  assert.match(unifiedJournal, /scheduleAutoSave/);
   assert.match(todayModal, /flushAutoSave/);
   assert.match(todayModal, /visibilitychange/);
   assert.match(drilldown, /handleSaveJournal/);

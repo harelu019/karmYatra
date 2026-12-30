@@ -4,16 +4,15 @@ import { format, subDays, subMonths, subWeeks } from 'date-fns';
 import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
 import { taskDuplicateInput, taskDuplicateWithSubtasksInput } from '@/utils/taskDuplicate';
-import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import {
   buildActiveChildrenMap,
   buildDetachedSubtaskPatch,
-  buildInlineChecklistMigrationPlan,
   canAcceptDirectSubtask,
   computeEffectiveEstimateMinutes,
 } from '@/utils/taskHierarchy';
+import { buildTaskDataPayload } from '@/utils/taskPayload';
 import { useActivityDay } from "./useActivityDay";
 import { useOptionalDayCycle } from "./useDayCycle";
 import { reportLegacyUsage, reportNonFatal } from "@/lib/diagnostics";
@@ -26,7 +25,6 @@ import {
   addDoc,
   deleteDoc,
   doc,
-  getDoc,
   getDocFromCache,
   getFullCollectionQuery,
   setDoc,
@@ -43,6 +41,8 @@ import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
+import { useTaskUndoHistory } from './tasks/useTaskUndoHistory';
+import { useTaskLegacyMigration } from './tasks/useTaskLegacyMigration';
 import type {
   NewSegmentTask,
   SegmentTask,
@@ -73,12 +73,10 @@ import {
   getProjectedTaskKey,
   getTaskMoveFields,
   persistProjectedTask,
-  replayTaskChanges,
   type TaskCommandContext,
 } from '../utils/taskCommands';
 import {
   assertTaskDate,
-  normalizeRecurrenceRule,
   planPriorityPromotionOrder,
   reconcileTaskOrder,
   taskEditFields,
@@ -87,7 +85,7 @@ import {
   type TaskEdits,
   type TaskPatch,
 } from '../utils/taskCommandRules';
-import type { TaskUndoAction, TaskUndoSideEffect } from '../utils/taskRecovery';
+import type { TaskUndoSideEffect } from '../utils/taskRecovery';
 import { compareTaskManualOrder, isUnscheduledTask, planTrashHierarchy, taskTimestamp, type ParentTrashChildStrategy } from '../utils/taskLists';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 export type { TaskEdits } from '../utils/taskCommandRules';
@@ -187,71 +185,47 @@ function useTasksState(): UseTasksReturn {
   const activeUid = useRef(uid);
   activeUid.current = uid;
   const [taskSnapshot, setTaskSnapshot] = useState({ uid, tasks: cached ?? [] });
-  const workspaceFallback = useMemo<SegmentTask[]>(() => cached ?? [], [uid, cached]);
+  const workspaceFallback = useMemo<SegmentTask[]>(() => cached ?? [], [cached]);
   const storedTasks = taskSnapshot.uid === uid ? taskSnapshot.tasks : workspaceFallback;
   const storedById = useMemo(() => new Map(storedTasks.map((task) => [task.id, task])), [storedTasks]);
-  const setTasks = (next: SegmentTask[] | ((previous: SegmentTask[]) => SegmentTask[])) => {
+  const setTasks = useCallback((next: SegmentTask[] | ((previous: SegmentTask[]) => SegmentTask[])) => {
     if (activeUid.current !== uid) return;
     setTaskSnapshot((previous) => ({
       uid,
       tasks: typeof next === 'function' ? next(previous.uid === uid ? previous.tasks : workspaceFallback) : next,
     }));
-  };
+  }, [uid, workspaceFallback]);
   const latestTasks = useRef(storedTasks);
   latestTasks.current = storedTasks;
   const tasks = useMemo(() => storedTasks.filter((task) => !task.deletedAt), [storedTasks]);
   const trashedTasks = useMemo(() => storedTasks.filter(task => task.deletedAt && !task.purged), [storedTasks]);
-  const undoStack = useRef<TaskUndoAction[]>([]);
-  const redoStack = useRef<TaskUndoAction[]>([]);
-  const [undoCount, setUndoCount] = useState(0);
-  const [redoCount, setRedoCount] = useState(0);
-  const historyBusy = useRef(false);
-  const bulkEditInProgress = useRef(false);
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
-  const commandContext: TaskCommandContext = {
-    database: db, workspaceUid: uid, todayId,
+  const commandContext = useMemo<TaskCommandContext>(() => ({
+    database: db,
+    workspaceUid: uid,
+    todayId,
     isCurrentWorkspace: () => activeUid.current === uid,
     getStoredTasks: () => latestTasks.current,
-  };
-  useEffect(() => { undoStack.current = []; redoStack.current = []; setUndoCount(0); setRedoCount(0); }, [uid]);
+  }), [uid, todayId]);
 
-  async function travelTaskHistory(direction: 'undo' | 'redo'): Promise<void> {
-    if (historyBusy.current || bulkEditInProgress.current) return;
-    const source = direction === 'undo' ? undoStack : redoStack;
-    const destination = direction === 'undo' ? redoStack : undoStack;
-    const action = source.current.at(-1);
-    if (!action || action.uid !== uid) return;
-    historyBusy.current = true;
-    try {
-      const inverse = action.changes.length
-        ? await replayTaskChanges(commandContext, action)
-        : { uid: action.uid, label: action.label, changes: [] };
-      if (action.sideEffect) {
-        await (direction === 'undo' ? action.sideEffect.undo : action.sideEffect.redo)();
-        inverse.sideEffect = action.sideEffect;
-      }
-      if (activeUid.current !== action.uid) return;
-      source.current = source.current.filter((item) => item !== action);
-      destination.current = [...destination.current.slice(-19), inverse];
-      setUndoCount(undoStack.current.length);
-      setRedoCount(redoStack.current.length);
-    } finally { historyBusy.current = false; }
-  }
-  async function undoLastTaskAction(): Promise<void> { await travelTaskHistory('undo'); }
-  async function redoLastTaskAction(): Promise<void> { await travelTaskHistory('redo'); }
-  function rememberUndo(action: TaskUndoAction) {
-    if (activeUid.current !== action.uid || (!action.changes.length && !action.sideEffect)) return;
-    undoStack.current = [...undoStack.current.slice(-19), action];
-    redoStack.current = [];
-    setUndoCount(undoStack.current.length);
-    setRedoCount(0);
-  }
-  const recordUndoSideEffect = (label: string, sideEffect: TaskUndoSideEffect) => {
-    if (!uid || activeUid.current !== uid) return;
-    rememberUndo({ uid, label, changes: [], sideEffect });
-  };
+  const {
+    undoStack,
+    canUndoTaskAction,
+    canRedoTaskAction,
+    historyBusy,
+    bulkEditInProgress,
+    undoLastTaskAction,
+    redoLastTaskAction,
+    rememberUndo,
+    recordUndoSideEffect,
+    purgeTaskFromHistory,
+  } = useTaskUndoHistory({
+    uid,
+    activeUidRef: activeUid,
+    commandContext,
+  });
   const [templateSnapshot, setTemplateSnapshot] = useState({ uid, templates: cachedTemplates });
   const taskTemplates = templateSnapshot.uid === uid ? templateSnapshot.templates : cachedTemplates;
   const [loading, setLoading] = useState(cached === null);
@@ -405,7 +379,7 @@ function useTasksState(): UseTasksReturn {
       for (const unsub of unsubscribers) unsub();
       unsubscribeTemplates();
     };
-  }, [uid, buildHotUnion, buildMergedTasks]);
+  }, [uid, buildHotUnion, buildMergedTasks, setTasks]);
 
   const loadFullHistory = useCallback(async (scope: HistoryLeaseScope): Promise<SegmentTask[]> => {
     if (!uid) return [];
@@ -418,8 +392,11 @@ function useTasksState(): UseTasksReturn {
     }
     const targetUid = uid;
     setLoadingHistory(true);
-    let promise!: Promise<SegmentTask[]>;
-    promise = (async () => {
+    const entry: { scope: HistoryLeaseScope; promise: Promise<SegmentTask[]> } = {
+      scope,
+      promise: Promise.resolve([]),
+    };
+    entry.promise = (async () => {
       try {
         const tasksRef = collection(db, 'users', targetUid, 'segmentTasks');
         const fullSnap = await getFullCollectionQuery(query(tasksRef, orderBy('createdAt', 'desc')));
@@ -441,12 +418,12 @@ function useTasksState(): UseTasksReturn {
         return latestTasks.current;
       } finally {
         if (activeUid.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
-        if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
+        if (historyPromiseRef.current === entry) historyPromiseRef.current = null;
       }
     })();
-    historyPromiseRef.current = { scope, promise };
-    return promise;
-  }, [uid, buildHotUnion, buildMergedTasks]);
+    historyPromiseRef.current = entry;
+    return entry.promise;
+  }, [uid, buildHotUnion, buildMergedTasks, setTasks]);
 
   const acquireFullHistory = useCallback((): HistoryLease<SegmentTask[]> => {
     const scope = historyScopeRef.current;
@@ -461,7 +438,7 @@ function useTasksState(): UseTasksReturn {
       latestTasks.current = hot;
       setTasks(hot);
     });
-  }, [buildHotUnion, loadFullHistory]);
+  }, [buildHotUnion, loadFullHistory, setTasks]);
 
   // Today's materialization is independent of browsing and uses the same
   // canonical validation as explicit Focus. The deterministic ID handles races.
@@ -492,64 +469,7 @@ function useTasksState(): UseTasksReturn {
       cancelled = true;
       window.removeEventListener('online', syncToday);
     };
-  }, [uid, loading, storedTasks, todayId]);
-
-  const buildTaskDataPayload = (task: NewSegmentTask, fallbackOrder?: number): Record<string, unknown> => {
-    const title = normalizeTaskTitle(task.title, settings.autoCapitalizeTasks);
-    if (!title) throw new Error('Enter a task title.');
-    const isInbox = Boolean(task.isInbox || task.dateId === 'inbox');
-    const dateId = isInbox ? 'inbox' : (task.dateId || todayId);
-    if (!isInbox) assertTaskDate(dateId);
-    taskEditFields({ dueDate: task.dueDate, scheduledTime: isInbox ? undefined : task.scheduledTime }, false);
-    const isSubtask = Boolean(task.parentTaskId);
-    // Subtasks strictly mirror their parent task's repeat schedule and never store independent recurrence rules.
-    // Root Inbox tasks keep their recurrence rule so users can jot repeating items down before choosing a start date.
-    const recurrence = !isSubtask && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
-    const computedOrder = typeof task.order === 'number'
-      ? task.order
-      : typeof fallbackOrder === 'number'
-        ? fallbackOrder
-        : (() => {
-            const dateTasks = tasks.filter((existing) =>
-              isInbox ? (existing.isInbox || existing.dateId === 'inbox') : (existing.dateId === dateId && !existing.isInbox),
-            );
-            return dateTasks.reduce(
-              (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
-              0,
-            ) - 1;
-          })();
-    return {
-      segmentId: isInbox ? '' : (task.segmentId || ''),
-      segmentName: isInbox ? '' : (task.segmentName || ''),
-      dateId,
-      ...(isInbox ? { isInbox: true } : { isInbox: false }),
-      title,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-      ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
-      ...(!isSubtask && task.estimateMode ? { estimateMode: task.estimateMode } : {}),
-      ...(task.notes ? { notes: task.notes.trim() } : {}),
-      // Subtasks inherit category and priority live from their parent task.
-      ...(!isSubtask && task.categoryId ? { categoryId: task.categoryId } : {}),
-      ...(task.goalId ? { goalId: task.goalId } : {}),
-      ...(!isSubtask && task.priority ? { priority: task.priority } : {}),
-      ...(task.dueDate ? { dueDate: task.dueDate } : {}),
-      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
-      ...(Array.isArray(task.tags) ? { tags: task.tags } : {}),
-      ...(recurrence ? { recurrence } : {}),
-      ...(task.templateId ? { templateId: task.templateId } : {}),
-      order: computedOrder,
-      ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
-      ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
-      ...(!isInbox && task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
-      ...(typeof task.reminderEnabled === 'boolean' ? { reminderEnabled: task.reminderEnabled } : {}),
-      ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
-      ...(task.alertPolicy ? { alertPolicy: task.alertPolicy } : {}),
-      ...(task.linkedTemplateId
-        ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
-        : {}),
-    };
-  };
+  }, [uid, loading, storedTasks, todayId, commandContext]);
 
   const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
@@ -559,7 +479,11 @@ function useTasksState(): UseTasksReturn {
     if (task.parentTaskId && getProjectedTaskKey(task.parentTaskId) && !latestTasks.current.some((item) => item.id === task.parentTaskId)) {
       materializedParent = await persistProjectedTask(commandContext, task.parentTaskId);
     }
-    const data = buildTaskDataPayload(task);
+    const data = buildTaskDataPayload(task, {
+      todayId,
+      autoCapitalizeTasks: settings.autoCapitalizeTasks,
+      existingTasks: tasks,
+    });
 
     const docRef = await addDoc(tasksRef, data);
     const newTask: SegmentTask = {
@@ -594,7 +518,11 @@ function useTasksState(): UseTasksReturn {
 
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
     const parentRef = doc(tasksRef);
-    const parentData = buildTaskDataPayload(parentInput);
+    const parentData = buildTaskDataPayload(parentInput, {
+      todayId,
+      autoCapitalizeTasks: settings.autoCapitalizeTasks,
+      existingTasks: tasks,
+    });
     const parentTask = { id: parentRef.id, ...parentData } as SegmentTask;
 
     const entries: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; task: SegmentTask }> = [
@@ -605,7 +533,12 @@ function useTasksState(): UseTasksReturn {
       const childRef = doc(tasksRef);
       const childData = buildTaskDataPayload(
         { ...subtaskInputs[index], parentTaskId: parentRef.id },
-        index,
+        {
+          todayId,
+          autoCapitalizeTasks: settings.autoCapitalizeTasks,
+          existingTasks: tasks,
+          fallbackOrder: index,
+        },
       );
       const childTask = { id: childRef.id, ...childData } as SegmentTask;
       childTasks.push(childTask);
@@ -1164,18 +1097,11 @@ function useTasksState(): UseTasksReturn {
     try {
       await purgeTrashedTask(uid, taskId, task.deletedAt);
       if (activeUid.current !== uid) return;
-      for (const stack of [undoStack, redoStack]) {
-        stack.current = stack.current.flatMap(action => {
-          const changes = action.changes.filter(change => change.id !== taskId);
-          return changes.length ? [{ ...action, changes }] : [];
-        });
-      }
-      setUndoCount(undoStack.current.length);
-      setRedoCount(redoStack.current.length);
+      purgeTaskFromHistory(taskId);
     } finally {
       purging.current.delete(taskId);
     }
-  }, [uid]);
+  }, [purgeTaskFromHistory, uid]);
 
   useEffect(() => {
     const policy = settings.trashRetention;
@@ -1286,7 +1212,12 @@ function useTasksState(): UseTasksReturn {
         segmentId: parent.segmentId,
         segmentName: parent.segmentName,
       },
-      nextOrder,
+      {
+        todayId,
+        autoCapitalizeTasks: settings.autoCapitalizeTasks,
+        existingTasks: tasks,
+        fallbackOrder: nextOrder,
+      },
     );
     if (targetItem.completed) {
       childPayload.status = 'finished';
@@ -1721,125 +1652,15 @@ function useTasksState(): UseTasksReturn {
     };
   }, [tasks, todayId, uid]);
 
-  // Automatically and idempotently migrate legacy inline `task.subtasks[]` checklist items
-  // into real 1-level linked SegmentTask children using deterministic IDs and create-if-missing transactions.
-  const migratingChecklistsRef = useRef<string | null>(null);
-  const skippedMigrationIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!uid || loading || activeUid.current !== uid) return;
-    const eligibleTasks = storedTasks.filter(
-      (task) => !skippedMigrationIdsRef.current.has(`${uid}:${task.id}`),
-    );
-    const hasLegacyChecklists = eligibleTasks.some(
-      (task) => !task.deletedAt && !task.purged && Array.isArray(task.subtasks) && task.subtasks.length > 0,
-    );
-    if (!hasLegacyChecklists) return;
-    const plan = buildInlineChecklistMigrationPlan(eligibleTasks);
-    if (!plan.creates.length && !plan.clearedSourceTaskIds.length) return;
-    const runKey = `${uid}:${plan.clearedSourceTaskIds.join(',')}:${plan.creates.length}`;
-    if (migratingChecklistsRef.current === runKey) return;
-    migratingChecklistsRef.current = runKey;
-
-    let cancelled = false;
-    const migrate = async () => {
-      try {
-        const nowIso = new Date().toISOString();
-        const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-        type Op =
-          | { kind: 'set'; id: string; data: Record<string, unknown>; task: SegmentTask }
-          | { kind: 'clear'; id: string };
-        const ops: Op[] = [];
-        const skippedSources = new Set<string>();
-
-        for (const item of plan.creates) {
-          try {
-            const payload = buildTaskDataPayload(item.payload, item.order);
-            if (item.completed) {
-              payload.status = 'finished';
-              payload.completedAt = nowIso;
-              payload.completionDates = [nowIso];
-            }
-            ops.push({ kind: 'set', id: item.id, data: payload, task: { id: item.id, ...payload } as SegmentTask });
-          } catch (err) {
-            skippedSources.add(item.parentTaskId);
-            const skipKey = `${uid}:${item.parentTaskId}`;
-            if (!skippedMigrationIdsRef.current.has(skipKey)) {
-              skippedMigrationIdsRef.current.add(skipKey);
-              reportNonFatal('useTasks.migrateInlineChecklists.invalidTask', err);
-            }
-          }
-        }
-        for (const sourceId of plan.clearedSourceTaskIds) {
-          if (skippedSources.has(sourceId)) continue;
-          ops.push({ kind: 'clear', id: sourceId });
-        }
-
-        const createdTasks: SegmentTask[] = [];
-        const clearedIds: string[] = [];
-
-        for (let offset = 0; offset < ops.length; offset += 100) {
-          if (cancelled || activeUid.current !== uid) return;
-          const chunk = ops.slice(offset, offset + 100);
-          await runLocalAccountTransaction(db, async (transaction) => {
-            const snaps = await Promise.all(chunk.map((op) => transaction.get(doc(tasksRef, op.id))));
-            if (cancelled || activeUid.current !== uid) return;
-            chunk.forEach((op, index) => {
-              const snap = snaps[index];
-              if (op.kind === 'set') {
-                // Create-if-missing prevents overwriting edits already made on another device.
-                if (!snap.exists()) {
-                  transaction.set(doc(tasksRef, op.id), op.data);
-                  createdTasks.push(op.task);
-                }
-              } else if (snap.exists()) {
-                const raw = snap.data() as { subtasks?: unknown } | undefined;
-                if (Array.isArray(raw?.subtasks) && raw.subtasks.length > 0) {
-                  transaction.update(doc(tasksRef, op.id), { subtasks: deleteField() });
-                }
-                clearedIds.push(op.id);
-              }
-            });
-          }, { workspaceUid: uid });
-        }
-
-        if (cancelled || activeUid.current !== uid) return;
-        const clearedSet = new Set(clearedIds);
-        if (createdTasks.length > 0 || clearedSet.size > 0) {
-          setTasks((prev) => {
-            const existingIds = new Set(prev.map((task) => task.id));
-            const additions = createdTasks.filter((task) => !existingIds.has(task.id));
-            const updated = [
-              ...additions,
-              ...prev.map((task) => {
-                if (!clearedSet.has(task.id)) return task;
-                const { subtasks: _cleared, ...rest } = task;
-                return rest as SegmentTask;
-              }),
-            ];
-            localCache.set(uid, 'segmentTasks', updated);
-            return updated;
-          });
-        }
-      } catch (err) {
-        if (migratingChecklistsRef.current === runKey) migratingChecklistsRef.current = null;
-        if (!isTransientNetworkError(err)) {
-          reportNonFatal('useTasks.migrateInlineChecklists', err);
-          console.warn('[useTasks] Could not migrate legacy inline checklists', err);
-        }
-      } finally {
-        if (cancelled && migratingChecklistsRef.current === runKey) {
-          migratingChecklistsRef.current = null;
-        }
-      }
-    };
-    void migrate();
-    return () => {
-      cancelled = true;
-      if (migratingChecklistsRef.current === runKey) {
-        migratingChecklistsRef.current = null;
-      }
-    };
-  }, [loading, storedTasks, uid]);
+  useTaskLegacyMigration({
+    uid,
+    loading,
+    storedTasks,
+    todayId,
+    autoCapitalizeTasks: settings.autoCapitalizeTasks,
+    activeUidRef: activeUid,
+    setTasks,
+  });
 
   const actionsRef = useRef<Record<string, unknown>>({});
   actionsRef.current = {
@@ -1890,9 +1711,6 @@ function useTasksState(): UseTasksReturn {
     deleteTaskTemplate,
   };
   const [getAction] = useState(() => createLatestActionMap(() => actionsRef.current));
-
-  const canUndoTaskAction = undoCount > 0;
-  const canRedoTaskAction = redoCount > 0;
 
   return useMemo(() => ({
     allTasks,

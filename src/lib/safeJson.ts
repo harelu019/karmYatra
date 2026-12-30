@@ -44,6 +44,15 @@ function resolveDefaultStorage(): StorageLike | null {
   }
 }
 
+/** Safely returns browser sessionStorage when accessible, or null in restricted contexts. */
+export function getSafeSessionStorage(): StorageLike | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads and safely parses a JSON record from storage without throwing in restricted environments. */
 export function readStorageJson<T>(
   key: string,

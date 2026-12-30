@@ -1,4 +1,4 @@
-import { Timestamp } from 'firebase/firestore';
+import { Timestamp } from '@/lib/dataStore';
 
 const BACKUP_TIMESTAMP_TAG = '__karmyatra_backup_timestamp_v1';
 type TimestampParts = { seconds: number; nanoseconds: number };

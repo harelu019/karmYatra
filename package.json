@@ -19,7 +19,7 @@
     "tauri:dev": "tauri dev --config src-tauri/tauri.conf.json",
     "tauri:build": "node scripts/tauri-package.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && eslint src",
+    "lint": "tsc --noEmit && eslint src --max-warnings=0",
     "test": "node scripts/test.mjs",
     "test:native": "node scripts/test-native.mjs",
     "version:sync": "node scripts/version-sync.mjs",

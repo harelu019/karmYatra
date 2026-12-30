@@ -10,6 +10,7 @@ import { deviceStateStorage, flushDeviceState } from "@/lib/storage/deviceState"
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
+import { safeJsonParse } from "@/lib/safeJson";
 import {
   CATEGORY_METADATA,
   DEFAULT_SETTINGS,
@@ -19,14 +20,7 @@ import {
 import { LuminaSettings, SettingsCategory } from "@/types/settings";
 import { toast } from "@/lib/toast";
 
-interface SettingsContextValue {
-  settings: LuminaSettings;
-  resolvedTheme: ThemeId;
-  systemTheme: ThemeFamily;
-  /** True only while no usable settings value exists. Defaults/cache are usable immediately. */
-  loading: boolean;
-  /** True while account settings still need server reconciliation. */
-  refreshing: boolean;
+export interface SettingsActionsValue {
   updateSetting: <K extends keyof LuminaSettings>(
     key: K,
     value: LuminaSettings[K]
@@ -42,7 +36,18 @@ interface SettingsContextValue {
   ) => Promise<{ success: boolean; message: string }>;
 }
 
+export interface SettingsContextValue extends SettingsActionsValue {
+  settings: LuminaSettings;
+  resolvedTheme: ThemeId;
+  systemTheme: ThemeFamily;
+  /** True only while no usable settings value exists. Defaults/cache are usable immediately. */
+  loading: boolean;
+  /** True while account settings still need server reconciliation. */
+  refreshing: boolean;
+}
+
 const SettingsContext = React.createContext<SettingsContextValue | null>(null);
+const SettingsActionsContext = React.createContext<SettingsActionsValue | null>(null);
 
 const DEVICE_SETTINGS_KEY = "karmyatra:device-settings:v1";
 const PERFORMANCE_MODE_KEY = "karmyatra:performance-mode:v1";
@@ -51,12 +56,8 @@ type DeviceSettings = Pick<LuminaSettings, typeof deviceSettingKeys[number]>;
 
 function readDeviceSettings(uid: string): Partial<DeviceSettings> {
   const result: Partial<DeviceSettings> = {};
-  let parsed: Record<string, unknown> = {};
-  try {
-    const raw = deviceStateStorage.getItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`);
-    const value: unknown = raw ? JSON.parse(raw) : null;
-    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
-  } catch { /* Continue reading independent per-device preferences below. */ }
+  const raw = deviceStateStorage.getItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`);
+  const parsed = safeJsonParse<Record<string, unknown>>(raw, { fallback: {}, scope: 'settings.readDevice' });
   for (const key of ["reduceMotion", "unloadInactiveTabs", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled", "zenBlackoutEnabled", "immersionFullscreen"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
@@ -244,7 +245,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, [uid, replaceSettings]);
 
-  const persist = async (nextSettings: LuminaSettings): Promise<boolean> => {
+  const persist = React.useCallback(async (nextSettings: LuminaSettings): Promise<boolean> => {
     // Motion and desktop behavior are per-device settings. Persist them before
     // any cloud round-trip so the chosen animation preference is available on
     // the next Tauri launch, including offline launches.
@@ -290,9 +291,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const result = saveQueue.current.then(work, work);
     saveQueue.current = result;
     return result;
-  };
+  }, [replaceSettings, uid]);
 
-  const mirrorUnifiedFields = (partial: Partial<LuminaSettings>): Partial<LuminaSettings> => {
+  const mirrorUnifiedFields = React.useCallback((partial: Partial<LuminaSettings>): Partial<LuminaSettings> => {
     const nextPatch: Partial<LuminaSettings> = { ...partial };
     if (partial.dayStartTime !== undefined && partial.sleepBlockEnd === undefined) {
       nextPatch.sleepBlockEnd = partial.dayStartTime;
@@ -310,9 +311,24 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       nextPatch.notificationsEnabled = partial.alertSystemNotification;
     }
     return nextPatch;
-  };
+  }, []);
 
-  const updateSetting = async <K extends keyof LuminaSettings>(
+  const undoLastChange = React.useCallback(async () => {
+    const last = undoStackRef.current.pop();
+    if (!last) {
+      toast.info("Nothing to undo");
+      return;
+    }
+    const next = sanitizeSettings({ ...settingsRef.current, ...last.prev });
+    if (!(await persist(next))) {
+      if (ownerRef.current === uid) undoStackRef.current.push(last);
+      return;
+    }
+    if (ownerRef.current !== uid) return;
+    toast.success(`Reverted ${last.label}`);
+  }, [persist, uid]);
+
+  const updateSetting = React.useCallback(async <K extends keyof LuminaSettings>(
     key: K,
     value: LuminaSettings[K]
   ) => {
@@ -326,113 +342,122 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       action: {
         label: "Undo",
         onClick: () => {
-          undoLastChange();
+          void undoLastChange();
         },
       },
       duration: 3500,
     });
-  };
+  }, [mirrorUnifiedFields, persist, uid, undoLastChange]);
 
-  const updateSettings = async (partial: Partial<LuminaSettings>) => {
-    const prevSubset: Partial<LuminaSettings> = {};
+  const updateSettings = React.useCallback(async (partial: Partial<LuminaSettings>) => {
+    const prevSubset: Record<string, unknown> = {};
     for (const k of Object.keys(partial) as (keyof LuminaSettings)[]) {
-      (prevSubset as any)[k] = settingsRef.current[k];
+      prevSubset[k as string] = settingsRef.current[k];
     }
     const next = sanitizeSettings({ ...settingsRef.current, ...mirrorUnifiedFields(partial) });
     if (await persist(next) && ownerRef.current === uid) {
-      undoStackRef.current.push({ prev: mirrorUnifiedFields(prevSubset), label: Object.keys(partial).join(", ") });
+      undoStackRef.current.push({ prev: mirrorUnifiedFields(prevSubset as Partial<LuminaSettings>), label: Object.keys(partial).join(", ") });
     }
-  };
+  }, [mirrorUnifiedFields, persist, uid]);
 
-  const resetSetting = async (key: keyof LuminaSettings) => {
+  const resetSetting = React.useCallback(async (key: keyof LuminaSettings) => {
     const def = SETTINGS_REGISTRY.find((d) => d.id === key);
     if (def) {
       await updateSetting(key, def.defaultValue);
     }
-  };
+  }, [updateSetting]);
 
-  const resetCategory = async (category: SettingsCategory) => {
+  const resetCategory = React.useCallback(async (category: SettingsCategory) => {
     const defs = SETTINGS_REGISTRY.filter((d) => d.category === category);
-    const updates: Partial<LuminaSettings> = {};
+    const updates: Record<string, unknown> = {};
     for (const d of defs) {
-      (updates as any)[d.id] = d.defaultValue;
+      updates[d.id] = d.defaultValue;
     }
     if (category === 'controlsIntegrations') updates.keyboardBindings = DEFAULT_SETTINGS.keyboardBindings;
     if (category === 'focusSound') updates.alertCategoryPolicies = {};
-    await updateSettings(updates);
+    await updateSettings(updates as Partial<LuminaSettings>);
     toast.success(`Reset ${CATEGORY_METADATA[category].label} to defaults`);
-  };
+  }, [updateSettings]);
 
-  const resetAllSettings = async () => {
+  const resetAllSettings = React.useCallback(async () => {
     const previous = settingsRef.current;
     if (!(await persist(DEFAULT_SETTINGS))) return;
     if (ownerRef.current !== uid) return;
     undoStackRef.current.push({ prev: previous, label: "all settings" });
     toast.success("All settings reset to defaults");
-  };
+  }, [persist, uid]);
 
-  const undoLastChange = async () => {
-    const last = undoStackRef.current.pop();
-    if (!last) {
-      toast.info("Nothing to undo");
-      return;
-    }
-    const next = sanitizeSettings({ ...settingsRef.current, ...last.prev });
-    if (!(await persist(next))) {
-      if (ownerRef.current === uid) undoStackRef.current.push(last);
-      return;
-    }
-    if (ownerRef.current !== uid) return;
-    toast.success(`Reverted ${last.label}`);
-  };
+  const exportSettings = React.useCallback((): string => {
+    return JSON.stringify(settingsRef.current, null, 2);
+  }, []);
 
-  const exportSettings = (): string => {
-    return JSON.stringify(settings, null, 2);
-  };
-
-  const importSettings = async (
+  const importSettings = React.useCallback(async (
     jsonStr: string
   ): Promise<{ success: boolean; message: string }> => {
     try {
-      const parsed = JSON.parse(jsonStr);
-      if (typeof parsed !== "object" || parsed === null) {
+      const parsed = safeJsonParse<Record<string, unknown> | null>(jsonStr, { fallback: null, scope: 'settings.import' });
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         return { success: false, message: "Invalid JSON format." };
       }
-      const cleaned = sanitizeSettings(parsed);
+      const cleaned = sanitizeSettings(parsed as Partial<LuminaSettings>);
       if (!(await persist(cleaned))) return { success: false, message: "Settings could not be saved." };
       return { success: true, message: "Settings imported successfully." };
-    } catch (e: any) {
-      return { success: false, message: e.message || "Failed to parse JSON." };
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Failed to parse JSON.";
+      return { success: false, message };
     }
-  };
+  }, [persist]);
+
+  const actionsValue = React.useMemo<SettingsActionsValue>(() => ({
+    updateSetting,
+    updateSettings,
+    resetSetting,
+    resetCategory,
+    resetAllSettings,
+    undoLastChange,
+    exportSettings,
+    importSettings,
+  }), [
+    updateSetting,
+    updateSettings,
+    resetSetting,
+    resetCategory,
+    resetAllSettings,
+    undoLastChange,
+    exportSettings,
+    importSettings,
+  ]);
+
+  const contextValue = React.useMemo<SettingsContextValue>(() => ({
+    settings,
+    resolvedTheme,
+    systemTheme,
+    loading,
+    refreshing,
+    ...actionsValue,
+  }), [settings, resolvedTheme, systemTheme, loading, refreshing, actionsValue]);
 
   return (
-    <SettingsContext.Provider
-      value={{
-        settings,
-        resolvedTheme,
-        systemTheme,
-        loading,
-        refreshing,
-        updateSetting,
-        updateSettings,
-        resetSetting,
-        resetCategory,
-        resetAllSettings,
-        undoLastChange,
-        exportSettings,
-        importSettings,
-      }}
-    >
-      {children}
-    </SettingsContext.Provider>
+    <SettingsActionsContext.Provider value={actionsValue}>
+      <SettingsContext.Provider value={contextValue}>
+        {children}
+      </SettingsContext.Provider>
+    </SettingsActionsContext.Provider>
   );
 }
 
-export function useSettings() {
+export function useSettings(): SettingsContextValue {
   const ctx = React.useContext(SettingsContext);
   if (!ctx) {
     throw new Error("useSettings must be used within a SettingsProvider");
+  }
+  return ctx;
+}
+
+export function useSettingsActions(): SettingsActionsValue {
+  const ctx = React.useContext(SettingsActionsContext);
+  if (!ctx) {
+    throw new Error("useSettingsActions must be used within a SettingsProvider");
   }
   return ctx;
 }

@@ -1,6 +1,5 @@
-import { Timestamp } from 'firebase/firestore';
 import type { CollectionReference, Query } from 'firebase/firestore';
-import { orderBy, query, where } from '@/lib/dataStore';
+import { orderBy, query, Timestamp, where } from '@/lib/dataStore';
 
 /**
  * Build bounded schedule queries for sessions starting in or just before a

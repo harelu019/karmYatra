@@ -1,4 +1,5 @@
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
+import { safeJsonParse } from '@/lib/safeJson';
 import type { ActiveChill, ChillAlertOptions, ChillOptions, ChillSession } from '../types/chill';
 
 export const MAX_CHILL_SECONDS = 24 * 60 * 60;
@@ -22,18 +23,16 @@ export function chillAlertId(uid: string, session: ActiveChill | null): string |
 
 export function readChillPreferences(raw: string | null): ChillOptions {
   const defaults: ChillOptions = { mode: 'count-up', durationSeconds: 600, chime: true, notification: false };
-  try {
-    const saved = JSON.parse(raw ?? 'null');
-    if (!saved || typeof saved !== 'object') return defaults;
-    return {
-      mode: saved.mode === 'countdown' ? 'countdown' : 'count-up',
-      durationSeconds: validChillDuration(saved.durationSeconds) ? saved.durationSeconds : defaults.durationSeconds,
-      ...(validChillDuration(saved.reminderSeconds) ? { reminderSeconds: saved.reminderSeconds } : {}),
-      chime: typeof saved.chime === 'boolean' ? saved.chime : defaults.chime,
-      notification: saved.notification === true,
-      ...(sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy }).breakCountdown } : {}),
-    };
-  } catch { return defaults; }
+  const saved = safeJsonParse<Record<string, unknown> | null>(raw, { fallback: null, scope: 'chill.readPreferences' });
+  if (!saved || typeof saved !== 'object') return defaults;
+  return {
+    mode: saved.mode === 'countdown' ? 'countdown' : 'count-up',
+    durationSeconds: validChillDuration(saved.durationSeconds as number) ? (saved.durationSeconds as number) : defaults.durationSeconds,
+    ...(validChillDuration(saved.reminderSeconds as number) ? { reminderSeconds: saved.reminderSeconds as number } : {}),
+    chime: typeof saved.chime === 'boolean' ? saved.chime : defaults.chime,
+    notification: saved.notification === true,
+    ...(sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy as any }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy as any }).breakCountdown } : {}),
+  };
 }
 
 export function configureChillAlert(session: ActiveChill, options: Partial<ChillAlertOptions>, now: number): ActiveChill {
@@ -109,21 +108,19 @@ export function finishStoredChill(
 
 export function readActiveChill(raw: string | null): ActiveChill | null {
   if (!raw) return null;
-  try {
-    const data: ActiveChill = JSON.parse(raw);
-    if (!data || typeof data.id !== 'string' || typeof data.startedAt !== 'number' || !Number.isFinite(new Date(data.startedAt).getTime()) || data.startedAt <= 0 ||
-        (data.mode !== 'count-up' && data.mode !== 'countdown') ||
-        (data.mode === 'countdown' && !validChillDuration(data.durationSeconds))) return null;
-    const { reminderSeconds, reminderAt, alertPolicy, ...saved } = data;
-    return {
-      ...saved, ...(sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown } : {}), notes: typeof data.notes === 'string' ? data.notes : '',
-      chime: data.chime === true, notification: data.notification === true,
-      ...(validChillDuration(reminderSeconds) ? { reminderSeconds } : {}),
-      ...(typeof reminderAt === 'number' && Number.isFinite(reminderAt) && reminderAt >= data.startedAt ? { reminderAt } : {}),
-      ...(typeof data.rating === 'number' && data.rating >= 1 && data.rating <= 5 ? { rating: data.rating } : {}),
-      ...(typeof data.ratingNote === 'string' ? { ratingNote: data.ratingNote } : {}),
-    };
-  } catch { return null; }
+  const data = safeJsonParse<ActiveChill | null>(raw, { fallback: null, scope: 'chill.readActiveChill' });
+  if (!data || typeof data.id !== 'string' || typeof data.startedAt !== 'number' || !Number.isFinite(new Date(data.startedAt).getTime()) || data.startedAt <= 0 ||
+      (data.mode !== 'count-up' && data.mode !== 'countdown') ||
+      (data.mode === 'countdown' && !validChillDuration(data.durationSeconds))) return null;
+  const { reminderSeconds, reminderAt, alertPolicy, ...saved } = data;
+  return {
+    ...saved, ...(sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown } : {}), notes: typeof data.notes === 'string' ? data.notes : '',
+    chime: data.chime === true, notification: data.notification === true,
+    ...(validChillDuration(reminderSeconds) ? { reminderSeconds } : {}),
+    ...(typeof reminderAt === 'number' && Number.isFinite(reminderAt) && reminderAt >= data.startedAt ? { reminderAt } : {}),
+    ...(typeof data.rating === 'number' && data.rating >= 1 && data.rating <= 5 ? { rating: data.rating } : {}),
+    ...(typeof data.ratingNote === 'string' ? { ratingNote: data.ratingNote } : {}),
+  };
 }
 
 export function validChillDuration(seconds: number | undefined): seconds is number {

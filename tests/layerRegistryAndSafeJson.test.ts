@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { APP_LAYERS, findLayerOrderViolations } from '../src/lib/layerRegistry';
 import {
@@ -26,6 +27,8 @@ test('APP_LAYERS maintains strict ascending order and matches live component z-i
   const syntaxGuide = readFileSync('src/components/ui/FloatingSyntaxGuide.tsx', 'utf8');
   const immersion = readFileSync('src/components/focus/ImmersionDialog.tsx', 'utf8');
   const alarm = readFileSync('src/components/alerts/AlarmPanel.tsx', 'utf8');
+  const command = readFileSync('src/components/ui/command.tsx', 'utf8');
+  const focusPicker = readFileSync('src/components/focus/FocusTaskPicker.tsx', 'utf8');
 
   assert.match(immersion, new RegExp(`z-\\[${APP_LAYERS.immersionBlackout}\\]`));
   assert.match(reminder, new RegExp(`z-\\[${APP_LAYERS.untrackedReminder}\\]`));
@@ -33,6 +36,45 @@ test('APP_LAYERS maintains strict ascending order and matches live component z-i
   assert.match(assign, new RegExp(`className="z-\\[${APP_LAYERS.assignUntrackedContent}\\]`));
   assert.match(syntaxGuide, new RegExp(`z-\\[${APP_LAYERS.floatingSyntaxGuide}\\]`));
   assert.match(alarm, new RegExp(`z-\\[${APP_LAYERS.alarmCenteredOverlay}\\]`));
+  assert.match(command, new RegExp(`z-\\[${APP_LAYERS.commandPaletteOverlay}\\]`));
+  assert.match(command, new RegExp(`z-\\[${APP_LAYERS.commandPaletteContent}\\]`));
+  assert.match(focusPicker, new RegExp(`z-\\[${APP_LAYERS.focusTaskPickerOverlay}\\]`));
+  assert.match(focusPicker, new RegExp(`z-\\[${APP_LAYERS.focusTaskPickerContent}\\]`));
+});
+
+test('every high-tier z-index (>=1000) in src components is registered in APP_LAYERS', () => {
+  const registeredValues = new Set<number>(Object.values(APP_LAYERS));
+
+  function getTsxFiles(dir: string): string[] {
+    const entries = readdirSync(dir);
+    const files: string[] = [];
+    for (const entry of entries) {
+      const fullPath = join(dir, entry);
+      const stat = statSync(fullPath);
+      if (stat.isDirectory()) {
+        files.push(...getTsxFiles(fullPath));
+      } else if (fullPath.endsWith('.tsx')) {
+        files.push(fullPath);
+      }
+    }
+    return files;
+  }
+
+  const tsxFiles = getTsxFiles('src');
+  const unregistered: Array<{ file: string; match: string; zValue: number }> = [];
+
+  for (const file of tsxFiles) {
+    const content = readFileSync(file, 'utf8');
+    const matches = content.matchAll(/z-\[(\d{4,})\]/g);
+    for (const match of matches) {
+      const zValue = Number.parseInt(match[1], 10);
+      if (zValue >= 1000 && !registeredValues.has(zValue)) {
+        unregistered.push({ file, match: match[0], zValue });
+      }
+    }
+  }
+
+  assert.deepEqual(unregistered, [], 'All component z-[>=1000] classes must be defined in APP_LAYERS');
 });
 
 test('safeJson and storage helpers recover cleanly from corrupt payloads and quota errors without leaking data', () => {

@@ -32,8 +32,8 @@ const CommandDialog = ({ children, title, shouldFilter, onOpenAutoFocus, onClose
   <Dialog {...props}>
     <DialogContent
       hideClose
-      className="z-[11501] max-w-[min(94vw,40rem)] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-0 shadow-2xl"
-      overlayClassName="z-[11500] bg-[var(--app-scrim-bg)]"
+      className="z-[10901] max-w-[min(94vw,40rem)] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-0 shadow-2xl"
+      overlayClassName="z-[10900] bg-[var(--app-scrim-bg)]"
       onOpenAutoFocus={onOpenAutoFocus}
       onCloseAutoFocus={onCloseAutoFocus}
     >

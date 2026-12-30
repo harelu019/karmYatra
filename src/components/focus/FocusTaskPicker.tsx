@@ -449,7 +449,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       </div>
     </div>
     <Dialog.Root open={open} onOpenChange={nextOpen => { if (!nextOpen) closePicker(); }}><Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/75" />
+      <Dialog.Overlay className="fixed inset-0 z-[10022] bg-black/75" />
       <Dialog.Content
         popupLayout="stage"
         data-popup-frame="true"
@@ -548,7 +548,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         }}
         // A stage is already the full-viewport centering wrapper (responsive-popup.css). Do not add left/top/translate
         // here: Tailwind v4 `translate` is not reset by the stage rule and pushed the picker off-screen.
-        className="pointer-events-none fixed inset-0 z-[10021] flex items-center justify-center overflow-y-auto overscroll-contain bg-transparent p-3 text-foreground shadow-none border-0 outline-none sm:p-5"
+        className="pointer-events-none fixed inset-0 z-[10023] flex items-center justify-center overflow-y-auto overscroll-contain bg-transparent p-3 text-foreground shadow-none border-0 outline-none sm:p-5"
       >
         {/* Bounded visual panel: owns the size and the picker + queue side-car layout. */}
         <div className="pointer-events-none my-auto flex max-h-[min(92dvh,800px)] w-[min(95vw,1080px)] flex-col items-stretch gap-3 lg:flex-row lg:items-start lg:justify-center lg:gap-4">
