@@ -306,7 +306,7 @@ export default function Login() {
       </div>
 
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/65 px-3 py-5 surface-tint sm:px-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthModalOpen(false); }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[var(--app-scrim-bg)] px-3 py-5 surface-tint sm:px-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthModalOpen(false); }}>
           <div className="pointer-events-none absolute inset-0 hidden overflow-hidden opacity-25 md:block" aria-hidden="true">
             <div className="mx-auto max-w-[1200px] px-20 pt-8"><div className="flex items-center gap-3"><span className="h-10 w-10 rounded-xl bg-primary" /><span className="font-serif text-2xl">karmyatra.</span></div><p className="mt-24 max-w-xl font-serif text-6xl leading-tight">Plan with intention.<br />Focus without noise.</p></div>
           </div>

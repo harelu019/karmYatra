@@ -36,7 +36,7 @@ export function BreakRatingModal({
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Overlay className="fixed inset-0 z-[11000] bg-[var(--app-scrim-bg)] surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content popupLayout="standard" className="z-[11001] max-w-md overflow-hidden rounded-2xl app-popup-surface outline-none">
           <div
             className="ui-enter-surface flex min-h-0 max-h-full flex-1 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl"

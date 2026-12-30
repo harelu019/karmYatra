@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { registerOpenDialog } from "@/hooks/useOpenDialog"
 import { useOverlayOrigin } from "./overlay-origin"
 import { useContextualDialog } from "./contextual-dialog"
+import { keepFloatingLayersInside } from "@/utils/floatingLayer"
 import type { VerticalPanelSide } from "@/utils/contextualPanelGeometry"
 
 const Dialog = DialogPrimitive.Root
@@ -23,7 +24,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "ui-scrim fixed inset-0 z-50 bg-black/80  ",
+      "ui-scrim fixed inset-0 z-50 bg-[var(--app-scrim-bg)]",
       className
     )}
     {...props}
@@ -42,7 +43,7 @@ const DialogContent = React.forwardRef<
     overlayClassName?: string
     hideClose?: boolean
   }
->(({ className, children, anchorElement, contextual, contextualSide, portalContainer, overlayClassName, hideClose, onCloseAutoFocus, ...props }, ref) => {
+>(({ className, children, anchorElement, contextual, contextualSide, portalContainer, overlayClassName, hideClose, onCloseAutoFocus, onPointerDownOutside, onFocusOutside, ...props }, ref) => {
   const centeredRef = useOverlayOrigin(ref, anchorElement)
   const contextualRef = useContextualDialog(ref, anchorElement, contextualSide)
   React.useEffect(() => registerOpenDialog(), [])
@@ -52,6 +53,14 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={contextual ? contextualRef : centeredRef}
       data-contextual-side={contextual ? (contextualSide ?? 'top') : undefined}
+      onPointerDownOutside={event => {
+        onPointerDownOutside?.(event)
+        if (!event.defaultPrevented) keepFloatingLayersInside(event)
+      }}
+      onFocusOutside={event => {
+        onFocusOutside?.(event)
+        if (!event.defaultPrevented) keepFloatingLayersInside(event)
+      }}
       onCloseAutoFocus={event => {
         onCloseAutoFocus?.(event)
         if (!event.defaultPrevented && anchorElement?.isConnected && anchorElement !== document.body) {

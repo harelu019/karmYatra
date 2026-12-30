@@ -300,7 +300,9 @@ test('effective recurrence treats stopped series and detached inbox copies as no
   };
   assert.equal(getEffectiveTaskRecurrence(stoppedOnStart), undefined);
   assert.equal(isActivelyRepeatingTask(stoppedOnStart), false);
-  assert.equal(isActivelyRepeatingTask({ ...root, isInbox: true }), false);
+  assert.equal(isActivelyRepeatingTask({ ...root, isInbox: true, dateId: 'inbox', recurrence: undefined }), false);
+  assert.equal(isActivelyRepeatingTask({ ...root, isInbox: true, dateId: 'inbox' }), true);
+  assert.deepEqual(projectRecurringTasks([{ ...root, isInbox: true, dateId: 'inbox' }], ['2026-11-04', '2026-11-05'], '2026-11-04'), []);
 
   const rootWithPurgedDates: SegmentTask = {
     ...root,

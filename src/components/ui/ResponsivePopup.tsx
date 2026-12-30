@@ -73,7 +73,7 @@ const Content = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content
             previous?.isConnected
             && previous !== document.body
             && !previous.matches(':disabled')
-            && previous.checkVisibility?.() !== false
+            && previous.checkVisibility?.({ visibilityProperty: true }) !== false
           ) {
             event.preventDefault();
             requestAnimationFrame(() => {

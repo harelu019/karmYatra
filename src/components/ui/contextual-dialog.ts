@@ -20,7 +20,9 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
     const position = () => {
       frame = 0;
       if (node.dataset.state !== 'open') return;
-      const rect = trigger?.isConnected && !clipped && trigger.checkVisibility?.() !== false
+      // Include visibilityProperty so anchors hidden via `visibility: hidden` (like the
+      // untracked reminder after opening its modal) fall back cleanly to viewport centering.
+      const rect = trigger?.isConnected && !clipped && trigger.checkVisibility?.({ visibilityProperty: true }) !== false
         ? trigger.getBoundingClientRect() : null;
       const width = viewport?.width ?? window.innerWidth;
       node.style.setProperty('--contextual-width', `${Math.max(1, width - (width < 640 ? 16 : 24))}px`);
@@ -36,6 +38,7 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
       node.dataset.contextualSide = geometry.side ?? preferredSide ?? 'center';
       node.style.setProperty('--contextual-left', `${geometry.left}px`);
       node.style.setProperty('--contextual-top', `${geometry.top}px`);
+      node.style.setProperty('--contextual-translate', '0px 0px');
       node.style.setProperty('--contextual-height', `${geometry.maxHeight}px`);
       node.style.setProperty('--contextual-marker', `${geometry.marker}px`);
     };

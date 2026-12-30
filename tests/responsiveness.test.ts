@@ -107,7 +107,7 @@ test('Mobile bottom navigation is solid opaque and Today banners stay compact wi
   assert.doesNotMatch(yesterday, /className="[^"]*\bmb-6\b/);
   assert.match(yesterday, /whitespace-nowrap/);
   assert.match(forgotten, /px-3 py-2 sm:gap-3 sm:px-4 sm:py-3/);
-  assert.match(challenges, /p-2\.5 sm:p-4/);
+  assert.match(challenges, /p-2\.5 [^"]*sm:p-4/);
 });
 
 test('Tasks SmartCapture uses full width on mobile so tokens never overlap action buttons', () => {

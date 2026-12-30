@@ -1,10 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { checkNpmLockManifestSync } from './version-sync-core.mjs';
 
 const pkgPath = 'package.json';
 const lockPath = 'package-lock.json';
 const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+if (!existsSync(lockPath)) {
+  console.error('Missing package-lock.json (required for reproducible npm ci installs).');
+  console.error('Fix: run "node scripts/auto-heal.mjs" or "npm install --package-lock-only" and commit package-lock.json.');
+  process.exit(1);
+}
 
 // Fail fast with an explicit diff when manifest dependencies drift from package-lock.json
 // instead of dumping npm ci's verbose usage screen.

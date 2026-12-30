@@ -1,0 +1,139 @@
+name: Auto-Heal Versions & Lockfiles
+
+on:
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-heal-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  auto-heal:
+    name: Check & heal version/lockfile drift
+    runs-on: ubuntu-latest
+    # Loop guards: never re-run on bot commits or commits tagged [skip ci].
+    if: >-
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      github.actor != 'github-actions[bot]'
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Check whether Cargo.lock resolution is needed
+        id: cargo_check
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          NEEDS_CARGO="false"
+          if [ ! -f "src-tauri/Cargo.lock" ]; then
+            echo "src-tauri/Cargo.lock is missing; will install Rust toolchain to generate it."
+            NEEDS_CARGO="true"
+          elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            NEEDS_CARGO="true"
+          elif git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" | grep -qE '^src-tauri/(Cargo\.toml|Cargo\.lock)$'; then
+            echo "Cargo manifest changed; will verify/repair src-tauri/Cargo.lock."
+            NEEDS_CARGO="true"
+          fi
+          echo "needs_cargo=${NEEDS_CARGO}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Rust toolchain (only when Cargo.lock needs generation/check)
+        if: steps.cargo_check.outputs.needs_cargo == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run deterministic auto-healer
+        run: |
+          if [ "${{ steps.cargo_check.outputs.needs_cargo }}" = "true" ]; then
+            node scripts/auto-heal.mjs
+          else
+            node scripts/auto-heal.mjs --skip-cargo
+          fi
+
+      - name: Commit and push allow-listed fixes (with PR fallback)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # Stage ONLY allow-listed manifest, packaging, and lockfile paths.
+          ALLOW_LIST=(
+            "package-lock.json"
+            "src-tauri/tauri.conf.json"
+            "src-tauri/Cargo.toml"
+            "src-tauri/Cargo.lock"
+            "packaging/arch/PKGBUILD"
+            "packaging/arch/.SRCINFO"
+          )
+
+          CHANGED=0
+          for path in "${ALLOW_LIST[@]}"; do
+            if [ -e "$path" ] && [ -n "$(git status --porcelain -- "$path")" ]; then
+              git add -- "$path"
+              CHANGED=1
+            fi
+          done
+
+          if [ "$CHANGED" -eq 0 ]; then
+            echo "No version or lockfile repairs needed."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(sync): auto-heal versions and lockfiles [skip ci]"
+
+          # Try direct push with rebase retries for concurrent pushes.
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${BASE_BRANCH}"; then
+              echo "Pushed auto-heal commit directly to ${BASE_BRANCH}."
+              exit 0
+            fi
+            echo "Direct push attempt ${attempt} failed; checking if branch advanced..."
+            if ! git pull --rebase origin "${BASE_BRANCH}"; then
+              echo "Rebase failed; falling back to repair pull request."
+              git rebase --abort || true
+              break
+            fi
+          done
+
+          # Branch protection fallback: push/update one reusable repair branch and PR.
+          PR_BRANCH="auto-heal/${BASE_BRANCH//\//-}"
+          git push --force-with-lease origin "HEAD:${PR_BRANCH}"
+
+          EXISTING_PR="$(gh pr list --base "${BASE_BRANCH}" --head "${PR_BRANCH}" --state open --json number --jq '.[0].number' || true)"
+          if [ -n "${EXISTING_PR}" ]; then
+            gh pr edit "${EXISTING_PR}" \
+              --title "chore(sync): auto-heal versions and lockfiles (${BASE_BRANCH})" \
+              --body "Automated version and lockfile repair triggered by push to \`${BASE_BRANCH}\`. Direct push was blocked (likely branch protection). Merging this PR keeps manifests, lockfiles, and packaging metadata in sync."
+            echo "Updated existing repair PR #${EXISTING_PR}."
+          else
+            gh pr create \
+              --base "${BASE_BRANCH}" \
+              --head "${PR_BRANCH}" \
+              --title "chore(sync): auto-heal versions and lockfiles (${BASE_BRANCH})" \
+              --body "Automated version and lockfile repair triggered by push to \`${BASE_BRANCH}\`. Direct push was blocked (likely branch protection). Merging this PR keeps manifests, lockfiles, and packaging metadata in sync."
+            echo "Created repair PR from ${PR_BRANCH} -> ${BASE_BRANCH}."
+          fi
+
+      - name: Check CHANGELOG.md release notes for current version (advisory)
+        if: always() && steps.cargo_check.outcome != 'failure'
+        run: |
+          if ! node scripts/release-notes.mjs --check; then
+            echo "::warning title=Missing CHANGELOG entry::Add release notes for the current package.json version in CHANGELOG.md before publishing a desktop release."
+          fi

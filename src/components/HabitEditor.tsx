@@ -179,7 +179,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
         }}
       >
         <ResponsivePopup.Portal>
-          <ResponsivePopup.Overlay className="ui-enter-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+          <ResponsivePopup.Overlay className="ui-enter-fade fixed inset-0 z-50 bg-[var(--app-scrim-bg)] surface-tint" />
           <ResponsivePopup.Content
             popupLayout="stage"
             aria-label={`Edit ${habit.name}`}
@@ -475,7 +475,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
         }}
       >
         <ResponsivePopup.Portal>
-          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/70 surface-tint" />
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-[var(--app-scrim-bg)] surface-tint" />
           <ResponsivePopup.Content
             popupLayout="stage"
             role="alertdialog"

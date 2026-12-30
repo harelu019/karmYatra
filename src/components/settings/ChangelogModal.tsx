@@ -32,7 +32,7 @@ export default function ChangelogModal({ open, onOpenChange }: ChangelogModalPro
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[10025] bg-black/70" />
+        <Dialog.Overlay className="fixed inset-0 z-[10025] bg-[var(--app-scrim-bg)]" />
         <Dialog.Content
           popupLayout="standard"
           className="z-[10026] max-w-[38rem] overflow-hidden app-popup-surface rounded-[24px] border border-border/80 text-foreground shadow-2xl"

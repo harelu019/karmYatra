@@ -52,11 +52,11 @@ html:is(.reduce-motion, .performance-mode) :is(.ky-overlay, .ui-scrim, .ui-sheet
 @media (prefers-reduced-motion: reduce) { .ky-overlay { animation: none !important; } }
 
 .ui-dialog.ky-overlay[data-contextual-side] {
-  left: var(--contextual-left);
-  top: var(--contextual-top);
-  translate: none;
-  max-width: min(var(--contextual-width), var(--contextual-max-width, 32rem));
-  max-height: var(--contextual-height);
+  left: var(--contextual-left, 50%);
+  top: var(--contextual-top, 50%);
+  translate: var(--contextual-translate, -50% -50%);
+  max-width: min(var(--contextual-width, calc(100vw - 24px)), var(--contextual-max-width, 32rem));
+  max-height: var(--contextual-height, calc(100dvh - 24px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }

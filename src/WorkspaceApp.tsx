@@ -122,11 +122,9 @@ function WorkspaceBackgroundHosts() {
           <Suspense fallback={null}>
             <LazyAlarmPanel />
           </Suspense>
-          {settings.untrackedReminderEnabled && (
-            <Suspense fallback={null}>
-              <LazyUntrackedTimeReminder />
-            </Suspense>
-          )}
+          <Suspense fallback={null}>
+            <LazyUntrackedTimeReminder />
+          </Suspense>
           {settings.showFloatingFocusStarter && (
             <Suspense fallback={null}>
               <LazyGlobalFloatingTimer />
@@ -462,6 +460,7 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
 
   const handleOpenQuickAdd = (initialText?: string) => {
     setQuickAddInitialText(initialText || "");
+    setQuickAddDateId(undefined);
     setQuickAddOpen(true);
   };
 

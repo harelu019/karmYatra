@@ -41,7 +41,7 @@ export function FocusRatingModal({
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Overlay className="fixed inset-0 z-[11000] bg-[var(--app-scrim-bg)] surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content popupLayout="standard" onOpenAutoFocus={() => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }} onCloseAutoFocus={event => {

@@ -89,7 +89,7 @@ test('reconcileNpmLockRootVersion updates root versions only and preserves line 
   assert.equal(JSON.parse(manifest.nextText).version, '1.19.31');
 });
 
-test('GitHub workflows target Node.js 24 runtime/actions and run root-only lockfile drift guard', () => {
+test('GitHub workflows target Node.js 24 runtime/actions, avoid brittle cache: npm, and run root-only lockfile drift guard', () => {
   for (const workflowPath of ['.github/workflows/verify-platforms.yml', '.github/workflows/release.yml']) {
     const content = readFileSync(workflowPath, 'utf8');
     assert.doesNotMatch(content, /actions\/checkout@v4\b/, `${workflowPath} must not use deprecated checkout@v4`);
@@ -98,11 +98,16 @@ test('GitHub workflows target Node.js 24 runtime/actions and run root-only lockf
     assert.match(content, /actions\/checkout@v6\b/);
     assert.match(content, /actions\/setup-node@v6\b/);
     assert.match(content, /node-version:\s*'24'/);
+    // Unconditional `cache: npm` fails before ci-install.mjs when package-lock.json is missing.
+    assert.doesNotMatch(content, /^\s*cache:\s*npm\s*$/m, `${workflowPath} must guard npm caching on lockfile existence`);
+    assert.match(content, /hashFiles\('package-lock\.json'\)\s*!=\s*''/);
+    assert.match(content, /node scripts\/version-sync\.mjs --sync-lockfiles/);
     if (workflowPath.endsWith('verify-platforms.yml')) {
       assert.match(content, /npm run version:check/);
       assert.doesNotMatch(content, /npm ci \|\| npm install/);
     } else {
-      assert.match(content, /node scripts\/version-sync\.mjs --sync-lockfiles/);
+      assert.match(content, /node scripts\/arch-pkgbuild\.mjs --check/);
+      assert.match(content, /Missing CHANGELOG entry/);
     }
     assert.match(content, /node scripts\/ci-install\.mjs/);
   }
@@ -150,4 +155,41 @@ test('checkNpmLockManifestSync catches missing, extra, changed specs, and overri
   assert.ok(issues.some((m) => m.includes('dependencies.axios')));
   assert.ok(issues.some((m) => m.includes('overrides')));
 });
+
+test('auto-heal workflow enforces Node 24, conditional Cargo.lock healing, loop guards, allow-listed staging, and PR fallback', () => {
+  const autoHeal = readFileSync('.github/workflows/auto-heal.yml', 'utf8');
+  assert.doesNotMatch(autoHeal, /actions\/checkout@v4\b/);
+  assert.doesNotMatch(autoHeal, /actions\/setup-node@v4\b/);
+  assert.match(autoHeal, /actions\/checkout@v6\b/);
+  assert.match(autoHeal, /actions\/setup-node@v6\b/);
+  assert.match(autoHeal, /node-version:\s*'24'/);
+  assert.match(autoHeal, /dtolnay\/rust-toolchain@stable/);
+  assert.match(autoHeal, /if:\s*steps\.cargo_check\.outputs\.needs_cargo == 'true'/);
+  assert.match(autoHeal, /--skip-cargo/);
+  assert.match(autoHeal, /\[skip ci\]/);
+  assert.match(autoHeal, /github-actions\[bot\]/);
+  assert.match(autoHeal, /node scripts\/auto-heal\.mjs/);
+  assert.match(autoHeal, /ALLOW_LIST=/);
+  assert.doesNotMatch(autoHeal, /git add -A|git add \./);
+  assert.match(autoHeal, /gh pr create/);
+  assert.match(autoHeal, /gh pr edit/);
+  assert.match(autoHeal, /scripts\/release-notes\.mjs --check/);
+});
+
+test('ci-install and auto-heal scripts cover missing lockfiles, Cargo.lock resolution, and Arch packaging checks', () => {
+  const ciInstall = readFileSync('scripts/ci-install.mjs', 'utf8');
+  assert.match(ciInstall, /existsSync\(lockPath\)/);
+  assert.match(ciInstall, /Missing package-lock\.json/);
+  assert.match(ciInstall, /auto-heal\.mjs/);
+
+  const healer = readFileSync('scripts/auto-heal.mjs', 'utf8');
+  assert.match(healer, /--package-lock-only/);
+  assert.match(healer, /--skip-cargo/);
+  assert.match(healer, /generate-lockfile/);
+  assert.match(healer, /metadata[\s\S]*--locked/);
+  assert.match(healer, /scripts\/version-sync\.mjs/);
+  assert.match(healer, /scripts\/arch-pkgbuild\.mjs/);
+  assert.match(healer, /--check/);
+});
+
 

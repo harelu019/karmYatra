@@ -1079,7 +1079,7 @@ export function AnalysisPromptModal({
       }}
     >
       <ResponsivePopup.Portal>
-        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint" />
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-[var(--app-scrim-bg)] surface-tint" />
         <ResponsivePopup.Content
           popupLayout="stage"
           aria-describedby={undefined}

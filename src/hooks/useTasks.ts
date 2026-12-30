@@ -498,7 +498,8 @@ function useTasksState(): UseTasksReturn {
     taskEditFields({ dueDate: task.dueDate, scheduledTime: isInbox ? undefined : task.scheduledTime }, false);
     const isSubtask = Boolean(task.parentTaskId);
     // Subtasks strictly mirror their parent task's repeat schedule and never store independent recurrence rules.
-    const recurrence = !isInbox && !isSubtask && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
+    // Root Inbox tasks keep their recurrence rule so users can jot repeating items down before choosing a start date.
+    const recurrence = !isSubtask && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
     const computedOrder = typeof task.order === 'number'
       ? task.order
       : typeof fallbackOrder === 'number'
@@ -548,6 +549,11 @@ function useTasksState(): UseTasksReturn {
   const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
+    // Materialize a projected repeating occurrence parent so linked subtasks never become orphans in allTasks/Tasks List.
+    let materializedParent: SegmentTask | undefined;
+    if (task.parentTaskId && getProjectedTaskKey(task.parentTaskId) && !latestTasks.current.some((item) => item.id === task.parentTaskId)) {
+      materializedParent = await persistProjectedTask(commandContext, task.parentTaskId);
+    }
     const data = buildTaskDataPayload(task);
 
     const docRef = await addDoc(tasksRef, data);
@@ -557,9 +563,14 @@ function useTasksState(): UseTasksReturn {
     } as SegmentTask;
 
     setTasks((prev) => {
-      if (prev.some((existing) => existing.id === newTask.id)) return prev;
-      const updated = [newTask, ...prev];
-      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      let updated = prev;
+      if (materializedParent && !updated.some((existing) => existing.id === materializedParent!.id)) {
+        updated = [materializedParent, ...updated];
+      }
+      if (!updated.some((existing) => existing.id === newTask.id)) {
+        updated = [newTask, ...updated];
+      }
+      if (updated !== prev && uid) localCache.set(uid, 'segmentTasks', updated);
       return updated;
     });
 
@@ -923,6 +934,15 @@ function useTasksState(): UseTasksReturn {
     const parent = getTaskById(parentId);
     const child = getTaskById(childId);
     if (!parent || !child || !canAcceptDirectSubtask(parent) || child.deletedAt) return false;
+    // Materialize a projected repeating parent occurrence first so the nested child always points to a saved parent document.
+    let materializedParent: SegmentTask | undefined;
+    if (getProjectedTaskKey(parentId) && !latestTasks.current.some((item) => item.id === parentId)) {
+      materializedParent = await persistProjectedTask(commandContext, parentId);
+    }
+    const childProjection = getProjectedTaskKey(childId);
+    const sourceRootId = childProjection && childProjection.seriesId !== parentId && childProjection.seriesId !== childId
+      ? childProjection.seriesId
+      : undefined;
     // Flatten any existing children of `childId` onto `parentId` in the same undoable batch so nothing stays buried.
     const grandChildIds = latestTasks.current
       .filter((item) => !item.deletedAt && item.parentTaskId === childId && item.id !== parentId && item.id !== childId)
@@ -931,7 +951,7 @@ function useTasksState(): UseTasksReturn {
       && (child.isInbox || child.dateId !== parent.dateId);
     const action = await commitTaskChanges(
       commandContext,
-      [childId, parentId, ...grandChildIds],
+      [childId, parentId, ...grandChildIds, ...(sourceRootId ? [sourceRootId] : [])],
       'Added task as subtask',
       async (current, _now, transaction) => {
         const currentParent = current.find((item) => item.id === parentId);
@@ -970,10 +990,31 @@ function useTasksState(): UseTasksReturn {
             : {};
           patchMap.set(grandChild.id, { ...grandChildMovePatch, ...clearedRecurrence, parentTaskId: parentId, estimateMode: undefined });
         }
+        // Record the detached occurrence slot on its source series root so undo restores both atomically and no ghost respawns.
+        if (sourceRootId && childProjection) {
+          const sourceRoot = current.find((item) => item.id === sourceRootId);
+          if (sourceRoot) {
+            const existingPurged = sourceRoot.recurrencePurgedDates ?? [];
+            if (!existingPurged.includes(childProjection.dateId)) {
+              patchMap.set(sourceRoot.id, {
+                ...patchMap.get(sourceRoot.id),
+                recurrencePurgedDates: [...existingPurged, childProjection.dateId].sort(),
+              });
+            }
+          }
+        }
         return patchMap;
       },
-      { captureOccurrenceEdits: true, skipUnavailable: grandChildIds.length > 0 },
+      { captureOccurrenceEdits: false, skipUnavailable: grandChildIds.length > 0 || Boolean(sourceRootId) },
     );
+    if (materializedParent) {
+      setTasks((prev) => {
+        if (prev.some((existing) => existing.id === materializedParent!.id)) return prev;
+        const updated = [materializedParent!, ...prev];
+        if (uid) localCache.set(uid, 'segmentTasks', updated);
+        return updated;
+      });
+    }
     rememberUndo(action);
     return action.changes.length > 0;
   };

@@ -65,7 +65,7 @@ export function GlobalQuickAddModal({
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
-      <Dialog.Overlay className="capture-dialog-shade fixed inset-0 z-[10030] bg-black/65" />
+      <Dialog.Overlay className="capture-dialog-shade fixed inset-0 z-[10030] bg-[var(--app-scrim-bg)]" />
       <Dialog.Content popupLayout="wide" returnFocusTo={opener.current} onKeyDown={event => {
         if (event.defaultPrevented || event.repeat || isTypingTarget(event.target) || !settings.enableShortcuts) return;
         if ((event.target as HTMLElement).closest('[role="dialog"]') !== event.currentTarget) return;

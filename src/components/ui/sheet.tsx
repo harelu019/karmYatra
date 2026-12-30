@@ -6,6 +6,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { keepFloatingLayersInside } from "@/utils/floatingLayer"
 
 const Sheet = SheetPrimitive.Root
 
@@ -21,7 +22,7 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     className={cn(
-      "ui-scrim fixed inset-0 z-50 bg-black/80",
+      "ui-scrim fixed inset-0 z-50 bg-[var(--app-scrim-bg)]",
       className
     )}
     {...props}
@@ -56,12 +57,20 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => (
+>(({ side = "right", className, children, onPointerDownOutside, onFocusOutside, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay />
     <SheetPrimitive.Content
       ref={ref}
       data-side={side}
+      onPointerDownOutside={event => {
+        onPointerDownOutside?.(event)
+        if (!event.defaultPrevented) keepFloatingLayersInside(event)
+      }}
+      onFocusOutside={event => {
+        onFocusOutside?.(event)
+        if (!event.defaultPrevented) keepFloatingLayersInside(event)
+      }}
       className={cn("app-popup-surface", sheetVariants({ side }), className)}
       {...props}
     >

@@ -27,7 +27,12 @@ function ensureObserver() {
   bodyObserver = new MutationObserver(() => {
     if (registeredOpenCount === 0) refreshFallback();
   });
-  bodyObserver.observe(document.body, { childList: true });
+  bodyObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-state', 'hidden', 'inert', 'role'],
+  });
   fallbackHasDialog = document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
 }
 

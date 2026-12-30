@@ -10,12 +10,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useTasks } from '@/hooks/useTasks';
 import type { SegmentTask, TaskRecurrence } from '@/types/tasks';
-import { parseLocalDateId } from '@/utils/localDate';
+import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
 import {
-  getOccurrenceDate, getRecurrenceLabel, getRecurringSeriesHistory, getRecurringSeriesPreview,
-  getRecurringSeriesSummaries, previewRecurringSeriesChange, type RecurringSeriesHistoryItem,
+  getEffectiveTaskRecurrence, getOccurrenceDate, getRecurrenceLabel, getRecurringSeriesHistory, getRecurringSeriesPreview,
+  getRecurringSeriesSummaries, getUnscheduledRepeatingTasks, previewRecurringSeriesChange, type RecurringSeriesHistoryItem,
   type RecurringSeriesOccurrence, type RecurringSeriesSummary,
 } from '@/utils/taskRecurrence';
+import { addDays } from 'date-fns';
+import { toast } from '@/lib/toast';
 
 interface RecurringTaskListProps {
   storedTasks: SegmentTask[];
@@ -326,22 +328,45 @@ function SeriesActionDialog({ action, open, storedTasks, todayId, onClose, fallb
 
 export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, onOpenDate }: RecurringTaskListProps) {
   const { categories } = useCategories();
+  const { moveTaskDate } = useTasks();
   const categoryById = useMemo(() => new Map(categories.map(category => [category.id, category])), [categories]);
   const [expanded, setExpanded] = useState<string>();
   const [activeLimit, setActiveLimit] = useState(seriesPageSize);
   const [endedLimit, setEndedLimit] = useState(seriesPageSize);
   const [endedVisible, setEndedVisible] = useState(false);
+  const [promotingId, setPromotingId] = useState<string>();
   const [action, setAction] = useState<SeriesAction>();
   const renderedAction = useExitRetainedValue(action);
   const heading = useRef<HTMLHeadingElement>(null);
   const endedHeading = useId();
   const summaries = useMemo(() => getRecurringSeriesSummaries(storedTasks, todayId), [storedTasks, todayId]);
+  const waitingItems = useMemo(() => {
+    const items = getUnscheduledRepeatingTasks(storedTasks);
+    return filter ? items.filter(filter) : items;
+  }, [storedTasks, filter]);
+  const tomorrowId = useMemo(() => {
+    const parsed = parseLocalDateId(todayId);
+    return parsed ? toLocalDateId(addDays(parsed, 1)) : todayId;
+  }, [todayId]);
   const active: RecurringSeriesSummary[] = [];
   const ended: RecurringSeriesSummary[] = [];
   for (const series of summaries) {
     if (filter && !filter(series.root)) continue;
     if (series.ended) ended.push(series);
     else active.push(series);
+  }
+
+  async function startOnDate(task: SegmentTask, dateId: string) {
+    if (promotingId) return;
+    setPromotingId(task.id);
+    try {
+      await moveTaskDate(task.id, dateId);
+      toast.success(`Scheduled “${task.title}” starting ${displayDate(dateId, todayId)}.`);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not schedule this repeating task.');
+    } finally {
+      setPromotingId(undefined);
+    }
   }
 
   const renderRows = (rows: RecurringSeriesSummary[], limit: number) => <ul className="tasks-rows">
@@ -356,6 +381,38 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
       {active.length > 0 ? renderRows(active, activeLimit) : <p className="rounded-2xl border border-dashed border-border/60 px-4 py-6 text-sm text-muted-foreground">No active repeat series{filter ? ' match your filters' : ''}.</p>}
       {activeLimit < active.length && <Button type="button" variant="outline" size="sm" onClick={() => setActiveLimit((count) => count + seriesPageSize)}>Load more active series</Button>}
     </section>
+    {waitingItems.length > 0 && <section className="tasks-section" aria-label="Unscheduled repeating tasks">
+      <h2 className="tasks-section-heading">Waiting for start date <span className="tasks-section-count">{waitingItems.length}</span></h2>
+      <ul className="tasks-rows">
+        {waitingItems.map((task) => {
+          const rule = getEffectiveTaskRecurrence(task);
+          const category = categoryById.get(task.categoryId ?? '');
+          const isDone = task.status === 'finished';
+          const targetDateId = isDone ? tomorrowId : todayId;
+          return <li key={task.id} className="tasks-series">
+            <div className="tasks-row app-row flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Repeat className="h-3.5 w-3.5" aria-hidden="true" /></span>
+                <div className="min-w-0 flex-1">
+                  <button type="button" onClick={() => onOpenTask(task.id, 'inbox')} className={`tasks-row-title task-title block max-w-full truncate text-left hover:text-primary ${isDone ? 'text-muted-foreground line-through' : ''}`}>{task.title}</button>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                    {category && <span className="inline-flex items-center gap-1 font-semibold"><span className="size-1.5 rounded-full" style={{ backgroundColor: category.color }} />{category.name}</span>}
+                    {rule && <span>{getRecurrenceLabel(rule)}</span>}
+                    <span>No start date{isDone ? ' · Checked off' : ''}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button type="button" variant="outline" size="sm" disabled={promotingId === task.id} onClick={() => void startOnDate(task, targetDateId)}>
+                  {promotingId === task.id ? 'Scheduling…' : isDone ? 'Start tomorrow' : 'Start today'}
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => onOpenTask(task.id, 'inbox')}>Open</Button>
+              </div>
+            </div>
+          </li>;
+        })}
+      </ul>
+    </section>}
     {ended.length > 0 && <Collapsible asChild open={endedVisible} onOpenChange={setEndedVisible}><section className="tasks-section">
       <CollapsibleTrigger asChild><Button type="button" className="tasks-section-heading tasks-section-trigger" variant="ghost" size="sm" aria-expanded={endedVisible} aria-controls={endedVisible ? endedHeading : undefined}>
         <ChevronDown aria-hidden="true" className={`tasks-series-chevron size-4 ${endedVisible ? '' : '-rotate-90'}`} />Ended series <span className="tasks-section-count">{ended.length}</span>

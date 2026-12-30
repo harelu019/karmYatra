@@ -267,6 +267,10 @@ export function TaskRowBody({
           {task.priority === 2 && <span className="shrink-0 whitespace-nowrap rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-800 dark:text-amber-300">P2 Med</span>}
           {task.priority === 3 && <span className="shrink-0 whitespace-nowrap rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-bold text-sky-800 dark:text-sky-300">P3 Low</span>}
           {metadata}
+          {(task.isInbox || !task.dateId || task.dateId === 'inbox') && (() => {
+            const rec = getEffectiveTaskRecurrence(task);
+            return rec ? <span className="shrink-0 whitespace-nowrap text-primary/85">{getRecurrenceLabel(rec)} · No start date</span> : null;
+          })()}
           {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5 shrink-0" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}
           {goal && <span className="inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-800 dark:text-violet-300" title={goal.title}><Target className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{goal.title}</span></span>}
         </div>
@@ -402,7 +406,7 @@ export function TaskRowBody({
                         data-subtask-drag-id={child.id}
                         data-subtask-parent-id={task.id}
                         data-reorder-label={child.title}
-                        className="flex flex-col rounded-lg border border-border/50 bg-background/70 px-1.5 py-1.5 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06] sm:rounded-xl sm:px-2.5 sm:py-2"
+                        className="flex flex-col rounded-lg border border-border/50 bg-[var(--app-subtask-fill)] px-1.5 py-1.5 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06] sm:rounded-xl sm:px-2.5 sm:py-2"
                       >
                         <div className="grid min-h-[1.75rem] w-full min-w-0 grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-0.5 sm:min-h-[2.25rem] sm:grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] sm:gap-x-2 sm:gap-y-1">
                           {/* Subtask extra #1: dedicated drag/reorder handle scoped strictly to siblings */}
@@ -588,7 +592,7 @@ export function TaskRowBody({
                       data-checklist-drag-id={item.id}
                       data-subtask-parent-id={task.id}
                       data-reorder-label={item.title}
-                      className="flex min-h-[2.375rem] items-center gap-2 rounded-xl border border-border/50 bg-background/70 px-2 py-1.5 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06] sm:min-h-[2.75rem] sm:gap-2.5 sm:px-2.5 sm:py-2"
+                      className="flex min-h-[2.375rem] items-center gap-2 rounded-xl border border-border/50 bg-[var(--app-subtask-fill)] px-2 py-1.5 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06] sm:min-h-[2.75rem] sm:gap-2.5 sm:px-2.5 sm:py-2"
                     >
                       <span
                         data-subtask-reorder-handle

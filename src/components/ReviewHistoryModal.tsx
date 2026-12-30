@@ -40,7 +40,7 @@ export function ReviewHistoryModal({
       }}
     >
       <ResponsivePopup.Portal>
-        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/75 surface-tint" />
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-[var(--app-scrim-bg)] surface-tint" />
         <ResponsivePopup.Content
           popupLayout="stage"
           aria-describedby={undefined}

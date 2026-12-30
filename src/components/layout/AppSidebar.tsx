@@ -433,12 +433,12 @@ export function AppSidebar({
       {/* Mobile Backdrop & Drawer */}
       <CssPresence open={isMobileOpen}>
         {(state) => (
-          <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div data-popup-frame="true" className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
             {/* Backdrop */}
             <div
               data-state={state}
               onClick={onMobileClose}
-              className="ui-presence-fade fixed inset-0 bg-black/75"
+              className="ui-presence-fade fixed inset-0 bg-[var(--app-scrim-bg)]"
             />
             {/* Drawer */}
             <div

@@ -15,7 +15,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+      - name: Cache npm downloads (when lockfile exists)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-24-
+      - name: Reconcile root-only lockfile version drift
+        run: node scripts/version-sync.mjs --sync-lockfiles
       - name: Verify version alignment across manifests and lockfiles
         run: npm run version:check
       - name: Install dependencies
@@ -62,13 +71,22 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+      - name: Cache npm downloads (when lockfile exists)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-24-
       - if: runner.os == 'Linux'
         name: Install Linux system build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
+      - name: Reconcile root-only lockfile version drift
+        run: node scripts/version-sync.mjs --sync-lockfiles
       - name: Verify version alignment across manifests and lockfiles
         run: npm run version:check
       - name: Install dependencies

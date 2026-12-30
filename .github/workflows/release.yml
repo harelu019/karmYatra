@@ -29,7 +29,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+      - name: Cache npm downloads (when lockfile exists)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-24-
       - name: Validate release metadata and signing configuration
         id: meta
         env:
@@ -64,6 +71,8 @@ jobs:
           '
       - name: Reconcile root-only lockfile version drift
         run: node scripts/version-sync.mjs --sync-lockfiles
+      - name: Verify Arch packaging files match package.json
+        run: node scripts/arch-pkgbuild.mjs --check
       - name: Install dependencies
         run: node scripts/ci-install.mjs
       - name: Verify updater signing key, password, and public key match
@@ -80,6 +89,9 @@ jobs:
           TAG_NAME: ${{ steps.meta.outputs.tag_name }}
           RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
         run: |
+          if ! node scripts/release-notes.mjs --version "$TAG_NAME" --check >/dev/null 2>&1; then
+            echo "::warning title=Missing CHANGELOG entry::CHANGELOG.md is missing notes for ${TAG_NAME}; using fallback release notes."
+          fi
           node scripts/release-notes.mjs --version "$TAG_NAME" --out release-notes.md
           if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release create "$TAG_NAME" \
@@ -108,7 +120,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+      - name: Cache npm downloads (when lockfile exists)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-24-
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update

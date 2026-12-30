@@ -32,7 +32,7 @@ export function BreakInspirationSettings({ opener, close }: { opener: HTMLElemen
   return (
     <Dialog open onOpenChange={next => { if (!next) close(); }}>
       <DialogContent contextual={opener !== document.body} hideClose anchorElement={opener}
-        onCloseAutoFocus={event => { event.preventDefault(); if (opener.isConnected) opener.focus({ preventScroll: true }); }} overlayClassName="z-[10030] bg-black/60"
+        onCloseAutoFocus={event => { event.preventDefault(); if (opener.isConnected) opener.focus({ preventScroll: true }); }} overlayClassName="z-[10030] bg-[var(--app-scrim-bg)]"
         className="z-[10031] flex max-h-[88dvh] w-[calc(100vw-1.5rem)] max-w-[620px] flex-col gap-4 overflow-y-auto overscroll-contain rounded-3xl p-4 sm:gap-5 sm:p-6 [--contextual-max-width:620px]">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">

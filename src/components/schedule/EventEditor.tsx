@@ -52,7 +52,7 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
   };
   const field = 'kc-field';
   return <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy.current) onClose(); }}><Dialog.Portal>
-    <Dialog.Overlay className="kc-dialog-shade fixed inset-0 z-[220] bg-black/60" />
+    <Dialog.Overlay className="kc-dialog-shade fixed inset-0 z-[220] bg-[var(--app-scrim-bg)]" />
     <Dialog.Content popupLayout="stage" aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center overflow-y-auto overscroll-contain p-3 outline-none sm:p-5" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={e => { e.preventDefault(); if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}

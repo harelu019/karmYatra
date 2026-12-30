@@ -2,7 +2,6 @@ import type { Firestore } from 'firebase/firestore';
 import { deleteField, doc, runLocalAccountTransaction, type ApplicationTransaction } from '../lib/dataStore';
 import type { HabitTemplates, TimeSegment } from '../types/habits';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskRecurrence, TaskStatus } from '../types/tasks';
-import { parseLocalDateId } from './localDate';
 import { shiftTaskDate } from './taskLists';
 import { assertTaskDate, assertTaskWriteLimit, normalizeRecurrenceRule, taskEditFields, taskMoveFields, taskStatusFields, type BulkTaskEdits, type TaskPatch } from './taskCommandRules';
 import {
@@ -16,6 +15,7 @@ import {
   isActivelyRepeatingTask,
   isPartOfRecurrenceSeries,
   mergeRecurrenceFieldChanges,
+  parseRecurrenceOccurrenceId,
   projectRecurringTasks,
   replaceRecurringSeriesRules,
   stripRecurrenceFieldChanges,
@@ -75,17 +75,7 @@ async function taskTransaction<T>(
 }
 
 export function getProjectedTaskKey(taskId: string): { seriesId: string; dateId: string } | undefined {
-  if (!taskId.startsWith('rec_') || taskId.at(-11) !== '_') return;
-  const dateId = taskId.slice(-10);
-  if (!parseLocalDateId(dateId)) return;
-  try {
-    const seriesId = decodeURIComponent(taskId.slice(4, -11));
-    if (seriesId && !seriesId.includes('/') && getRecurrenceOccurrenceId(seriesId, dateId) === taskId) {
-      return { seriesId, dateId };
-    }
-  } catch {
-    // A malformed external link has no projected target.
-  }
+  return parseRecurrenceOccurrenceId(taskId);
 }
 
 export function getProjectedSubtaskKey(taskId: string): { parentOccurrenceId: string; templateChildId: string; seriesId: string; dateId: string } | undefined {
@@ -306,6 +296,7 @@ async function assertRecurringMovesAllowed(
   tasks: SegmentTask[],
   dateId: string,
 ) {
+  if (dateId === 'inbox') return;
   const moving = tasks.filter((task) => task.dateId !== dateId && task.status === 'pending' && isPartOfRecurrenceSeries(task));
   if (!moving.length) return;
   const seriesIds = new Set(moving.map(getTaskSeriesId));
@@ -812,19 +803,26 @@ export async function commitBulkTaskEdits(
     const moving = dateId ? await getTaskMoveFields(context, transaction, selected.map(({ task }) => task), dateId, false) : undefined;
     const groups = new Map<string, SegmentTask[]>();
     for (const { task } of selected) {
-      if (isActivelyRepeatingTask(task) || (scope !== undefined && isPartOfRecurrenceSeries(task))) {
+      const isUnscheduled = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
+      if (!isUnscheduled && (isActivelyRepeatingTask(task) || (scope !== undefined && isPartOfRecurrenceSeries(task)))) {
         const seriesId = getTaskSeriesId(task);
         const group = groups.get(seriesId);
         if (group) group.push(task);
         else groups.set(seriesId, [task]);
       } else {
         const changes: TaskPatch = { ...patch };
-        if (rule) {
+        if (rule !== undefined) {
           const anchor = applyPatch(task, moving?.get(task.id) ?? {});
-          assertTaskDate(getOccurrenceDate(anchor), 'series start date');
-          changes.recurrenceSeriesId = task.id;
-          changes.recurrence = rule;
-          changes.recurrenceRules = replaceRecurringSeriesRules(anchor, rule, 'series', context.todayId);
+          const anchorIsUnscheduled = Boolean(anchor.isInbox || !anchor.dateId || anchor.dateId === 'inbox');
+          if (anchorIsUnscheduled) {
+            // Standing Inbox repeats keep their rule until anchored to a calendar start date.
+            changes.recurrence = rule ?? undefined;
+          } else if (rule) {
+            assertTaskDate(getOccurrenceDate(anchor), 'series start date');
+            changes.recurrenceSeriesId = task.id;
+            changes.recurrence = rule;
+            changes.recurrenceRules = replaceRecurringSeriesRules(anchor, rule, 'series', context.todayId);
+          }
         }
         merge(task.id, changes);
       }

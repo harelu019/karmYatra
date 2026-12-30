@@ -13,7 +13,6 @@ import { Label } from '@/components/ui/label';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
-import { useImmersiveActive } from '@/hooks/useImmersiveActive';
 import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -115,7 +114,6 @@ function AssignUntrackedForm({
 }: Props) {
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
-  const immersiveActive = useImmersiveActive();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const effectiveDateId = targetDateId || todayId;
   const isTargetToday = effectiveDateId === todayId;
@@ -522,11 +520,8 @@ function AssignUntrackedForm({
         contextualSide="top"
         anchorElement={anchorElement}
         data-floating-layer="true"
-        overlayClassName={immersiveActive ? "z-[10030] bg-black/55" : "z-50 bg-black/50"}
-        className={cn(
-          "flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0",
-          immersiveActive ? "z-[10031]" : "z-[52]",
-        )}
+        overlayClassName="z-[10030] bg-[var(--app-scrim-bg)]"
+        className="z-[10031] flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0"
         style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
       >
         <DialogHeader className="shrink-0 border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">

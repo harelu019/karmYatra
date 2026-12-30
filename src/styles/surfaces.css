@@ -4,9 +4,11 @@
   --app-popup-alpha: 1;
   --app-radius-control: 12px;
   --app-surface-alpha: .60;
+  --app-scrim-bg: rgb(0 0 0 / .30);
   --app-panel-fill: hsl(var(--card) / var(--app-surface-alpha));
   --app-control-fill: hsl(var(--background) / var(--app-surface-alpha));
   --app-task-fill: hsl(var(--background) / var(--app-surface-alpha));
+  --app-subtask-fill: hsl(var(--background) / .65);
   --app-task-hover-fill: hsl(var(--background) / .65);
   --app-navigation-fill: hsl(var(--background) / var(--app-surface-alpha));
   --app-chrome-fill: var(--app-navigation-fill);
@@ -100,6 +102,7 @@
     --app-panel-fill: hsl(var(--card));
     --app-control-fill: hsl(var(--background));
     --app-task-fill: hsl(var(--card));
+    --app-subtask-fill: hsl(var(--card));
     --app-task-hover-fill: hsl(var(--card));
     --app-chrome-fill: hsl(var(--background));
     --app-navigation-fill: hsl(var(--background));
@@ -135,7 +138,7 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
   .app-task-fill { background-color: var(--app-task-fill); }
   .app-task-fill:hover { background-color: var(--app-task-hover-fill); }
   .overdue-tasks-card {
-    background-color: color-mix(in srgb, rgb(244 63 94) 8%, hsl(var(--card)));
+    background-color: color-mix(in srgb, rgb(244 63 94) 8%, hsl(var(--card) / var(--app-surface-alpha)));
     border-color: rgb(244 63 94 / 0.3);
   }
   @media (prefers-reduced-transparency: reduce) {
@@ -149,9 +152,12 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
 @media (prefers-reduced-transparency: reduce) {
   html, html[data-translucent-popups] { --app-popup-alpha: 1; }
 }
+/* Exclude full-viewport layout wrappers (stage popups & data-popup-frame dialogs)
+   so they never paint an opaque surface across the scrim and hide the page behind them. */
 .app-popup-surface,
-[role="dialog"]:not([data-break-immersive-overlay]):not([data-popup-frame]):not(.kc-modal-frame),
-[role="alertdialog"], [role="menu"], [role="listbox"] {
+[role="dialog"]:not([data-break-immersive-overlay]):not([data-popup-frame]):not([data-responsive-popup-layout="stage"]):not(.kc-modal-frame),
+[role="alertdialog"]:not([data-popup-frame]):not([data-responsive-popup-layout="stage"]),
+[role="menu"], [role="listbox"] {
   background-color: hsl(var(--popover) / var(--app-popup-alpha)) !important;
   background-image: none !important;
   color: hsl(var(--popover-foreground));
@@ -254,6 +260,7 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
   --app-panel-fill: transparent;
   --app-control-fill: transparent;
   --app-task-fill: transparent;
+  --app-subtask-fill: hsl(var(--background) / .35);
   --app-task-hover-fill: hsl(var(--foreground) / .035);
 
   --app-surface-edge: hsl(var(--foreground) / .14);
@@ -297,6 +304,7 @@ html[data-translucent-popups] .end-day-panel .day-review-metric {
     --app-panel-fill: hsl(var(--card));
     --app-control-fill: hsl(var(--background));
     --app-task-fill: hsl(var(--card));
+    --app-subtask-fill: hsl(var(--card));
     --app-task-hover-fill: hsl(var(--card));
     --app-chrome-fill: hsl(var(--background));
     --app-sidebar-fill: hsl(var(--sidebar));

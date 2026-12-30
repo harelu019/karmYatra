@@ -282,3 +282,63 @@ test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon to
   assert.match(taskListsCss, /:is\(button, input\):not\(\[data-task-open\], \.task-detail-trigger\)/);
   assert.match(surfacesCss, /\[data-keyboard-focused="true"\]/);
 });
+
+test('Shared 30% scrim, subtask midpoint fill, overdue alpha parity, and transparent full-screen frames stay aligned', () => {
+  const surfaces = read('src/styles/surfaces.css');
+  const sidebar = read('src/components/layout/AppSidebar.tsx');
+  const journal = read('src/components/today/TodayJournalModal.tsx');
+  const rowBody = read('src/components/tasks/TaskRowBody.tsx');
+
+  assert.match(surfaces, /--app-scrim-bg:\s*rgb\(0 0 0 \/ \.30\)/);
+  assert.match(surfaces, /--app-subtask-fill:\s*hsl\(var\(--background\) \/ \.65\)/);
+  assert.match(surfaces, /data-transparent-surfaces="true"[\s\S]*--app-subtask-fill:\s*hsl\(var\(--background\) \/ \.35\)/);
+  assert.match(surfaces, /\.overdue-tasks-card\s*\{[\s\S]*hsl\(var\(--card\) \/ var\(--app-surface-alpha\)\)/);
+
+  assert.match(sidebar, /data-popup-frame="true"[^>]*role="dialog"/);
+  assert.match(sidebar, /bg-\[var\(--app-scrim-bg\)\]/);
+  assert.match(journal, /bg-\[var\(--app-scrim-bg\)\]/);
+  assert.match(rowBody, /data-subtask-drag-id[\s\S]*bg-\[var\(--app-subtask-fill\)\]/);
+  assert.match(rowBody, /data-checklist-drag-id[\s\S]*bg-\[var\(--app-subtask-fill\)\]/);
+
+  // Core modal primitives must use the shared scrim token instead of dark hardcoded overlays.
+  for (const file of [
+    'src/components/ui/dialog.tsx',
+    'src/components/ui/sheet.tsx',
+    'src/components/ui/alert-dialog.tsx',
+    'src/components/ui/command.tsx',
+    'src/components/capture/GlobalQuickAddModal.tsx',
+    'src/components/PromiseEditModal.tsx',
+    'src/components/SegmentModal.tsx',
+    'src/components/HabitEditor.tsx',
+    'src/components/GoalEditModal.tsx',
+    'src/components/alerts/AlarmPanel.tsx',
+    'src/pages/login.tsx',
+  ]) {
+    const src = read(file);
+    assert.match(src, /bg-\[var\(--app-scrim-bg\)\]/, `${file} must use --app-scrim-bg`);
+  }
+});
+
+test('Tasks List uses compact Add task button wired to Quick Task Capture with stale date reset and Inbox repeat visibility', () => {
+  const tasks = read('src/pages/tasks.tsx');
+  const workspace = read('src/WorkspaceApp.tsx');
+  const capture = read('src/components/capture/SmartCaptureInput.tsx');
+  const recurring = read('src/components/tasks/RecurringTaskList.tsx');
+  const rowBody = read('src/components/tasks/TaskRowBody.tsx');
+  const inspector = read('src/components/today/TaskInspectorDrawer.tsx');
+
+  assert.doesNotMatch(tasks, /<SmartCaptureInput\b/);
+  assert.match(tasks, /openQuickAddForView/);
+  assert.match(tasks, /lumina_open_quick_add/);
+  assert.match(tasks, /<span>Add task<\/span>/);
+  assert.match(workspace, /const handleOpenQuickAdd[\s\S]*setQuickAddDateId\(undefined\)/);
+
+  assert.doesNotMatch(capture, /recurrence:\s*isUnscheduled \? undefined : effectiveRecurrence/);
+  assert.match(capture, /recurrence:\s*effectiveRecurrence/);
+  assert.match(recurring, /Waiting for start date/);
+  assert.match(recurring, /Start today/);
+  assert.match(recurring, /Start tomorrow/);
+  assert.match(rowBody, /No start date/);
+  assert.match(inspector, /allowUnscheduled=\{!isRepeating \|\| !task\.recurrenceSeriesId \|\| task\.recurrenceSeriesId === task\.id\}/);
+});
+

@@ -88,7 +88,7 @@ export function AlarmPanel() {
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="ui-scrim fixed inset-0 z-[11400] bg-black/55" />
+          <Dialog.Overlay className="ui-scrim fixed inset-0 z-[11400] bg-[var(--app-scrim-bg)]" />
           <Dialog.Content
             popupLayout="stage"
             data-snooze-portal-host="true"

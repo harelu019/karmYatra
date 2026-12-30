@@ -4,14 +4,13 @@ import type { FocusedDeleteCommitDetail } from '@/components/FocusedDelete';
 import { TaskTrash } from '@/components/tasks/TaskTrash';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListChecks, Plus } from 'lucide-react';
 import { CssPresence } from '@/components/ui/css-motion';
 import { useLocation, useSearch } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
-import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { RecurringTaskList } from '@/components/tasks/RecurringTaskList';
 import { TaskWeeklyGrid, TaskWeekNavigation } from '@/components/tasks/TaskWeeklyGrid';
@@ -40,7 +39,7 @@ import { observePendingWrite } from '@/lib/pendingWrite';
 import { UI_DURATION } from '@/lib/uiMotion';
 import { COMPLETION_SETTLE_MS } from '@/lib/smoothCompletion';
 import { toast } from '@/lib/toast';
-import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
+import type { RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import { mergeUnnestedOrder, type PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import {
@@ -1074,46 +1073,18 @@ export default function TasksPage() {
     setNotice(action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
   }
 
-  async function capture(task: NewSegmentTask) {
-    let slow = false;
-    try {
-      const saved = await observePendingWrite(tasks.addTask(task), () => {
-        slow = true;
-        setSlowWrites((count) => count + 1);
-      }, 1400);
-      if (!saved) throw new Error('The task could not be created.');
-      setNotice('Task added for ' + formatTaskDate(saved.dateId) + '.');
-    } finally {
-      if (slow) setSlowWrites((count) => Math.max(0, count - 1));
-    }
-  }
-
-  async function captureWithSubtasks(parent: NewSegmentTask, subtasks: readonly NewSegmentTask[]) {
-    let slow = false;
-    try {
-      const saved = await observePendingWrite(tasks.addTaskWithSubtasks(parent, subtasks), () => {
-        slow = true;
-        setSlowWrites((count) => count + 1);
-      }, 1400);
-      if (!saved) throw new Error('The task could not be created.');
-      setNotice(
-        subtasks.length
-          ? `Task and ${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'} added for ${formatTaskDate(saved.parent.dateId)}.`
-          : 'Task added for ' + formatTaskDate(saved.parent.dateId) + '.',
-      );
-      return saved;
-    } finally {
-      if (slow) setSlowWrites((count) => Math.max(0, count - 1));
-    }
-  }
-
   const recurringFilter = useCallback((task: SegmentTask) => matchesTaskListFilters(
     task, filterRoute, searchIndex, filterRoute.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean), todayId,
     { todayId, topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById },
   ), [filterRoute, searchIndex, todayId, topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById]);
   const heading = route.view === 'day' ? displayedDate === tomorrow ? 'Tomorrow' : formatTaskDate(displayedDate, true) : titles[route.view];
-  const captureDate = route.view === 'all' ? 'inbox' : (displayedDate || todayId);
+  const captureDate = route.view === 'all' || route.view === 'recurring' ? 'inbox' : route.view === 'upcoming' ? tomorrow : (displayedDate || todayId);
   const captureLabel = captureDate === 'inbox' ? 'Plan later' : captureDate === todayId ? 'Today' : captureDate === tomorrow ? 'Tomorrow' : formatTaskDate(captureDate);
+  const openQuickAddForView = () => {
+    window.dispatchEvent(new CustomEvent('lumina_open_quick_add', {
+      detail: { defaultDateId: captureDate },
+    }));
+  };
   const windowEnd = dateWindow.at(-1) ?? windowStart;
   const previousWindow = shiftTaskDate(windowStart, -TASK_LIST_WINDOW);
   const nextWindow = shiftTaskDate(windowStart, TASK_LIST_WINDOW);
@@ -1225,7 +1196,7 @@ export default function TasksPage() {
                 )}
                 {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter min-w-0"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
               </div>
-              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {isGridView && route.scope === 'view' ? (
                   <TaskWeekNavigation
                     todayId={todayId}
@@ -1238,13 +1209,18 @@ export default function TasksPage() {
                 ) : (
                   <TaskDateNavigation todayId={todayId} date={displayedDate} onDate={openDate} />
                 )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openQuickAddForView}
+                  title={`Add task (${captureLabel})`}
+                  className="touch-target-expand h-8 shrink-0 gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold sm:h-9 sm:px-3"
+                >
+                  <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Add task</span>
+                </Button>
               </div>
             </div>
-            {!isGridView && (
-              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate}
-                placeholder={captureDate === 'inbox' ? 'Add task for now (plan later, or @today / @tomorrow)…' : 'Add task for ' + captureLabel}
-                compact onAddTask={capture} onAddTaskWithSubtasks={captureWithSubtasks} className="tasks-capture" />
-            )}
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground" aria-live="polite">{formatTaskDate(windowStart)} – {formatTaskDate(windowEnd)}</span>
               <div className="flex gap-1">

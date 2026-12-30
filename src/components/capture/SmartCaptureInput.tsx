@@ -444,7 +444,8 @@ export function SmartCaptureInput({
       categoryId: fields.categoryId ?? effectiveCategoryId,
       priority: effectivePriority,
       notes: fields.notes ?? parsed.notes,
-      recurrence: isUnscheduled ? undefined : effectiveRecurrence,
+      // Preserve repeat intent on unscheduled Inbox tasks so they remain visible in Recurring & Plan later.
+      recurrence: effectiveRecurrence,
     };
 
     const submittedState = captureDraftSignature(rawText, fields);

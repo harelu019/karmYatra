@@ -121,9 +121,10 @@ test('UntrackedTimeReminder and AssignUntrackedModal stack cleanly above Immersi
   assert.match(immersion, /z-\[10010\]/);
   assert.match(reminder, /data-floating-layer="true"/);
   assert.match(reminder, /pointer-events-auto/);
-  assert.match(reminder, /immersiveActive \? "z-\[10020\]"/);
-  assert.match(assignModal, /immersiveActive \? "z-\[10030\] bg-black\/55"/);
-  assert.match(assignModal, /immersiveActive \? "z-\[10031\]"/);
+  assert.match(reminder, /z-\[10020\]/);
+  assert.doesNotMatch(reminder, /\bz-40\b/);
+  assert.match(assignModal, /z-\[10030\] bg-\[var\(--app-scrim-bg\)\]/);
+  assert.match(assignModal, /z-\[10031\]/);
   assert.match(assignModal, /data-floating-layer="true"/);
   assert.match(caps, /core:window:allow-set-fullscreen/);
   assert.match(caps, /core:window:allow-is-fullscreen/);

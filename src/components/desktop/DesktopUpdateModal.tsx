@@ -68,7 +68,7 @@ export function DesktopUpdateModal() {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[10025] bg-black/70" />
+        <Dialog.Overlay className="fixed inset-0 z-[10025] bg-[var(--app-scrim-bg)]" />
         <Dialog.Content
           popupLayout="standard"
           onEscapeKeyDown={(event) => {

@@ -260,9 +260,29 @@ test('unscheduled capture tokens, date formatting, and inbox move rules support 
   assert.equal(plannedPatch.originalDateId, tomorrow);
   assert.equal(plannedPatch.rescheduleCount, undefined);
 
+  const repeatRootToInbox = taskMoveFields(
+    task('repeat-1', { recurrence: { type: 'daily' }, recurrenceDateId: today, recurrenceException: true }),
+    'inbox',
+    [],
+    [],
+    false,
+    false,
+  );
+  assert.equal(repeatRootToInbox.dateId, 'inbox');
+  assert.equal(repeatRootToInbox.isInbox, true);
+  assert.equal(repeatRootToInbox.recurrenceDateId, undefined);
+  assert.equal(repeatRootToInbox.recurrenceException, undefined);
+
   assert.throws(
-    () => taskMoveFields(task('repeat-1', { recurrence: { type: 'daily' } }), 'inbox', [], [], false, false),
-    /Repeating tasks belong on a scheduled date\./,
+    () => taskMoveFields(
+      task('repeat-child', { recurrence: { type: 'daily' }, recurrenceSeriesId: 'repeat-series-root' }),
+      'inbox',
+      [],
+      [],
+      false,
+      false,
+    ),
+    /Move the series from Recurring tasks/,
   );
 });
 

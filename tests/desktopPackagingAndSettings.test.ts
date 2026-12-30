@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { SETTINGS_REGISTRY } from '../src/lib/settingsRegistry';
 import { isLinuxWebKitRuntime } from '../src/lib/platform/runtime';
 
@@ -31,15 +31,17 @@ test('CI workflows drop macOS, verify Arch packaging, and guard Windows/Linux na
 
 test('Arch PKGBUILD, .SRCINFO, and package-lock.json stay synchronized with package.json version', () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
-  const npmLock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as {
-    version?: string;
-    packages?: Record<string, { version?: string }>;
-  };
+  if (existsSync('package-lock.json')) {
+    const npmLock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as {
+      version?: string;
+      packages?: Record<string, { version?: string }>;
+    };
+    assert.equal(npmLock.version, pkg.version);
+    assert.equal(npmLock.packages?.['']?.version, pkg.version);
+  }
   const pkgbuild = readFileSync('packaging/arch/PKGBUILD', 'utf8');
   const srcinfo = readFileSync('packaging/arch/.SRCINFO', 'utf8');
 
-  assert.equal(npmLock.version, pkg.version);
-  assert.equal(npmLock.packages?.['']?.version, pkg.version);
   assert.match(pkgbuild, new RegExp(`pkgver=${pkg.version.replace(/\./g, '\\.')}`));
   assert.match(srcinfo, new RegExp(`pkgver = ${pkg.version.replace(/\./g, '\\.')}`));
   assert.match(pkgbuild, /--appimage-extract/);

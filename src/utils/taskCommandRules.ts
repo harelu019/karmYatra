@@ -91,11 +91,14 @@ export function taskMoveFields(
   const seriesMember = isPartOfRecurrenceSeries(task);
   const wasUnscheduled = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
   if (dateId === 'inbox') {
-    if (activeRepeat) throw new Error('Repeating tasks belong on a scheduled date.');
     if (wasUnscheduled && task.dateId === 'inbox' && task.isInbox) {
       return explicitSegment || task.linkedTemplateId
         ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined }
         : {};
+    }
+    const isSeriesChild = Boolean(task.recurrenceSeriesId && task.recurrenceSeriesId !== task.id);
+    if (isSeriesChild && activeRepeat) {
+      throw new Error('Move the series from Recurring tasks, or turn off repeat before moving a single occurrence to Plan later.');
     }
     return {
       dateId: 'inbox',
@@ -106,6 +109,8 @@ export function taskMoveFields(
       linkedTemplateId: undefined,
       linkedTemplateName: undefined,
       resolved: undefined,
+      // Moving a series root back to Inbox keeps its repeat rule as a standing unscheduled item.
+      ...(seriesMember && !isSeriesChild ? { recurrenceDateId: undefined, recurrenceException: undefined } : {}),
     };
   }
   if (task.dateId === dateId && !wasUnscheduled) return {
@@ -132,10 +137,24 @@ export function taskMoveFields(
     ...(moveHistory ? { moveHistory } : {}),
   };
   if (seriesMember) {
-    // The original slot stays occupied and its rule still starts on its original date.
-    patch.recurrenceDateId = getOccurrenceDate(task);
-    patch.recurrenceException = true;
-    if (task.recurrenceCarry) patch.recurrenceCarry = undefined;
+    if (wasUnscheduled) {
+      // Promoting a standing Inbox repeat item anchors the series cleanly to its chosen start date.
+      const seriesId = task.recurrenceSeriesId ?? task.id;
+      patch.recurrenceDateId = dateId;
+      patch.recurrenceSeriesId = seriesId;
+      patch.recurrenceException = undefined;
+      if (task.recurrence) {
+        patch.recurrence = { ...task.recurrence, parentSeriesId: seriesId };
+      }
+      if (task.recurrenceRules?.length) {
+        patch.recurrenceRules = [{ fromDate: dateId, rule: task.recurrence ?? task.recurrenceRules[0].rule }];
+      }
+    } else {
+      // The original slot stays occupied and its rule still starts on its original date.
+      patch.recurrenceDateId = getOccurrenceDate(task);
+      patch.recurrenceException = true;
+      if (task.recurrenceCarry) patch.recurrenceCarry = undefined;
+    }
   }
   const template = explicitSegment ? undefined : templates.find((item) => item.id === task.linkedTemplateId);
   patch.linkedTemplateId = template?.id;

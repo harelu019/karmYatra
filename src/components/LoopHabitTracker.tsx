@@ -1176,7 +1176,7 @@ export function LoopHabitTracker({
         }}
       >
         <ResponsivePopup.Portal>
-          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/60 surface-tint" />
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-[var(--app-scrim-bg)] surface-tint" />
           <ResponsivePopup.Content
             popupLayout="stage"
             aria-describedby={undefined}
@@ -1299,7 +1299,7 @@ export function LoopHabitTracker({
         }}
       >
         <ResponsivePopup.Portal>
-          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-black/65 surface-tint" />
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-50 bg-[var(--app-scrim-bg)] surface-tint" />
           <ResponsivePopup.Content
             popupLayout="drawer"
             aria-label="Habit analytics"
@@ -1661,7 +1661,7 @@ export function LoopHabitTracker({
         }}
       >
         <ResponsivePopup.Portal>
-          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-black/55 surface-tint" />
+          <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[60] bg-[var(--app-scrim-bg)] surface-tint" />
           <ResponsivePopup.Content
             popupLayout="stage"
             aria-label="Habit override"

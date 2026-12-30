@@ -59,6 +59,22 @@ export function getRecurrenceOccurrenceId(seriesId: string, dateId: string): str
   return `rec_${encodeURIComponent(seriesId)}_${dateId}`;
 }
 
+/** Parses a deterministic occurrence ID (`rec_<seriesId>_<dateId>`) back into its source series and date slot. */
+export function parseRecurrenceOccurrenceId(taskId: string): { seriesId: string; dateId: string } | undefined {
+  if (!taskId.startsWith('rec_') || taskId.at(-11) !== '_') return undefined;
+  const dateId = taskId.slice(-10);
+  if (!Number.isFinite(calendarNumber(dateId))) return undefined;
+  try {
+    const seriesId = decodeURIComponent(taskId.slice(4, -11));
+    if (seriesId && !seriesId.includes('/') && getRecurrenceOccurrenceId(seriesId, dateId) === taskId) {
+      return { seriesId, dateId };
+    }
+  } catch {
+    // Ignore malformed external IDs.
+  }
+  return undefined;
+}
+
 /** Deterministic ID linking a mirrored pending subtask occurrence to its parent occurrence and template child. */
 export function getRecurrenceSubtaskId(parentOccurrenceId: string, templateChildId: string): string {
   if (!parentOccurrenceId || !templateChildId) throw new Error('Invalid recurring subtask ID');
@@ -128,7 +144,8 @@ export function isPartOfRecurrenceSeries(
 
 /**
  * Resolves a task's true active recurrence rule, preferring `recurrenceRules` over any
- * stale legacy `task.recurrence` field and treating detached/inbox tasks as non-repeating.
+ * stale legacy `task.recurrence` field. Standing Inbox items retain `task.recurrence`
+ * until anchored to a calendar start date, while detached Inbox copies stay non-repeating.
  */
 export function getEffectiveTaskRecurrence(
   task: Pick<
@@ -136,7 +153,10 @@ export function getEffectiveTaskRecurrence(
     'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'
   >,
 ): TaskRecurrence | undefined {
-  if (task.isInbox || task.dateId === 'inbox') return undefined;
+  if (task.isInbox || task.dateId === 'inbox') {
+    // Standing unscheduled repeat items retain their rule until anchored to a calendar start date.
+    return task.recurrence ?? undefined;
+  }
   if (task.recurrenceException) return task.recurrence ?? undefined;
   if (task.recurrenceRules) {
     const sorted = task.recurrenceRules
@@ -286,12 +306,25 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
   const series = new Map<string, SeriesPolicy>();
   const childrenByParent = new Map<string, SegmentTask[]>();
   const taskIds = new Set<string>();
+  const detachedSlotsBySeries = new Map<string, Set<string>>();
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   for (const task of tasks) {
     taskIds.add(task.id);
     append(byDate, task.dateId, task);
-    if (task.parentTaskId && !task.deletedAt && !task.purged && !task.id.startsWith('recsub_')) {
-      append(childrenByParent, task.parentTaskId, task);
+    if (task.parentTaskId) {
+      // A saved occurrence nested under a parent still occupies its original series date slot even after recurrence fields are stripped.
+      const occurrenceKey = parseRecurrenceOccurrenceId(task.id);
+      if (occurrenceKey) {
+        let slots = detachedSlotsBySeries.get(occurrenceKey.seriesId);
+        if (!slots) {
+          slots = new Set<string>();
+          detachedSlotsBySeries.set(occurrenceKey.seriesId, slots);
+        }
+        slots.add(occurrenceKey.dateId);
+      }
+      if (!task.deletedAt && !task.purged && !task.id.startsWith('recsub_')) {
+        append(childrenByParent, task.parentTaskId, task);
+      }
     }
     if (task.isInbox || task.parentTaskId || (!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules)
         || !Number.isFinite(calendarNumber(task.dateId))) continue;
@@ -310,12 +343,17 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
     // Older snapshots can lack the explicit series record. Use the earliest identifiable slot.
     items.sort((a, b) => getOccurrenceDate(a).localeCompare(getOccurrenceDate(b)) || a.id.localeCompare(b.id));
     const savedRoot = tasksById.get(id);
+    // If the original series root itself was deliberately nested under a parent task, stop projecting future top-level ghosts.
+    if (savedRoot?.parentTaskId) continue;
     if (savedRoot && !items.includes(savedRoot)) items.unshift(savedRoot);
     const root = savedRoot ?? items[0];
     const ruleSource = root.recurrence || root.recurrenceRules ? root
       : items.find((task) => !task.recurrenceException && (task.recurrence || task.recurrenceRules)) ?? root;
     const pendingByDate = new Map<string, SegmentTask[]>();
     const occupied = new Set<string>(root.recurrencePurgedDates ?? []);
+    for (const detachedDate of detachedSlotsBySeries.get(id) ?? []) {
+      occupied.add(detachedDate);
+    }
     const movedDates = new Set<string>();
     for (const task of items) {
       occupied.add(getOccurrenceDate(task));
@@ -503,7 +541,8 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
     if (!includePreviews || dateId < todayId || !Number.isFinite(calendarNumber(dateId))) continue;
     for (const policy of snapshot.series.values()) {
       const preview = projectOnDate(policy, dateId);
-      if (!preview) continue;
+      // Never emit a projected preview that shadows or duplicates an already saved task document with the same ID.
+      if (!preview || snapshot.taskIds.has(preview.id)) continue;
       result.push(preview);
       // Mirror direct root subtasks onto each projected occurrence so repeating routines carry their steps.
       const templateChildren = snapshot.childrenByParent.get(policy.id) ?? [];
@@ -628,6 +667,26 @@ export function getRecurringSeriesSummaries(tasks: SegmentTask[], todayId: strin
     || a.id.localeCompare(b.id));
   snapshot.summaries = { todayId, rows };
   return rows;
+}
+
+/**
+ * Returns non-trashed root Inbox tasks that carry a standing repeat rule.
+ * These are kept out of calendar projections and overdue counts until assigned a start date.
+ */
+export function getUnscheduledRepeatingTasks(tasks: SegmentTask[]): SegmentTask[] {
+  return tasks
+    .filter((task) => (
+      !task.deletedAt
+      && !task.purged
+      && !task.parentTaskId
+      && (task.isInbox || !task.dateId || task.dateId === 'inbox')
+      && Boolean(getEffectiveTaskRecurrence(task))
+    ))
+    .sort((a, b) => (
+      Number(a.status === 'finished') - Number(b.status === 'finished')
+      || (a.order ?? 0) - (b.order ?? 0)
+      || a.title.localeCompare(b.title)
+    ));
 }
 
 function seriesPreview(policy: SeriesPolicy, todayId: string, limit: number): RecurringSeriesOccurrence[] {

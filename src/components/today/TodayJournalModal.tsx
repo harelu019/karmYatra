@@ -211,7 +211,7 @@ export function TodayJournalModal({
       }}
     >
       <ResponsivePopup.Portal>
-        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[100] bg-black/60 surface-tint" />
+        <ResponsivePopup.Overlay className="ui-presence-fade fixed inset-0 z-[100] bg-[var(--app-scrim-bg)] surface-tint" />
         <ResponsivePopup.Content
           popupLayout="stage"
           aria-labelledby="today-journal-title"

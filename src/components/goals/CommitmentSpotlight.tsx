@@ -37,7 +37,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
   };
   return <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
     <DialogContent contextual={Boolean(anchor)} anchorElement={anchor} hideClose aria-describedby="commitment-notes"
-      overlayClassName={anchor ? 'z-[105] bg-black/40' : 'bg-black/75'}
+      overlayClassName={anchor ? 'z-[105] bg-[var(--app-scrim-bg)]' : 'bg-[var(--app-scrim-bg)]'}
       className={`block max-h-[90dvh] w-[min(94vw,900px)] max-w-none overflow-y-auto overscroll-contain p-5 sm:p-8 ${anchor ? 'z-[106] [--contextual-max-width:900px]' : ''}`}
       onCloseAutoFocus={event => {
         if (document.activeElement?.closest('[role="dialog"][data-state="open"]')) {

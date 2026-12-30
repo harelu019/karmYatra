@@ -334,7 +334,7 @@ function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenD
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !savingReflection) onClose(); }}>
     <DialogContent hideClose aria-describedby={undefined}
-      overlayClassName="bg-black/75"
+      overlayClassName="bg-[var(--app-scrim-bg)]"
       onOpenAutoFocus={() => {
         opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       }}

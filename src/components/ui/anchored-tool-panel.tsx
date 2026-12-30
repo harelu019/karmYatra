@@ -103,7 +103,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
       data-hover-preview={hoverPreviewActive ? 'true' : undefined}
       data-alert-policy-editor={alertEditor || undefined}
       style={{ '--contextual-max-width': `${width}px` } as CSSProperties}
-      overlayClassName="z-[10700] bg-black/45"
+      overlayClassName="z-[10700] bg-[var(--app-scrim-bg)]"
       className={cn('z-[10701] block rounded-2xl outline-none',
         immersive && 'immersive-popover', unpadded ? 'p-0' : 'p-3 sm:p-5')}
       onPointerEnter={event => { if (event.pointerType === 'mouse') cancelClose(); }}
