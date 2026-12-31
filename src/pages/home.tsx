@@ -12,6 +12,8 @@ import { computeTodayBreakSummary, computeTodayFocusSummary, computeTodayWakingT
 import { prefersReducedMotion } from '@/lib/confetti';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/context/SettingsContext';
+import { TodayMetricsStrip, type TodayMetricCardItem } from '@/components/today/TodayMetricsStrip';
+import type { TodayMetricId } from '@/utils/todayMetricsOrder';
 import { workHoursPercent } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
@@ -45,8 +47,6 @@ import {
   CheckCircle2,
   Clock,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Hourglass,
   Sunrise,
@@ -131,7 +131,7 @@ export default function HomePage() {
   } = useDayCycle();
   const nowMs = useWallClock();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const showKeyboardHints = useShortcutHints(settings);
   const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
   const [earlyStartUnlocked, setEarlyStartUnlocked] = useState(false);
@@ -899,40 +899,12 @@ export default function HomePage() {
     [displayActualEndTime, endTime, settings.timeFormat],
   );
 
-  const metricsTrackRef = React.useRef<HTMLDivElement>(null);
-  const [metricsScroll, setMetricsScroll] = useState({ left: false, right: false });
-  const syncMetricsScroll = React.useCallback(() => {
-    const el = metricsTrackRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    setMetricsScroll({
-      left: el.scrollLeft > 4,
-      right: maxScroll - el.scrollLeft > 4,
-    });
-  }, []);
-
-  useEffect(() => {
-    const el = metricsTrackRef.current;
-    if (!el) return;
-    syncMetricsScroll();
-    el.addEventListener('scroll', syncMetricsScroll, { passive: true });
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncMetricsScroll) : null;
-    observer?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', syncMetricsScroll);
-      observer?.disconnect();
-    };
-  }, [syncMetricsScroll]);
-
-  const scrollMetricsBy = (direction: -1 | 1) => {
-    const el = metricsTrackRef.current;
-    if (!el) return;
-    const step = Math.max(160, Math.round(el.clientWidth * 0.65));
-    el.scrollBy({
-      left: direction * step,
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
-  };
+  const handleMetricsOrderChange = useCallback(
+    (next: TodayMetricId[]) => {
+      void updateSettings({ todayMetricsOrder: next });
+    },
+    [updateSettings],
+  );
 
   const isAnyTodayTimerRunning = focusSummary.status === 'running' || breakSummary.status === 'running';
 
@@ -1227,7 +1199,7 @@ export default function HomePage() {
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={(dateId) => { setEndDayTargetDateId(dateId); setEndDayModalOpen(true); }} />
 
-      <div className="grid min-w-0 gap-2.5 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
+      <div className="grid min-w-0 gap-2.5 sm:gap-5 xl:grid-cols-[minmax(0,65fr)_minmax(320px,35fr)]">
       <div className="flex min-w-0 flex-col gap-2.5 sm:gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
@@ -1306,273 +1278,302 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Adaptive Horizontal-Scrollable 7-Card Modular Metrics Strip */}
-          <div className="relative min-w-0 flex-1">
-            {metricsScroll.left && (
-              <button
-                type="button"
-                aria-label="Scroll today metrics left"
-                onClick={() => scrollMetricsBy(-1)}
-                className="absolute left-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-            <div
-              ref={metricsTrackRef}
-              aria-label="Today summary metrics"
-              className="flex items-stretch gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none scroll-smooth snap-x snap-proximity"
-            >
-              {/* 1. Estimate Remaining */}
-              <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-primary/30 hover:bg-card"
-                title={
-                  historicalInsights.projectedMultiplier > 1
-                    ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
-                    : 'Unfinished task estimates after recorded focus. Tasks without estimates use 25 minutes.'
-                }
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className="truncate">Estimate</span>
-                  <Clock className={`h-3 w-3 shrink-0 ${historicalInsights.lateEveningCaution ? 'text-amber-500' : 'text-primary'}`} />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {formatMinutesToHours(totalEstimateRemaining)}
-                  </span>
-                </div>
-                <span className="text-[10px] text-muted-foreground truncate">
-                  {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0
-                    ? `${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely`
-                    : totalEstimateRemaining > Math.ceil(awakeMinutesLeft) ? 'Over available time' : 'remaining'}
-                </span>
-              </div>
-
-              {/* 2. Time Left in Day */}
-              <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-sky-500/30 hover:bg-card"
-                title={`Time until the activity day ends. Awake time uses your Wake-up (${wakingStartLabel}) & Day end (${wakingEndLabel}) settings.`}
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className="truncate">Time Left</span>
-                  <MoonStar className="h-3 w-3 shrink-0 text-sky-400" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {formatMinutesToHours(dayMinutesLeft).replace(/^~/, '')}
-                  </span>
-                </div>
-                <span className="text-[10px] text-muted-foreground truncate">
-                  {availableMinutes < (activityEnd - activityStart) / 60000
-                    ? `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day · ${formatMinutesToHours(Math.ceil(awakeMinutesLeft)).replace(/^~/, '')} awake`
-                    : `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day`}
-                </span>
-              </div>
-
-              {/* 3. Focus Today */}
-              <button
-                type="button"
-                onClick={() => setLocation('/focus?tab=focus')}
-                data-timer-status={focusSummary.status}
-                className={cn(
-                  'flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
-                  focusSummary.status === 'running'
-                    ? 'border-emerald-500/55 bg-emerald-500/[0.09] ring-1 ring-emerald-500/20 dark:border-emerald-400/50 dark:bg-emerald-500/[0.12]'
-                    : focusSummary.status === 'paused'
-                      ? 'border-emerald-500/35 bg-emerald-500/[0.05] dark:bg-emerald-500/[0.07]'
-                      : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-emerald-500/40 hover:bg-card',
-                )}
-                title={
-                  focusSummary.status === 'running'
-                    ? `Focus session running (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
-                    : focusSummary.status === 'paused'
-                      ? `Focus session paused (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
-                      : 'Percentage of scheduled waking hours recorded as focus · Click to open Focus'
-                }
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className={cn(
-                    'inline-flex items-center gap-1.5 truncate',
-                    focusSummary.status !== 'idle' && 'text-emerald-700 dark:text-emerald-300',
-                  )}>
-                    <span className="truncate">Focus</span>
-                  </span>
-                  <Timer className="h-3 w-3 shrink-0 text-emerald-500" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className={cn(
-                    'font-mono text-sm sm:text-base font-bold tabular-nums',
-                    focusSummary.status !== 'idle' ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground',
-                  )}>
-                    {formatMinutesToHours(focusSummary.totalMinutes)}
-                  </span>
-                </div>
-                <span className={cn(
-                  'text-[10px] truncate tabular-nums',
-                  focusSummary.status !== 'idle'
-                    ? 'font-medium text-emerald-700/90 dark:text-emerald-300/90'
-                    : 'text-muted-foreground',
-                )}>
-                  {focusSummary.status === 'running'
-                    ? `Running · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
-                    : focusSummary.status === 'paused'
-                      ? `Paused · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
-                      : `${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}${focusSummary.sessionCount ? ` · ${focusSummary.sessionCount} sess` : ''}`}
-                </span>
-              </button>
-
-              {/* 4. Break Today */}
-              <button
-                type="button"
-                onClick={() => setLocation('/focus?tab=break')}
-                data-timer-status={breakSummary.status}
-                className={cn(
-                  'flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
-                  breakSummary.status === 'running'
-                    ? 'border-teal-500/55 bg-teal-500/[0.09] ring-1 ring-teal-500/20 dark:border-teal-400/50 dark:bg-teal-500/[0.12]'
-                    : breakSummary.status === 'paused'
-                      ? 'border-teal-500/35 bg-teal-500/[0.05] dark:bg-teal-500/[0.07]'
-                      : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-teal-500/40 hover:bg-card',
-                )}
-                title={
-                  breakSummary.status === 'running'
-                    ? `Break session running (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
-                    : breakSummary.status === 'paused'
-                      ? `Break session paused (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
-                      : 'Percentage of scheduled waking hours recorded as breaks · Click to open Break timer'
-                }
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className={cn(
-                    'inline-flex items-center gap-1.5 truncate',
-                    breakSummary.status !== 'idle' && 'text-teal-700 dark:text-teal-300',
-                  )}>
-                    <span className="truncate">Break</span>
-                  </span>
-                  <Coffee className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-300" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className={cn(
-                    'font-mono text-sm sm:text-base font-bold tabular-nums',
-                    breakSummary.status !== 'idle' ? 'text-teal-700 dark:text-teal-300' : 'text-foreground',
-                  )}>
-                    {formatMinutesToHours(breakSummary.totalMinutes)}
-                  </span>
-                </div>
-                <span className={cn(
-                  'text-[10px] truncate tabular-nums',
-                  breakSummary.status !== 'idle'
-                    ? 'font-medium text-teal-700/90 dark:text-teal-300/90'
-                    : 'text-muted-foreground',
-                )}>
-                  {breakSummary.status === 'running'
-                    ? `Running · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
-                    : breakSummary.status === 'paused'
-                      ? `Paused · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
-                      : `${workHoursPercent(breakSummary.totalMinutes, availableMinutes)} recorded`}
-                </span>
-              </button>
-
-              {/* 5. Completed Tasks */}
-              <button
-                type="button"
-                onClick={() => setShowCompleted((prev) => !prev)}
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-colors hover:border-indigo-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                title="Completed tasks today · Click to toggle completed list"
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className="truncate">Done</span>
-                  <CheckCircle2 className="h-3 w-3 shrink-0 text-indigo-500" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {displayCompletedTasksCount}/{displayTasks.length}
-                  </span>
-                </div>
-                <span className="text-[10px] text-muted-foreground truncate">
-                  {displayTasks.length > 0 ? `${Math.round((displayCompletedTasksCount / displayTasks.length) * 100)}% complete` : 'all clear'}
-                </span>
-              </button>
-
-              {/* 6. Untracked Waking Time */}
-              <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-amber-500/35 hover:bg-card"
-                title={
-                  isDayNotStarted
-                    ? 'Untracked time tracking begins when you start your day.'
-                    : wakingTimelineSummary.isOpenOverrun
-                    ? `Ongoing unlogged time since ${wakingStartLabel} (past expected ${wakingEndLabel} end, excluding Focus and Break sessions)`
-                    : `Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`
-                }
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className="truncate">Untracked</span>
-                  <Hourglass className="h-3 w-3 shrink-0 text-amber-500" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {formatMinutesToHours(wakingTimelineSummary.untrackedMinutes).replace(/^~/, '')}
-                  </span>
-                </div>
-                <span className="text-[10px] text-muted-foreground truncate tabular-nums">
-                  {isDayNotStarted
-                    ? 'starts with day'
-                    : wakingTimelineSummary.isOpenOverrun
-                    ? `past ${wakingEndLabel}`
-                    : wakingTimelineSummary.elapsedWakingMinutes > 0
-                    ? `${workHoursPercent(wakingTimelineSummary.untrackedMinutes, wakingTimelineSummary.elapsedWakingMinutes)} unlogged`
-                    : wakingTimelineSummary.beforeWakeWindow
-                      ? `starts ${wakingStartLabel}`
-                      : 'all logged'}
-                </span>
-              </div>
-
-              {/* 7. Elapsed Time Since Day Start */}
-              <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-violet-500/35 hover:bg-card"
-                title={
-                  isDayNotStarted
-                    ? 'Day has not been started yet. Start your day to begin tracking day spent.'
-                    : displayActualEndTime
-                    ? `Day closed at ${wakingEndLabel}. Time spent between ${wakingStartLabel} and close.`
-                    : wakingTimelineSummary.isOpenOverrun
-                    ? `Ongoing · from ${wakingStartLabel} (past expected ${wakingEndLabel} end until you close the day)`
-                    : `Waking time spent since actual day start (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`
-                }
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span className="truncate">Day Spent</span>
-                  <Sunrise className="h-3 w-3 shrink-0 text-violet-400" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {formatMinutesToHours(wakingTimelineSummary.elapsedWakingMinutes).replace(/^~/, '')}
-                  </span>
-                </div>
-                <span className="text-[10px] text-muted-foreground truncate tabular-nums">
-                  {isDayNotStarted
-                    ? 'day not started'
-                    : wakingTimelineSummary.beforeWakeWindow
-                    ? `wake ${wakingStartLabel}`
-                    : displayActualEndTime
-                    ? `closed at ${wakingEndLabel}`
-                    : wakingTimelineSummary.isOpenOverrun
-                    ? `Ongoing · from ${wakingStartLabel}`
-                    : `${workHoursPercent(wakingTimelineSummary.elapsedWakingMinutes, Math.max(1, wakingTimelineSummary.availableWakingMinutes))} · from ${wakingStartLabel}`}
-                </span>
-              </div>
-            </div>
-            {metricsScroll.right && (
-              <button
-                type="button"
-                aria-label="Scroll today metrics right"
-                onClick={() => scrollMetricsBy(1)}
-                className="absolute right-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground"
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
+          {/* Adaptive Drag-and-Reorderable 7-Card Modular Metrics Strip */}
+          <TodayMetricsStrip
+            order={settings.todayMetricsOrder}
+            onOrderChange={handleMetricsOrderChange}
+            reduceMotion={reduceMotion}
+            itemsById={{
+              estimate: {
+                id: 'estimate',
+                render: (shared) => (
+                  <div
+                    {...shared}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-primary/30 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={
+                      historicalInsights.projectedMultiplier > 1
+                        ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
+                        : 'Unfinished task estimates after recorded focus. Tasks without estimates use 25 minutes.'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="truncate">Estimate</span>
+                      <Clock className={`h-3 w-3 shrink-0 ${historicalInsights.lateEveningCaution ? 'text-amber-500' : 'text-primary'}`} />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                        {formatMinutesToHours(totalEstimateRemaining)}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground truncate">
+                      {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0
+                        ? `${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely`
+                        : totalEstimateRemaining > Math.ceil(awakeMinutesLeft) ? 'Over available time' : 'remaining'}
+                    </span>
+                  </div>
+                ),
+              },
+              timeLeft: {
+                id: 'timeLeft',
+                render: (shared) => (
+                  <div
+                    {...shared}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-sky-500/30 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={`Time until your activity day resets. Awake time uses Wake-up (${wakingStartLabel}) & Day end (${wakingEndLabel}).`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="truncate">Time Left</span>
+                      <MoonStar className="h-3 w-3 shrink-0 text-sky-400" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                        {formatMinutesToHours(
+                          availableMinutes < (activityEnd - activityStart) / 60000
+                            ? Math.ceil(awakeMinutesLeft)
+                            : dayMinutesLeft,
+                        ).replace(/^~/, '')}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground truncate tabular-nums">
+                      {availableMinutes < (activityEnd - activityStart) / 60000
+                        ? `until ${wakingEndLabel}`
+                        : `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} to reset`}
+                    </span>
+                  </div>
+                ),
+              },
+              focus: {
+                id: 'focus',
+                render: (shared) => (
+                  <button
+                    type="button"
+                    {...shared}
+                    onClick={() => setLocation('/focus?tab=focus')}
+                    data-timer-status={focusSummary.status}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
+                      focusSummary.status === 'running'
+                        ? 'border-emerald-500/55 bg-emerald-500/[0.09] ring-1 ring-emerald-500/20 dark:border-emerald-400/50 dark:bg-emerald-500/[0.12]'
+                        : focusSummary.status === 'paused'
+                          ? 'border-emerald-500/35 bg-emerald-500/[0.05] dark:bg-emerald-500/[0.07]'
+                          : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-emerald-500/40 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={
+                      focusSummary.status === 'running'
+                        ? `Focus session running (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
+                        : focusSummary.status === 'paused'
+                          ? `Focus session paused (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
+                          : 'Percentage of scheduled waking hours recorded as focus · Click to open Focus'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className={cn(
+                        'inline-flex items-center gap-1.5 truncate',
+                        focusSummary.status !== 'idle' && 'text-emerald-700 dark:text-emerald-300',
+                      )}>
+                        <span className="truncate">Focus</span>
+                      </span>
+                      <Timer className="h-3 w-3 shrink-0 text-emerald-500" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className={cn(
+                        'font-mono text-sm sm:text-base font-bold tabular-nums',
+                        focusSummary.status !== 'idle' ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground',
+                      )}>
+                        {formatMinutesToHours(focusSummary.totalMinutes)}
+                      </span>
+                    </div>
+                    <span className={cn(
+                      'text-[10px] truncate tabular-nums',
+                      focusSummary.status !== 'idle'
+                        ? 'font-medium text-emerald-700/90 dark:text-emerald-300/90'
+                        : 'text-muted-foreground',
+                    )}>
+                      {focusSummary.status === 'running'
+                        ? `Running · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
+                        : focusSummary.status === 'paused'
+                          ? `Paused · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
+                          : `${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}${focusSummary.sessionCount ? ` · ${focusSummary.sessionCount} sess` : ''}`}
+                    </span>
+                  </button>
+                ),
+              },
+              break: {
+                id: 'break',
+                render: (shared) => (
+                  <button
+                    type="button"
+                    {...shared}
+                    onClick={() => setLocation('/focus?tab=break')}
+                    data-timer-status={breakSummary.status}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
+                      breakSummary.status === 'running'
+                        ? 'border-teal-500/55 bg-teal-500/[0.09] ring-1 ring-teal-500/20 dark:border-teal-400/50 dark:bg-teal-500/[0.12]'
+                        : breakSummary.status === 'paused'
+                          ? 'border-teal-500/35 bg-teal-500/[0.05] dark:bg-teal-500/[0.07]'
+                          : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-teal-500/40 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={
+                      breakSummary.status === 'running'
+                        ? `Break session running (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
+                        : breakSummary.status === 'paused'
+                          ? `Break session paused (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
+                          : 'Percentage of scheduled waking hours recorded as breaks · Click to open Break timer'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className={cn(
+                        'inline-flex items-center gap-1.5 truncate',
+                        breakSummary.status !== 'idle' && 'text-teal-700 dark:text-teal-300',
+                      )}>
+                        <span className="truncate">Break</span>
+                      </span>
+                      <Coffee className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-300" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className={cn(
+                        'font-mono text-sm sm:text-base font-bold tabular-nums',
+                        breakSummary.status !== 'idle' ? 'text-teal-700 dark:text-teal-300' : 'text-foreground',
+                      )}>
+                        {formatMinutesToHours(breakSummary.totalMinutes)}
+                      </span>
+                    </div>
+                    <span className={cn(
+                      'text-[10px] truncate tabular-nums',
+                      breakSummary.status !== 'idle'
+                        ? 'font-medium text-teal-700/90 dark:text-teal-300/90'
+                        : 'text-muted-foreground',
+                    )}>
+                      {breakSummary.status === 'running'
+                        ? `Running · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
+                        : breakSummary.status === 'paused'
+                          ? `Paused · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
+                          : `${workHoursPercent(breakSummary.totalMinutes, availableMinutes)} recorded`}
+                    </span>
+                  </button>
+                ),
+              },
+              done: {
+                id: 'done',
+                render: (shared) => (
+                  <button
+                    type="button"
+                    {...shared}
+                    onClick={() => setShowCompleted((prev) => !prev)}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-colors hover:border-indigo-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
+                      shared.className,
+                    )}
+                    title="Completed tasks today · Click to toggle completed list"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="truncate">Done</span>
+                      <CheckCircle2 className="h-3 w-3 shrink-0 text-indigo-500" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                        {displayCompletedTasksCount}/{displayTasks.length}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground truncate">
+                      {displayTasks.length > 0 ? `${Math.round((displayCompletedTasksCount / displayTasks.length) * 100)}% complete` : 'all clear'}
+                    </span>
+                  </button>
+                ),
+              },
+              untracked: {
+                id: 'untracked',
+                render: (shared) => (
+                  <div
+                    {...shared}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-amber-500/35 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={
+                      isDayNotStarted
+                        ? 'Untracked time tracking begins when you start your day.'
+                        : wakingTimelineSummary.isOpenOverrun
+                        ? `Ongoing unlogged time since ${wakingStartLabel} (past expected ${wakingEndLabel} end, excluding Focus and Break sessions)`
+                        : `Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="truncate">Untracked</span>
+                      <Hourglass className="h-3 w-3 shrink-0 text-amber-500" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                        {formatMinutesToHours(wakingTimelineSummary.untrackedMinutes).replace(/^~/, '')}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground truncate tabular-nums">
+                      {isDayNotStarted
+                        ? 'starts with day'
+                        : wakingTimelineSummary.isOpenOverrun
+                        ? `past ${wakingEndLabel}`
+                        : wakingTimelineSummary.elapsedWakingMinutes > 0
+                        ? `${workHoursPercent(wakingTimelineSummary.untrackedMinutes, wakingTimelineSummary.elapsedWakingMinutes)} unlogged`
+                        : wakingTimelineSummary.beforeWakeWindow
+                          ? `starts ${wakingStartLabel}`
+                          : 'all logged'}
+                    </span>
+                  </div>
+                ),
+              },
+              daySpent: {
+                id: 'daySpent',
+                render: (shared) => (
+                  <div
+                    {...shared}
+                    className={cn(
+                      'flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-violet-500/35 hover:bg-card',
+                      shared.className,
+                    )}
+                    title={
+                      isDayNotStarted
+                        ? 'Day has not been started yet. Start your day to begin tracking day spent.'
+                        : displayActualEndTime
+                        ? `Day closed at ${wakingEndLabel}. Time spent between ${wakingStartLabel} and close.`
+                        : wakingTimelineSummary.isOpenOverrun
+                        ? `Ongoing · from ${wakingStartLabel} (past expected ${wakingEndLabel} end until you close the day)`
+                        : `Waking time spent since actual day start (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="truncate">Day Spent</span>
+                      <Sunrise className="h-3 w-3 shrink-0 text-violet-400" />
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1">
+                      <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                        {formatMinutesToHours(wakingTimelineSummary.elapsedWakingMinutes).replace(/^~/, '')}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground truncate tabular-nums">
+                      {isDayNotStarted
+                        ? 'day not started'
+                        : wakingTimelineSummary.beforeWakeWindow
+                        ? `wake ${wakingStartLabel}`
+                        : displayActualEndTime
+                        ? `closed at ${wakingEndLabel}`
+                        : wakingTimelineSummary.isOpenOverrun
+                        ? `Ongoing · from ${wakingStartLabel}`
+                        : `${workHoursPercent(wakingTimelineSummary.elapsedWakingMinutes, Math.max(1, wakingTimelineSummary.availableWakingMinutes))} · from ${wakingStartLabel}`}
+                    </span>
+                  </div>
+                ),
+              },
+            } satisfies Record<TodayMetricId, TodayMetricCardItem>}
+          />
         </div>
       </div>
 
@@ -1812,7 +1813,7 @@ export default function HomePage() {
         )}
       </div>
 
-      <aside className="flex flex-col gap-2.5 sm:gap-4 xl:sticky xl:top-4 xl:self-start">
+      <aside className="flex min-w-0 flex-col gap-2.5 sm:gap-4 xl:sticky xl:top-4 xl:self-start">
         <div ref={desktopChallengeTrigger} className="hidden xl:block">{challengesEntry}</div>
 
         <section aria-live="polite" className="app-panel p-3.5 sm:p-5">

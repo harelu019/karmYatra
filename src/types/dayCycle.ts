@@ -56,6 +56,28 @@ export interface DayRecord {
   keptTaskIds?: string[];
   /** Temporary focus queue snapshot cleared on Day Closure; restored on Reopen Day or permanently cleared on Start Day. */
   savedFocusQueue?: SavedFocusQueueSnapshot | null;
+  /** ID of the last committed Day Closure, matching chunks under dayRecords/{dateId}/closureRevert. */
+  lastClosureId?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
+
+/** Exact pre-closure snapshot for one mutated task so Reopen Day can restore fields unconditionally. */
+export interface TaskRevertSnapshot {
+  taskId: string;
+  fields: Record<string, unknown>;
+  /** Fields absent on the task before closure; restored via deleteField() on reopen. */
+  deletedKeys: string[];
+}
+
+/** Chunked revert manifest stored under users/{uid}/dayRecords/{dateId}/closureRevert/{chunkId}. */
+export interface DayClosureRevertChunk {
+  closureId: string;
+  chunkIndex: number;
+  totalChunks: number;
+  taskUpdates: TaskRevertSnapshot[];
+  createdTaskIds: string[];
+  tomorrowDateId?: string;
+  tomorrowTopPrioritiesBefore?: string[];
+}
+

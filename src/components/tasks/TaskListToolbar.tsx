@@ -34,6 +34,7 @@ import { CssCollapse } from '@/components/ui/css-motion';
 const views = [
   { id: 'all', title: 'All' },
   { id: 'today', title: 'Today' },
+  { id: 'tomorrow', title: 'Tomorrow' },
   { id: 'grid', title: 'Grid' },
 ] as const;
 
@@ -199,19 +200,33 @@ export function TaskListToolbar({
 
   const activeOverflowTitle = trashOpen
     ? 'Trash'
-    : route.view === 'day' && date === tomorrow
-      ? 'Tomorrow'
-      : overflowViews.find((view) => view.id === route.view)?.title ?? '';
+    : overflowViews.find((view) => view.id === route.view)?.title ?? '';
 
   return (
     <div className="tasks-toolbar">
       <div className="tasks-toolbar-controls">
       <nav aria-label="Task lists" data-keyboard-tabs data-keyboard-tabs-primary className="tasks-view-tabs">
         {views.map((view) => {
-          const active = !trashOpen && route.view === view.id;
+          const isTomorrow = view.id === 'tomorrow';
+          const active = isTomorrow
+            ? !trashOpen && route.view === 'day' && date === tomorrow
+            : !trashOpen && route.view === view.id;
           return (
-            <Button key={view.id} size="sm" variant="ghost" className="tasks-view-tab" aria-current={active ? 'page' : undefined}
-              onClick={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}>
+            <Button
+              key={view.id}
+              size="sm"
+              variant="ghost"
+              disabled={isTomorrow && !tomorrow}
+              className="tasks-view-tab"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => {
+                if (isTomorrow) {
+                  if (tomorrow) onDate(tomorrow);
+                  return;
+                }
+                onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' });
+              }}
+            >
               {active && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
               <span className="relative">{view.title}</span>
             </Button>
@@ -237,20 +252,10 @@ export function TaskListToolbar({
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              More views (Tomorrow, Upcoming, Overdue, Recurring, History, Trash)
+              More views (Upcoming, Overdue, Recurring, History, Trash)
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" className="min-w-[10.5rem]">
-            <DropdownMenuItem
-              disabled={!tomorrow}
-              onSelect={() => onDate(tomorrow)}
-              className="flex items-center justify-between gap-2"
-            >
-              <span>Tomorrow</span>
-              {!trashOpen && route.view === 'day' && date === tomorrow && (
-                <Check aria-hidden="true" className="size-3.5 text-primary" />
-              )}
-            </DropdownMenuItem>
             {overflowViews.map((view) => {
               const itemActive = !trashOpen && route.view === view.id;
               return (

@@ -7,6 +7,7 @@ import {
   remainingWakingMinutesUntilDayEnd,
   formatShortClock,
 } from '../src/utils/dayWindow';
+import { sanitizeSettings } from '../src/lib/settingsRegistry';
 
 test('parseClockMinutes parses valid 24h clock strings and rejects invalid inputs', () => {
   assert.equal(parseClockMinutes('07:00'), 420);
@@ -82,3 +83,33 @@ test('formatShortClock formats time for 12h and 24h locales', () => {
   assert.equal(formatShortClock('15:45', '24h'), '15:45');
   assert.equal(formatShortClock('07:05', '24h'), '07:05');
 });
+
+test('sanitizeSettings mirrors explicit dayEndTime 00:00 over stale sleepBlockStart and calculates midnight remaining time cleanly', () => {
+  const normalized = sanitizeSettings({
+    dayBoundaryHour: 4,
+    dayStartTime: '07:00',
+    dayEndTime: '00:00',
+    sleepBlockStart: '13:30',
+    sleepBlockEnd: '07:00',
+    sleepBlockEnabled: true,
+  });
+  const resolved = resolveDayBoundaryTimes(normalized);
+  assert.equal(resolved.endTime, '00:00');
+  assert.equal(resolved.wakeTime, '07:00');
+  assert.equal(resolved.active, true);
+
+  const dateId = '2026-11-20';
+  assert.equal(
+    remainingWakingMinutesUntilDayEnd(dateId, normalized, new Date(2026, 10, 20, 12, 0, 0).getTime()),
+    720,
+  );
+  assert.equal(
+    remainingWakingMinutesUntilDayEnd(dateId, normalized, new Date(2026, 10, 20, 23, 23, 0).getTime()),
+    37,
+  );
+  assert.equal(
+    remainingWakingMinutesUntilDayEnd(dateId, normalized, new Date(2026, 10, 21, 1, 30, 0).getTime()),
+    0,
+  );
+});
+

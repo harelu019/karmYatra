@@ -8,6 +8,7 @@ import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from
 import { THEME_OPTIONS } from '@/lib/themes';
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
 import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
+import { DEFAULT_TODAY_METRICS_ORDER, normalizeTodayMetricsOrder } from '@/utils/todayMetricsOrder';
 import { DEFAULT_PROMISE_HEAL_LIMIT, normalizePromiseHealLimit } from '@/utils/promiseHealing';
 import { LuminaSettings, SettingDefinition, SettingsCategory, LegacySettingsCategory } from "../types/settings";
 import { REMAPPABLE_SHORTCUTS } from '../hooks/useKeyboardShortcuts';
@@ -83,6 +84,7 @@ export function resolveSettingsCategory(raw?: string | null, settingId?: string 
 
 export const DEFAULT_SETTINGS: LuminaSettings = {
   dayReviewSections: DEFAULT_DAY_REVIEW_SECTIONS,
+  todayMetricsOrder: [...DEFAULT_TODAY_METRICS_ORDER],
   schemaVersion: 1,
   theme: "system",
   immersionAppearance: "site",
@@ -1178,6 +1180,7 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
   // A removed preset keeps its recoverable mix rather than discarding layers.
   if (result.soundDefault.startsWith('preset:') && ![...BUILTIN_AMBIENT_MIXES, ...result.ambientPresets].some(preset => `preset:${preset.id}` === result.soundDefault)) result.soundDefault = result.ambientMix.length ? 'mix' : 'none';
   result.customJournalMethods = normalizeSavedJournalMethods(raw.customJournalMethods);
+  result.todayMetricsOrder = normalizeTodayMetricsOrder(raw.todayMetricsOrder);
   // Migrate legacy sleepBlockStart/sleepBlockEnd <-> unified dayStartTime/dayEndTime cleanly.
   const isClock = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
   if (!isClock(raw.dayStartTime) && isClock(raw.sleepBlockEnd)) result.dayStartTime = raw.sleepBlockEnd;

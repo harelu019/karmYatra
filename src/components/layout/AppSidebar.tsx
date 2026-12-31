@@ -40,7 +40,74 @@ import { SidebarConnectionStatus } from './SidebarConnectionStatus';
 
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 
+const STORAGE_WORK_OPEN_KEY = 'lumina_sidebar_work_open';
+const STORAGE_PROGRESS_OPEN_KEY = 'lumina_sidebar_progress_open';
 const STORAGE_GROWTH_OPEN_KEY = 'lumina_sidebar_growth_open';
+
+function readSidebarGroupOpen(key: string): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) return saved === 'true';
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+interface SidebarNavGroupProps {
+  id: string;
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  collapsed: boolean;
+  hasActiveRoute: boolean;
+  bordered?: boolean;
+  children: React.ReactNode;
+}
+
+function SidebarNavGroup({
+  id,
+  label,
+  open,
+  onToggle,
+  collapsed,
+  hasActiveRoute,
+  bordered = false,
+  children,
+}: SidebarNavGroupProps) {
+  const panelId = `sidebar-group-${id}`;
+  return (
+    <div className={`space-y-1 ${bordered ? 'pt-2 border-t border-border/40' : ''}`}>
+      {!collapsed ? (
+        <div>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={onToggle}
+            className="sidebar-section-label sidebar-review-toggle w-full flex items-center justify-between text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span>{label}</span>
+              {!open && hasActiveRoute && (
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
+              )}
+            </span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+          </button>
+          <div id={panelId}>
+            <CssCollapse open={open} innerClassName="space-y-1 pt-1">
+              {children}
+            </CssCollapse>
+          </div>
+        </div>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
 
 
 export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
@@ -110,17 +177,20 @@ export function AppSidebar({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [width, syncFrameSidebarWidth]);
-  // Life & Mind dropdown open by default per user request
-  const [isGrowthOpen, setIsGrowthOpen] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const saved = localStorage.getItem(STORAGE_GROWTH_OPEN_KEY);
-      if (saved !== null) return saved === 'true';
-      return true; // Dropped by default
-    } catch {
-      return true;
-    }
-  });
+  const [isWorkOpen, setIsWorkOpen] = useState<boolean>(() => readSidebarGroupOpen(STORAGE_WORK_OPEN_KEY));
+  const [isProgressOpen, setIsProgressOpen] = useState<boolean>(() => readSidebarGroupOpen(STORAGE_PROGRESS_OPEN_KEY));
+  const [isGrowthOpen, setIsGrowthOpen] = useState<boolean>(() => readSidebarGroupOpen(STORAGE_GROWTH_OPEN_KEY));
+
+  const toggleGroup = (
+    setter: React.Dispatch<React.SetStateAction<boolean>>,
+    storageKey: string,
+  ) => {
+    setter((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(storageKey, String(next)); } catch {}
+      return next;
+    });
+  };
 
   // Hotkeys '[' to collapse and ']' to expand
   useEffect(() => {
@@ -272,52 +342,40 @@ export function AppSidebar({
 
       {/* Navigation Scroll Area */}
       <div className="sidebar-navigation relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 space-y-4">
-        {/* Work */}
-        <div className="space-y-1">
-          {!collapsed && (
-            <span className="ui-enter-fade sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden">
-              Work
-            </span>
-          )}
+        <SidebarNavGroup
+          id="work"
+          label="Work"
+          open={isWorkOpen}
+          onToggle={() => toggleGroup(setIsWorkOpen, STORAGE_WORK_OPEN_KEY)}
+          collapsed={collapsed}
+          hasActiveRoute={PRIMARY_NAV.some((item) => location === item.href || (item.href !== '/' && location.startsWith(item.href)))}
+        >
           {PRIMARY_NAV.map(item => renderNavLink(item, collapsed))}
-        </div>
+        </SidebarNavGroup>
 
-        {/* Progress */}
-        <div className="space-y-1 pt-2 border-t border-border/40">
-          {!collapsed && (
-            <span className="ui-enter-fade sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden">
-              Progress
-            </span>
-          )}
+        <SidebarNavGroup
+          id="progress"
+          label="Progress"
+          open={isProgressOpen}
+          onToggle={() => toggleGroup(setIsProgressOpen, STORAGE_PROGRESS_OPEN_KEY)}
+          collapsed={collapsed}
+          bordered
+          hasActiveRoute={SECONDARY_NAV.some((item) => location === item.href || (item.href !== '/' && location.startsWith(item.href)))}
+        >
           {SECONDARY_NAV.map(item => renderNavLink(item, collapsed))}
-        </div>
+        </SidebarNavGroup>
 
-        {/* Review (Collapsible, open by default) */}
-        <div className="space-y-1 pt-2 border-t border-border/40">
-          {!collapsed ? (
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsGrowthOpen((prev) => {
-                    const next = !prev;
-                    try { localStorage.setItem(STORAGE_GROWTH_OPEN_KEY, String(next)); } catch {}
-                    return next;
-                  });
-                }}
-                className="sidebar-section-label sidebar-review-toggle w-full flex items-center justify-between text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 hover:text-foreground"
-              >
-                <span>Review</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isGrowthOpen ? 'rotate-180' : ''}`} />
-              </button>
-              <CssCollapse open={isGrowthOpen} innerClassName="space-y-1 pt-1">
-                {GROWTH_NAV.map(item => renderNavLink(item, collapsed))}
-              </CssCollapse>
-            </div>
-          ) : (
-            GROWTH_NAV.map(item => renderNavLink(item, collapsed))
-          )}
-        </div>
+        <SidebarNavGroup
+          id="review"
+          label="Review"
+          open={isGrowthOpen}
+          onToggle={() => toggleGroup(setIsGrowthOpen, STORAGE_GROWTH_OPEN_KEY)}
+          collapsed={collapsed}
+          bordered
+          hasActiveRoute={GROWTH_NAV.some((item) => location === item.href || (item.href !== '/' && location.startsWith(item.href)))}
+        >
+          {GROWTH_NAV.map(item => renderNavLink(item, collapsed))}
+        </SidebarNavGroup>
       </div>
 
       {/* Bottom Footer Actions */}

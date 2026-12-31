@@ -45,7 +45,7 @@ import { DayReviewHabits } from "./DayReviewHabits";
 import { DayReviewChallenges } from "./DayReviewChallenges";
 import { DayReviewGoals, DayReviewPromises } from "./DayReviewCommitments";
 import { collectTaskHierarchy, shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
-import { getOccurrenceDate, getTaskSeriesId } from "@/utils/taskRecurrence";
+import { getOccurrenceDate, getTaskSeriesId, isPartOfRecurrenceSeries } from "@/utils/taskRecurrence";
 import { type DayReviewSection as DayReviewSectionKey } from "@/utils/dayReviewSections";
 import { captureFocusQueueSnapshot } from "@/utils/focusQueueLifecycle";
 import {
@@ -82,10 +82,10 @@ import { useAuth } from "../../context/AuthContext";
 import { localCache } from "../../lib/localCache";
 import { fireDayCelebration } from "../../lib/confetti";
 import { isDaySaving } from "../../lib/dayClosure";
-import { buildBulkTaskTriage, carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from "@/lib/dayClosureIntent";
+import { buildBulkTaskTriage, carriesTask, planTaskTriage, resolveParentSeriesId, restoreTaskTriage, type TaskTriageAction } from "@/lib/dayClosureIntent";
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
 import { computeTodayWakingTimelineSummary } from "@/utils/todayDurationTotals";
-import { remainingWakingMinutesUntilDayEnd } from "@/utils/dayWindow";
+import { formatShortClock, remainingWakingMinutesUntilDayEnd } from "@/utils/dayWindow";
 import { computeHistoricalPlanningInsights } from "@/utils/planningFeedback";
 import { useWallClock } from "@/hooks/useWallClock";
 import { useSettings } from "../../context/SettingsContext";
@@ -248,7 +248,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   } = useHabits(targetDateId, isOpen);
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, saveReflection } = useReflections();
   const { settings, updateSetting } = useSettings();
-  const reviewClock = useWallClock(60_000, isOpen);
+  const reviewClock = useWallClock(60_000, isOpen, 0, true);
   const [reviewStart, reviewEnd] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
   const runningChillInReview = [chill, remoteChill].some(
     (session) => session && session.startedAt < reviewEnd && Date.now() >= reviewStart,
@@ -421,8 +421,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   // Keep every hook unconditional above the early !isOpen / blocksDayReview returns so toggling Day Closure never trips React hook-order checks (#310).
   const { carried, planned } = useMemo(
-    () => (isOpen ? planTaskTriage(pendingTasks, tomorrowTasks, effectiveTriage) : { carried: [], planned: [] }),
-    [isOpen, pendingTasks, tomorrowTasks, effectiveTriage],
+    () => (isOpen ? planTaskTriage(pendingTasks, tomorrowTasks, effectiveTriage, todayTasks) : { carried: [], planned: [] }),
+    [isOpen, pendingTasks, tomorrowTasks, effectiveTriage, todayTasks],
   );
   const tomorrowRows = useMemo(
     () => [...planned.map((task) => ({ task, carry: false })), ...carried.map((task) => ({ task, carry: true }))],
@@ -441,10 +441,34 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     () => collectTaskHierarchy(tomorrowRows.map((entry) => entry.task)),
     [tomorrowRows],
   );
-  const rootTomorrowRows = useMemo(
-    () => tomorrowRows.filter(({ task }) => !task.parentTaskId || !tomorrowRowMap.has(task.parentTaskId)),
-    [tomorrowRows, tomorrowRowMap],
-  );
+  const rootTomorrowRows = useMemo(() => {
+    const contextLookup = new Map<string, (typeof todayTasks)[number]>();
+    for (const task of todayTasks) contextLookup.set(task.id, task);
+    for (const task of tomorrowTasks) contextLookup.set(task.id, task);
+    for (const entry of tomorrowRows) contextLookup.set(entry.task.id, entry.task);
+
+    // Track recurring parent series replaced by a carried parent so stale recurring children never render as orphan cards.
+    const replacedParentSeries = new Set<string>();
+    for (const task of carried) {
+      if ((effectiveTriage[task.id] ?? "carry") !== "carry-both") {
+        replacedParentSeries.add(getTaskSeriesId(task));
+      }
+    }
+    for (const { task } of tomorrowRows) {
+      if (task.recurrenceCarry === "replace") {
+        replacedParentSeries.add(getTaskSeriesId(task));
+      }
+    }
+
+    return tomorrowRows.filter(({ task, carry }) => {
+      if (task.parentTaskId && tomorrowRowMap.has(task.parentTaskId)) return false;
+      if (!carry && task.parentTaskId && (task.id.startsWith("recsub_") || task.id.startsWith("rec_") || isPartOfRecurrenceSeries(task))) {
+        const parentSeriesId = resolveParentSeriesId(task, contextLookup);
+        if (parentSeriesId && replacedParentSeries.has(parentSeriesId)) return false;
+      }
+      return true;
+    });
+  }, [tomorrowRows, tomorrowRowMap, todayTasks, tomorrowTasks, carried, effectiveTriage]);
 
   const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
   const tomorrowPriorityCandidates = useMemo(() => {
@@ -732,6 +756,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           pausedFocus: focusToPersist,
           allowRunningFocus: wasRunningFocus,
           savedFocusQueue,
+          ...(tomorrowId ? { tomorrowDateId: tomorrowId, tomorrowTopPrioritiesBefore: [...selectedTomorrowPriorities] } : {}),
           ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour)
             ? { ritual: { dateId: ritualDate } }
             : {}),
@@ -960,7 +985,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             tone="amber"
             label="Peak sprint"
             value={longestSessionSeconds > 0 ? formatDurationSeconds(longestSessionSeconds) : "0m"}
-            detail={bestFocusHour !== null ? `Best hour: ${bestFocusHour}:00` : "No focus session yet"}
+            detail={bestFocusHour !== null ? `Best hour: ${formatShortClock(`${String(bestFocusHour).padStart(2, "0")}:00`, settings.timeFormat)}` : "No focus session yet"}
           />
           <DayReviewMetric
             icon={Clock}
@@ -1250,7 +1275,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 {linkedChildren.length > 0 && (
                   <ul
                     aria-label={`Subtasks for ${task.title}`}
-                    className="mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
+                    className="day-review-subtasks mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
                   >
                     {linkedChildren.map((child) => {
                       const childCompleted = child.status === "finished";
@@ -1589,7 +1614,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   {linkedChildren.length > 0 && (
                     <ul
                       aria-label={`Subtasks for ${task.title}`}
-                      className="mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
+                      className="day-review-subtasks mt-1.5 space-y-1.5 border-l-2 border-border/60 pl-2.5 sm:mt-2.5 sm:space-y-2 sm:pl-3"
                     >
                       {linkedChildren.map((child) => {
                         const childEntry = tomorrowRowMap.get(child.id);

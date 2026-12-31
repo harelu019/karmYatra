@@ -1,7 +1,14 @@
 import type { SegmentTask } from '../types/tasks';
 import type { DaySummarySnapshot, SavedFocusQueueSnapshot } from '../types/dayCycle';
 import type { FocusSession } from '../types/focus';
-import { captureBaselineFieldChanges, getOccurrenceDate, getTaskSeriesId, isActivelyRepeatingTask, isPartOfRecurrenceSeries } from '../utils/taskRecurrence';
+import {
+  captureBaselineFieldChanges,
+  getOccurrenceDate,
+  getTaskSeriesId,
+  isActivelyRepeatingTask,
+  isPartOfRecurrenceSeries,
+  parseRecurrenceOccurrenceId,
+} from '../utils/taskRecurrence';
 
 export type TaskTriageAction = 'carry' | 'carry-both' | 'drop' | 'keep';
 export const carriesTask = (action: TaskTriageAction = 'carry') => action === 'carry' || action === 'carry-both';
@@ -24,20 +31,36 @@ export interface PendingDayClosure {
   dateId: string;
   createdAt: string;
   triage?: Record<string, TaskTriageAction>;
+  /** Tomorrow's pre-closure top priorities snapshot so Reopen Day can restore pruned entries. */
+  tomorrowDateId?: string;
+  tomorrowTopPrioritiesBefore?: string[];
   writes: ClosureWrite[];
   state: 'pending' | 'failed' | 'conflict';
   error?: string;
 }
 
 /** Plain, stable values work in IndexedDB and compare Firestore Timestamp values fairly. */
-export function closureData(value: unknown): any {
+export function closureData(value: unknown): unknown {
   if (value === undefined) return undefined;
   if (value === null || typeof value !== 'object') return value;
   if (typeof (value as { toDate?: unknown }).toDate === 'function') return (value as { toDate(): Date }).toDate().toISOString();
   if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(item => closureData(item) ?? null);
-  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, closureData(item)]));
+  if (Array.isArray(value)) return value.map((item) => closureData(item) ?? null);
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, closureData(item)]),
+  );
+}
+
+/** Narrows a serialized value into a plain Firestore-compatible record. */
+export function closureRecord(value: unknown): ClosureData {
+  const normalized = closureData(value);
+  if (normalized && typeof normalized === 'object' && !Array.isArray(normalized)) {
+    return normalized as ClosureData;
+  }
+  return {};
 }
 
 export class DayClosureConflict extends Error {
@@ -76,10 +99,54 @@ export function taskTriagePatch(task: SegmentTask, action: TaskTriageAction, tom
   };
 }
 
-export function planTaskTriage(today: SegmentTask[], tomorrow: SegmentTask[], actions: Readonly<Partial<Record<string, TaskTriageAction>>>) {
-  const carried = today.filter(task => carriesTask(actions[task.id]));
-  const replacing = new Set(carried.filter(task => actions[task.id] !== 'carry-both').map(getTaskSeriesId));
-  const planned = tomorrow.filter(task => task.dateId !== getOccurrenceDate(task) || !replacing.has(getTaskSeriesId(task)));
+/**
+ * Resolves a task's parent recurring series ID using a task lookup table first,
+ * falling back to parsing deterministic occurrence IDs (`rec_<seriesId>_<dateId>`).
+ */
+export function resolveParentSeriesId(
+  task: Pick<SegmentTask, 'parentTaskId'>,
+  lookup: ReadonlyMap<string, SegmentTask>,
+): string | null {
+  const parentId = task.parentTaskId;
+  if (!parentId) return null;
+  const parent = lookup.get(parentId);
+  if (parent) return getTaskSeriesId(parent);
+  const parsed = parseRecurrenceOccurrenceId(parentId);
+  if (parsed) return parsed.seriesId;
+  return null;
+}
+
+export function planTaskTriage(
+  today: SegmentTask[],
+  tomorrow: SegmentTask[],
+  actions: Readonly<Partial<Record<string, TaskTriageAction>>>,
+  extraContextTasks: readonly SegmentTask[] = [],
+) {
+  const carried = today.filter((task) => carriesTask(actions[task.id]));
+  const replacing = new Set(carried.filter((task) => actions[task.id] !== 'carry-both').map(getTaskSeriesId));
+  const lookup = new Map<string, SegmentTask>();
+  for (const task of extraContextTasks) lookup.set(task.id, task);
+  for (const task of today) lookup.set(task.id, task);
+  for (const task of tomorrow) lookup.set(task.id, task);
+
+  const planned = tomorrow.filter((task) => {
+    const isRegularOccurrence = task.dateId === getOccurrenceDate(task);
+    if (!isRegularOccurrence) return true;
+    // Direct series replacement: carrying a repeating parent suppresses tomorrow's fresh parent occurrence.
+    if (replacing.has(getTaskSeriesId(task))) return false;
+    // Child series suppression: repeating or mirrored children of a replaced parent series must not
+    // become orphaned top-level cards once their parent occurrence is removed from tomorrow.
+    if (task.parentTaskId && replacing.size > 0) {
+      const parentSeriesId = resolveParentSeriesId(task, lookup);
+      if (parentSeriesId && replacing.has(parentSeriesId)) {
+        const isRecurringOrMirroredChild =
+          task.id.startsWith('recsub_') || task.id.startsWith('rec_') || isPartOfRecurrenceSeries(task);
+        if (isRecurringOrMirroredChild) return false;
+      }
+    }
+    return true;
+  });
+
   return { planned, carried };
 }
 
@@ -137,6 +204,9 @@ export interface DayReviewInput {
   allowRunningFocus?: boolean;
   /** Queue snapshot captured on close so Reopen Day can restore it until Start Day clears it permanently. */
   savedFocusQueue?: SavedFocusQueueSnapshot | null;
+  /** Tomorrow's top priorities prior to closure pruning, restored unconditionally if the day is reopened. */
+  tomorrowDateId?: string;
+  tomorrowTopPrioritiesBefore?: string[];
   /** Optional gesture, checked against the local date before durable queuing. */
   ritual?: { dateId: string };
 }

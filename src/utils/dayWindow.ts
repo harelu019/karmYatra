@@ -100,7 +100,11 @@ export function remainingWakingMinutesUntilDayEnd(
   const date = new Date(dayStart);
   date.setHours(Math.floor(endMinutes / 60), endMinutes % 60, 0, 0);
   let target = date.getTime();
-  if (target < dayStart) target += 86_400_000;
+  // Use calendar-day rollover so DST transitions never shift the cutoff by an hour.
+  if (target < dayStart) {
+    date.setDate(date.getDate() + 1);
+    target = date.getTime();
+  }
   if (from >= target) return 0;
   return Math.max(0, Math.ceil((target - from) / 60_000));
 }

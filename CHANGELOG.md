@@ -7,6 +7,22 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.42] - 2026-12-31
+
+### Added
+- **Unconditional Day Closure revert manifest**: closing a day now records a chunked `closureRevert` manifest (task field snapshots, introduced keys, materialized occurrences, and pre-closure tomorrow priorities) so **Reopen Day** restores the exact pre-closure workspace state (`src/lib/dayClosureRevert.ts`).
+- **Drag-and-reorder Today summary metrics**: all 7 summary metric cards (`Estimate`, `Time Left`, `Focus`, `Break`, `Done`, `Untracked`, `Day Spent`) now support smooth pointer dragging (with 6px mouse threshold, 220ms touch press-and-hold, edge auto-scroll, FLIP sibling transitions, and `Alt+ArrowLeft`/`Alt+ArrowRight` keyboard reordering) with automatic local/cloud persistence (`todayMetricsOrder`).
+- **Collapsible sidebar `Work` and `Progress` groups**: matched the `Review` subgroup's smooth `<CssCollapse>` expand/collapse pattern for both `Work` and `Progress` with independent persisted state, `aria-expanded`/`aria-controls` wiring, collapsed active indicator dots, and collapse-aware active marker hiding.
+
+### Fixed
+- **Day Closure recurring subtask duplication**: replacing a recurring parent (`Use carried task`) now suppresses tomorrow's recurring child occurrences (including completed-today siblings) so they never appear as orphaned standalone cards, while preserving **Keep both** families and standalone single-child carries.
+- **Day Closure bento layout & 12h/24h best hour**: switched `.day-review-bento` from unbalanced CSS multi-column masonry to responsive CSS Grid where parent cards with subtasks span the full row with an internal 1/2-column subtask grid, and formatted peak-sprint best focus hour according to `settings.timeFormat`.
+- **Untracked time reminder in Immersion / Zen**: kept the reminder clock ticking during Immersion/Zen mode and rendered a compact single-row reminder card above the dimmed layer so elapsed time remains live and actionable.
+- **Time Left midnight rollover & DST safety**: replaced raw `86_400_000` ms midnight rollover in `src/utils/dayWindow.ts` with calendar-day `date.setDate(date.getDate() + 1)` and clarified **Time Left** until day end vs. reset boundary.
+- **Tasks List `Tomorrow` navigation**: promoted **Tomorrow** directly after **Today** inside the primary Tasks List navigation bar instead of hiding it inside the overflow menu.
+- **`AssignUntrackedModal` initial focus**: prevented Radix autofocus from jumping into the `<input type="time">` box in `existing` mode so modal keyboard shortcuts work immediately.
+- **Today's focus notes & desktop column split**: clamped focus session note and reflection previews to 2 lines with ellipsis, kept the session count badge on one line, and switched the Today desktop layout to a proportional `~65/35` split (`xl:grid-cols-[minmax(0,65fr)_minmax(320px,35fr)]`).
+
 ## [1.19.40] - 2026-12-30
 
 ### Added

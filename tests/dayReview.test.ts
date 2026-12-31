@@ -6,7 +6,7 @@ import { getFirestore } from 'firebase/firestore';
 import { doc, getDoc, setDoc, Timestamp } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
 import { commitDayClosure, getPendingDayClosures, persistDayClosure } from '../src/lib/dayClosure';
-import { closureData, planTaskTriage, restoreTaskTriage, taskTriagePatch, validateClosureReplay, validateClosureTaskCount, type PendingDayClosure } from '../src/lib/dayClosureIntent';
+import { closureData, closureRecord, planTaskTriage, restoreTaskTriage, taskTriagePatch, validateClosureReplay, validateClosureTaskCount, type PendingDayClosure } from '../src/lib/dayClosureIntent';
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import type { SegmentTask } from '../src/types/tasks';
 import type { FocusSession } from '../src/types/focus';
@@ -23,7 +23,7 @@ const task: SegmentTask = { id: 'rec_study_2026-11-02', title: 'Study', dateId: 
 const makeIntent = (dateId: string): PendingDayClosure => ({
   version: 1, id: `closure-${dateId}`, uid: LOCAL_WORKSPACE_UID, dateId, createdAt: '2026-11-02T20:00:00Z', state: 'pending',
   writes: [
-    { collection: 'segmentTasks', id: task.id + dateId, before: null, create: closureData(task), patch: taskTriagePatch(task, 'carry', '2026-11-03', '2026-11-02T20:00:00Z') },
+    { collection: 'segmentTasks', id: task.id + dateId, before: null, create: closureRecord(task), patch: taskTriagePatch(task, 'carry', '2026-11-03', '2026-11-02T20:00:00Z') },
     { collection: 'reflections', id: dateId, before: null, patch: { good: 'Kept going', date: dateId } },
     { collection: 'dayRecords', id: dateId, before: null, patch: { status: 'closed', lastClosureId: `closure-${dateId}` } },
   ],
@@ -77,7 +77,7 @@ test('paused focus commits with day closure, remains idempotent, and rejects lat
 
 test('a saved completion or later reflection aborts every closure write', async () => {
   const intent = makeIntent('2026-11-04');
-  await setDoc(ref('segmentTasks', intent.writes[0].id), { ...closureData(task), status: 'finished' });
+  await setDoc(ref('segmentTasks', intent.writes[0].id), { ...closureRecord(task), status: 'finished' });
   await assert.rejects(commitDayClosure(intent, database, () => true), /changed after your review/);
   assert.equal((await getDoc(ref('segmentTasks', intent.writes[0].id))).data()?.status, 'finished');
   assert.equal((await getDoc(ref('reflections', intent.dateId))).exists(), false);
@@ -230,7 +230,9 @@ test('account day closure commits locally offline with guarded journal data and 
     const queued = await readAccountOutbox(uid);
     const closure = queued.find(record => record.ops.some(op => op.path === localDay.ref.path));
     assert.ok(closure);
-    assert.equal(closure.ops.length, 3);
+    // Includes task, reflection, dayRecord, and the atomic closureRevert manifest chunk.
+    assert.equal(closure.ops.length, 4);
+    assert.ok(closure.ops.some(op => typeof op.path === 'string' && op.path.includes(`/dayRecords/${intent.dateId}/closureRevert/`)));
     assert.ok(closure.guards?.some(guard => guard.path === rootRef.path));
     assert.ok(closure.guards?.some(guard => guard.path === localDay.ref.path));
     await commitDayClosure(intent, database, () => true);

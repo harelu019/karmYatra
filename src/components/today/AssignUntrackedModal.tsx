@@ -203,6 +203,7 @@ function AssignUntrackedForm({
   const [breakNotes, setBreakNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const contentRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const newTaskInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -516,6 +517,8 @@ function AssignUntrackedForm({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent
+        ref={contentRef}
+        tabIndex={-1}
         contextual
         contextualSide="top"
         anchorElement={anchorElement}
@@ -523,6 +526,14 @@ function AssignUntrackedForm({
         overlayClassName="z-[10030] bg-[var(--app-scrim-bg)]"
         className="z-[10031] flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0"
         style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (mode === 'new') {
+            newTaskInputRef.current?.focus({ preventScroll: true });
+          } else {
+            contentRef.current?.focus({ preventScroll: true });
+          }
+        }}
       >
         <DialogHeader className="shrink-0 border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">
           <DialogTitle className="flex items-center gap-2">

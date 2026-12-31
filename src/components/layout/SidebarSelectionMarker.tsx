@@ -14,16 +14,36 @@ export function SidebarSelectionMarker({ route, collapsed, reduceMotion }: { rou
       const row = panel.querySelector<HTMLElement>('.sidebar-link[aria-current="page"]');
       const bounds = panel.getBoundingClientRect();
       if (!row || !bounds.height) { setPosition(current => current.visible ? { ...current, visible: false } : current); return; }
+      const collapsedAncestor = row.closest<HTMLElement>('[data-state="closed"], [aria-hidden="true"]');
+      if (collapsedAncestor) {
+        setPosition(current => current.visible ? { ...current, visible: false } : current);
+        return;
+      }
       const rect = row.getBoundingClientRect();
+      if (rect.height < 1) {
+        setPosition(current => current.visible ? { ...current, visible: false } : current);
+        return;
+      }
       const viewport = row.closest('.sidebar-navigation') ? navigation.getBoundingClientRect() : bounds;
       const visible = rect.top + rect.height / 2 >= viewport.top && rect.top + rect.height / 2 <= viewport.bottom;
       const top = rect.top - bounds.top + (rect.height - 19) / 2;
       setPosition(current => current.top === top && current.visible === visible ? current : { top, visible });
     };
     update();
-    const observer = new ResizeObserver(update); observer.observe(panel); observer.observe(navigation);
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+    observer.observe(navigation);
+    navigation.querySelectorAll<HTMLElement>('[data-state]').forEach((node) => observer.observe(node));
+    const mutationObserver = new MutationObserver(update);
+    mutationObserver.observe(navigation, { attributes: true, subtree: true, attributeFilter: ['data-state', 'aria-expanded', 'aria-hidden'] });
     navigation.addEventListener('scroll', update, { passive: true });
-    return () => { observer.disconnect(); navigation.removeEventListener('scroll', update); };
+    navigation.addEventListener('transitionend', update);
+    return () => {
+      observer.disconnect();
+      mutationObserver.disconnect();
+      navigation.removeEventListener('scroll', update);
+      navigation.removeEventListener('transitionend', update);
+    };
   }, [route, collapsed]);
   return (
     <span

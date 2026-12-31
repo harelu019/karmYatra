@@ -16,7 +16,7 @@ test('Planner route is retired from navigation and consolidated into Tasks List 
   assert.doesNotMatch(mainLayout, /href:\s*'\/planner'/);
   assert.match(workspaceApp, /<Route path="\/planner"><Redirect to="\/tasks\?view=grid" \/><\/Route>/);
   assert.match(planner, /Redirect to="\/tasks\?view=grid"/);
-  assert.match(toolbar, /\{\s*id:\s*'all',\s*title:\s*'All'\s*\},\s*\{\s*id:\s*'today',\s*title:\s*'Today'\s*\},\s*\{\s*id:\s*'grid',\s*title:\s*'Grid'\s*\}/);
+  assert.match(toolbar, /\{\s*id:\s*'all',\s*title:\s*'All'\s*\},\s*\{\s*id:\s*'today',\s*title:\s*'Today'\s*\},\s*\{\s*id:\s*'tomorrow',\s*title:\s*'Tomorrow'\s*\},\s*\{\s*id:\s*'grid',\s*title:\s*'Grid'\s*\}/);
   assert.match(tasks, /TaskWeeklyGrid/);
   assert.match(tasks, /TaskWeekNavigation/);
 });
@@ -279,7 +279,8 @@ test('TodayJournal scrolling, Day Closure masonry/Keep All, unified HabitIcon to
   const indexCss = read('src/index.css');
   const taskListsCss = read('src/components/tasks/task-lists.css');
   const surfacesCss = read('src/styles/surfaces.css');
-  assert.match(indexCss, /\.day-review-bento[\s\S]*columns:\s*1/);
+  assert.match(indexCss, /\.day-review-bento[\s\S]*display:\s*grid;/);
+  assert.match(indexCss, /\.day-review-bento-item\[data-size="wide"\][\s\S]*grid-column:\s*1\s*\/\s*-1/);
   assert.match(indexCss, /\[data-keyboard-item\]:is\(\[data-task-open\], \.task-detail-trigger\):is\(:focus-visible, \[data-keyboard-focused="true"\]\)[\s\S]*outline:\s*none;[\s\S]*color:\s*hsl\(var\(--primary\)\)/);
   assert.match(taskListsCss, /:is\(button, input\):not\(\[data-task-open\], \.task-detail-trigger\)/);
   assert.match(surfacesCss, /\[data-keyboard-focused="true"\]/);
@@ -343,4 +344,38 @@ test('Tasks List uses compact Add task button wired to Quick Task Capture with s
   assert.match(rowBody, /No start date/);
   assert.match(inspector, /allowUnscheduled=\{!isRepeating \|\| !task\.recurrenceSeriesId \|\| task\.recurrenceSeriesId === task\.id\}/);
 });
+
+test('Immersion reminder, AssignUntrackedModal autofocus, TodayFocusNotes clamp, draggable Today metrics, and collapsible sidebar groups hold contracts', () => {
+  const reminder = read('src/components/today/UntrackedTimeReminder.tsx');
+  assert.match(reminder, /useWallClock\(1000,\s*enabled && !running && isDayActive,\s*0,\s*true\)/);
+  assert.match(reminder, /useImmersiveActive\(\)/);
+  assert.match(reminder, /data-compact=\{immersiveActive \? "true" : undefined\}/);
+
+  const assignModal = read('src/components/today/AssignUntrackedModal.tsx');
+  assert.match(assignModal, /onOpenAutoFocus=/);
+  assert.match(assignModal, /contentRef\.current\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/);
+
+  const focusNotes = read('src/components/today/TodayFocusNotes.tsx');
+  assert.match(focusNotes, /line-clamp-2/);
+  assert.match(focusNotes, /whitespace-nowrap/);
+
+  const home = read('src/pages/home.tsx');
+  assert.match(home, /xl:grid-cols-\[minmax\(0,65fr\)_minmax\(320px,35fr\)\]/);
+  assert.match(home, /<TodayMetricsStrip/);
+
+  const metricsStrip = read('src/components/today/TodayMetricsStrip.tsx');
+  assert.match(metricsStrip, /MOUSE_DRAG_THRESHOLD_PX\s*=\s*6/);
+  assert.match(metricsStrip, /TOUCH_HOLD_DELAY_MS\s*=\s*220/);
+  assert.match(metricsStrip, /event\.altKey/);
+  assert.match(metricsStrip, /aria-live="polite"/);
+
+  const sidebar = read('src/components/layout/AppSidebar.tsx');
+  assert.match(sidebar, /lumina_sidebar_work_open/);
+  assert.match(sidebar, /lumina_sidebar_progress_open/);
+  assert.match(sidebar, /lumina_sidebar_growth_open/);
+  assert.match(sidebar, /aria-expanded=\{open\}/);
+  assert.match(sidebar, /aria-controls=\{panelId\}/);
+  assert.match(sidebar, /!open && hasActiveRoute/);
+});
+
 

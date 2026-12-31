@@ -1,6 +1,7 @@
 import type { ThemePreference } from '@/lib/themes';
 import type { AlertCategoryPolicies } from '@/lib/alerts/policy';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
+import type { TodayMetricId } from '@/utils/todayMetricsOrder';
 
 // ── karmyatra. Settings Schema v1.3 ──────────────────────────────────────────
 export type SettingsCategory =
@@ -122,6 +123,7 @@ export interface LuminaSettings {
   dayScheduleGraceMinutes: number;
   dayBoundaryHour: number;
   dayReviewSections: DayReviewSection[];
+  todayMetricsOrder: TodayMetricId[];
   weekStartsOn: "monday" | "sunday";
   timeFormat: "12h" | "24h";
   // Controls & Integrations

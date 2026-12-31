@@ -10,7 +10,6 @@ import {
   onSnapshot,
   setDoc,
   Timestamp,
-  updateDoc,
   writeBatch,
   query,
   orderBy,
@@ -21,7 +20,7 @@ import { useAuth } from "../context/AuthContext";
 import { useSettings } from "../context/SettingsContext";
 import { localCache } from "../lib/localCache";
 import { DayRecord, DayState, DaySummarySnapshot, SavedFocusQueueSnapshot } from "../types/dayCycle";
-import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
+import { deleteClosureRevertChunks, getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, revertDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
 import { reportNonFatal } from '@/lib/diagnostics';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
@@ -354,16 +353,23 @@ function useDayCycleState() {
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
     // Permanently delete any previous day's temporarily saved focus queue snapshot once the new day starts.
-    const priorSnapshots = dayRecords.filter((record) => record.dateId !== targetDateId && record.savedFocusQueue);
+    const priorSnapshots = dayRecords.filter((record) => record.dateId !== targetDateId && (record.savedFocusQueue || record.lastClosureId));
     if (priorSnapshots.length > 0) {
       const cleanupBatch = writeBatch(db);
       for (const record of priorSnapshots) {
-        cleanupBatch.update(doc(db, "users", uid, "dayRecords", record.dateId), {
-          savedFocusQueue: null,
-          updatedAt: now,
-        });
+        if (record.savedFocusQueue) {
+          cleanupBatch.update(doc(db, "users", uid, "dayRecords", record.dateId), {
+            savedFocusQueue: null,
+            updatedAt: now,
+          });
+        }
+        if (record.lastClosureId) {
+          void deleteClosureRevertChunks(uid, record.dateId, db).catch((err) => reportNonFatal('useDayCycle.clearClosureRevertChunks', err));
+        }
       }
-      void cleanupBatch.commit().catch((err) => reportNonFatal('useDayCycle.clearSavedFocusQueues', err));
+      if (priorSnapshots.some((record) => record.savedFocusQueue)) {
+        void cleanupBatch.commit().catch((err) => reportNonFatal('useDayCycle.clearSavedFocusQueues', err));
+      }
     }
     focusQueueLifecycleRef.current?.clearPreviousDayQueue(targetDateId);
     if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length && taskPriorityPromoterRef.current) {
@@ -438,11 +444,9 @@ function useDayCycleState() {
   // Reopen Day
   const reopenDay = async (dateId: string): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before reopening your day.');
-    const now = new Date().toISOString();
-    const savedQueue = dayRecords.find((record) => record.dateId === dateId)?.savedFocusQueue ?? null;
-    await updateDoc(doc(db, "users", uid, "dayRecords", dateId), {
-      status: "open", reopenedAt: now, updatedAt: now, savedFocusQueue: null,
-    });
+    const targetRecord = dayRecords.find((record) => record.dateId === dateId);
+    const savedQueue = targetRecord?.savedFocusQueue ?? null;
+    await revertDayClosure(uid, dateId, db, targetRecord?.lastClosureId ?? null);
     focusQueueLifecycleRef.current?.restoreQueue(savedQueue, dateId);
   };
 

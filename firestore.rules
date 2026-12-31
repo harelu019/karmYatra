@@ -96,6 +96,11 @@ service cloud.firestore {
           'dayChallenges'
         ];
       }
+
+      match /dayRecords/{dateId}/closureRevert/{chunkId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidDocumentSize();
+      }
     }
   }
 }
