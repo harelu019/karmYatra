@@ -229,7 +229,7 @@ export function useScheduleSegments(dateIds: string[]): Record<string, TimeSegme
     );
 
     return () => { active = false; unsubscribe(); };
-  }, [uid, cacheKey, dateKey]);
+  }, [uid, cacheKey, dateKey, sortedUniqueDates]);
 
   return segmentsByDate;
 }
@@ -638,8 +638,6 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     definitionsUid === uid ? habitDefinitions : {}, definitionsUid === uid ? effectiveHistory : {}, dateId, todayId),
   [savedHabits, allDayHabits, segments, loadedDayScope, dayScope, habitDefinitions, definitionsUid, uid, effectiveHistory, dateId, todayId]);
 
-  /** null = not yet confirmed by Firestore; false = this day's doc has never been created (safe to seed defaults). */
-  const [dayDocExists, setDayDocExists] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!uid || !enabled) {
@@ -648,11 +646,9 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
       setWishlistHabits([]);
       setLoadedDayScope(null);
       setLoading(false);
-      setDayDocExists(null);
       return;
     }
 
-    setDayDocExists(null);
     const freshCached = localCache.get<TimeSegment[]>(uid, cacheKey);
     const freshCachedDaily = localCache.get<DailyHabits>(uid, `${cacheKey}:daily`);
     if (freshCached !== null) {
@@ -681,7 +677,6 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
         setSegments(fetched);
         setAllDayHabits(fetchedAllDayHabits);
         setWishlistHabits(data?.wishlistHabits ?? []);
-        setDayDocExists(snapshot.exists());
         localCache.set(uid, cacheKey, fetched);
         localCache.set(uid, `${cacheKey}:daily`, {
           date: dateId,
@@ -702,7 +697,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     );
 
     return () => unsubscribe();
-  }, [uid, dateId, cacheKey, enabled]);
+  }, [uid, dateId, cacheKey, enabled, dayScope]);
 
   // Read-only listener on the previous day's doc, surfacing only its overnight-overflow
   // segments (endsNextDay: true) so today's grid can render the tail end of an overnight block.

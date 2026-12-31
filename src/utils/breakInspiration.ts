@@ -1,4 +1,5 @@
 import { normalizeCommitmentImages, type CommitmentImage } from './commitmentImages';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export type BreakInspirationMode = 'shared' | 'separate';
 export type BreakType = 'cycle-break' | 'standalone-break';
@@ -33,15 +34,11 @@ export function resolveActiveInspirationScope(
 
 export function readBreakInspiration(raw: string | null): BreakInspirationData {
   if (!raw) return { images: [], quote: '' };
-  try {
-    const data = JSON.parse(raw);
-    return {
-      images: normalizeCommitmentImages(data?.images),
-      quote: typeof data?.quote === 'string' ? data.quote.slice(0, 600) : '',
-    };
-  } catch {
-    return { images: [], quote: '' };
-  }
+  const data = safeJsonParse<{ images?: unknown; quote?: unknown } | null>(raw, { fallback: null });
+  return {
+    images: normalizeCommitmentImages(data?.images),
+    quote: typeof data?.quote === 'string' ? data.quote.slice(0, 600) : '',
+  };
 }
 
 export function hasInspirationContent(data: BreakInspirationData): boolean {

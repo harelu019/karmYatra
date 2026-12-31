@@ -1,7 +1,7 @@
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import {
-  Activity, ArrowRight, BookOpen, CalendarDays, Check, CheckCircle2, ChevronRight,
+  ArrowRight, BookOpen, CalendarDays, CheckCircle2,
   Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, WifiOff, X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';

@@ -171,7 +171,7 @@ export function TaskWeeklyGrid({
 
     recenterOnWeek.current = true;
     const desiredStartId = format(addDays(parseISO(weekStartId), -INFINITE_WINDOW_LEAD_DAYS), 'yyyy-MM-dd');
-    if (infiniteStartId !== desiredStartId) setInfiniteStartId(desiredStartId);
+    setInfiniteStartId((current) => (current === desiredStartId ? current : desiredStartId));
   }, [infiniteScroll, weekDate, weekStartId]);
 
   React.useLayoutEffect(() => {
@@ -365,12 +365,13 @@ export function TaskWeeklyGrid({
     }
   };
 
+  const keyboardMoveTargetDateId = keyboardMove?.targetDateId ?? null;
   React.useEffect(() => {
-    if (!keyboardMove) return;
+    if (!keyboardMoveTargetDateId) return;
     const target = Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-task-week-date]') ?? [])
-      .find((column) => column.dataset.taskWeekDate === keyboardMove.targetDateId);
+      .find((column) => column.dataset.taskWeekDate === keyboardMoveTargetDateId);
     target?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-  }, [days, keyboardMove?.targetDateId]);
+  }, [days, keyboardMoveTargetDateId]);
 
   const handleGridDragOver = (event: React.DragEvent<HTMLDivElement>) => {
     if (!draggedTaskRef.current) return;
@@ -478,7 +479,6 @@ export function TaskWeeklyGrid({
         const dayTasks = tasksByDate.get(dateId) ?? [];
 
         const pendingCount = dayTasks.filter((t) => t.status === 'pending').length;
-        const finishedCount = dayTasks.filter((t) => t.status === 'finished').length;
 
         return (
           <div

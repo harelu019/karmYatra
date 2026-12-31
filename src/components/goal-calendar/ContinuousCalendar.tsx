@@ -110,7 +110,7 @@ export function ContinuousCalendar(props: Props) {
     const fraction = props.jump.sequence === 0 && previous ? previous.fraction : 0;
     element.scrollTop = Math.max(0, monthOffset(first, month) + fraction) * h;
     setGeometry(g => ({ ...g, monthHeight: h, start: Math.floor(element.scrollTop / h) }));
-  }, [props.jump.date, props.jump.sequence, first, measureMonthHeight, props.compact]);
+  }, [props.jump.date, props.jump.sequence, first, measureMonthHeight, props.compact, props.scroll]);
   React.useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
   const updateScroll = () => {
     if (frame.current !== undefined) return;

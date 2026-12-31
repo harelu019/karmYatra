@@ -81,7 +81,7 @@ interface AppSidebarProps {
 export function AppSidebar({
   isMobileOpen,
   onMobileClose,
-  onOpenQuickAdd,
+  onOpenQuickAdd: _onOpenQuickAdd,
   onOpenSearch,
 }: AppSidebarProps) {
   const [location] = useLocation();
@@ -149,7 +149,7 @@ export function AppSidebar({
     };
     window.addEventListener('lumina_sidebar_expand', handleExpand);
     return () => window.removeEventListener('lumina_sidebar_expand', handleExpand);
-  }, []);
+  }, [setIsCollapsed]);
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
   const matrixVisible = FEATURES.taskBoards && settings.showMatrixTab;

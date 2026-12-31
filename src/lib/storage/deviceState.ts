@@ -1,4 +1,5 @@
 import { commitLocalMutations, readLocalCollection } from './localDatabase';
+import { readStorageJson } from '@/lib/safeJson';
 
 // Runtime journals belong to this device. They must never enter the account
 // outbox: replaying a live timer from another device would invent elapsed time.
@@ -56,11 +57,9 @@ function pendingRecords(uid?: string, key?: string): PendingRecord[] {
     for (let index = 0; index < localStorage.length; index++) {
       const marker = localStorage.key(index);
       if (!marker?.startsWith(PRECOMMIT_PREFIX)) continue;
-      try {
-        const record: unknown = JSON.parse(localStorage.getItem(marker) ?? 'null');
-        if (validRecord(record) && record.writeId && marker === markerKey(record) &&
-            (!uid || owner(record.key) === uid) && (!key || record.key === key)) records.push({ ...record, marker });
-      } catch { /* A malformed recovery marker cannot replace a valid journal. */ }
+      const record: unknown = readStorageJson<unknown>(marker, { fallback: null });
+      if (validRecord(record) && record.writeId && marker === markerKey(record) &&
+          (!uid || owner(record.key) === uid) && (!key || record.key === key)) records.push({ ...record, marker });
     }
   } catch { /* IndexedDB still works when browser storage is unavailable. */ }
   return records;

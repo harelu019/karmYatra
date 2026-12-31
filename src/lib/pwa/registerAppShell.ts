@@ -50,7 +50,8 @@ export async function registerAppShell(
       const finish = (error?: Error) => {
         clearTimeout(timeout);
         installing.removeEventListener('statechange', onStateChange);
-        error ? reject(error) : resolve();
+        if (error) reject(error);
+        else resolve();
       };
       const onStateChange = () => {
         if (installing.state === 'activated' || installing.state === 'installed') finish();

@@ -45,7 +45,7 @@ export function FocusSoundController({ currentMix, isPlaying, onChangeMix, onTog
   const operation = React.useRef(0);
   React.useEffect(() => () => { operation.current += 1; }, []);
   React.useEffect(() => { if (!canPlay) operation.current += 1; }, [canPlay]);
-  const presets = [...BUILTIN_AMBIENT_MIXES, ...settings.ambientPresets];
+  const presets = React.useMemo(() => [...BUILTIN_AMBIENT_MIXES, ...settings.ambientPresets], [settings.ambientPresets]);
   const activePreset = presets.find(preset => preset.id === activePresetId);
   const userPreset = settings.ambientPresets.find(preset => preset.id === activePresetId);
   const matchingPreset = presets.find(preset => sameAmbientMix(preset.layers, currentMix));
@@ -55,7 +55,7 @@ export function FocusSoundController({ currentMix, isPlaying, onChangeMix, onTog
     if (preference !== 'focus' || !settings.soundDefault.startsWith('preset:')) return;
     const selected = presets.find(preset => `preset:${preset.id}` === settings.soundDefault);
     if (selected && sameAmbientMix(selected.layers, currentMix)) setActivePresetId(selected.id);
-  }, [settings.soundDefault, settings.ambientPresets, currentMix, preference]);
+  }, [settings.soundDefault, presets, currentMix, preference]);
 
   const play = async (mix: AmbientMix) => {
     const request = ++operation.current;

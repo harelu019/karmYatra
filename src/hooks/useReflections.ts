@@ -154,8 +154,7 @@ function useReflectionsState() {
     }
     const targetUid = uid;
     setLoadingHistory(true);
-    let promise!: Promise<ReflectionEntry[]>;
-    promise = (async () => {
+    const request: Promise<ReflectionEntry[]> = (async () => {
       try {
         const reflectionsCollection = collection(db, "users", targetUid, "reflections");
         const snapshot = await getFullCollectionQuery(query(reflectionsCollection, orderBy("date", "desc")));
@@ -175,9 +174,11 @@ function useReflectionsState() {
         return reflectionsRef.current;
       } finally {
         if (activeUidRef.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
-        if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
       }
     })();
+    const promise = request.finally(() => {
+      if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
+    });
     historyPromiseRef.current = { scope, promise };
     return promise;
   }, [uid]);
@@ -220,8 +221,7 @@ function useReflectionsState() {
 
     setLoadingOlderEntries(true);
     const generation = pagedArchiveGenerationRef.current;
-    let promise!: Promise<void>;
-    promise = (async () => {
+    const request: Promise<void> = (async () => {
       try {
         const reflectionsRef = collection(db, "users", targetUid, "reflections");
         const snapshot = await getFullCollectionQuery(query(
@@ -244,9 +244,11 @@ function useReflectionsState() {
         if (activeUidRef.current === targetUid) setError('Older journal entries could not be loaded. Please try again.');
       } finally {
         if (activeUidRef.current === targetUid) setLoadingOlderEntries(false);
-        if (olderPagePromiseRef.current?.promise === promise) olderPagePromiseRef.current = null;
       }
     })();
+    const promise = request.finally(() => {
+      if (olderPagePromiseRef.current?.promise === promise) olderPagePromiseRef.current = null;
+    });
     olderPagePromiseRef.current = { uid: targetUid, promise };
     return promise;
   }, [uid, hasOlderEntries]);

@@ -4,7 +4,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { format, parseISO } from 'date-fns';
-import { BookOpen, ChevronDown, Timer, Sparkles } from 'lucide-react';
+import { BookOpen, ChevronDown, Timer } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useReflections } from '@/hooks/useReflections';
 import { useFocusSessions } from '@/hooks/useFocusSessions';

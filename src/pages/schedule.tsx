@@ -4,7 +4,7 @@ import { recurringBlockSuggestions } from '@/utils/recurringBlockSuggestions';
 import { createPortal } from 'react-dom';
 import { TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
 import { focusKeyboardElement, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
-import { collectTaskHierarchy, indexTaskSearch, matchesTaskSearch } from '@/utils/taskLists';
+import { indexTaskSearch, matchesTaskSearch } from '@/utils/taskLists';
 import { isActivelyRepeatingTask } from '@/utils/taskRecurrence';
 import { DailyBlockAccent, dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -47,7 +47,7 @@ import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Moon, PanelRightClose, PanelRightOpen, Plus, Search, SlidersHorizontal, Sunrise, Timer,
+  Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Moon, PanelRightClose, PanelRightOpen, Plus, SlidersHorizontal, Sunrise, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
@@ -71,8 +71,6 @@ import type { FocusSession } from '@/types/focus';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
 import type { TimeSegment } from '@/types/habits';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Kbd } from '@/components/ui/kbd';
 import { DateJump } from '@/components/ui/date-jump';
 import { calendarLaneMinimumWidth, type TimelinePlacement } from '@/utils/timelineLayout';
 import {
@@ -84,7 +82,6 @@ import {
 } from '@/utils/scheduleViewRules';
 
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
-const DAY_START_MINUTES = 0;
 const DAY_END_MINUTES = 24 * 60;
 const allDayOrUntimed = (event: CalendarEvent) => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES;
 
@@ -179,7 +176,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [assigningUntracked, setAssigningUntracked] = useState<{ from: number; to: number; dateId: string } | null>(null);
   const [manualSessionSeed, setManualSessionSeed] = useState<{ dateId: string; time?: string; kind?: 'focus' | 'break' } | null>(null);
   const nowMarker = React.useRef<HTMLDivElement>(null);
-  const clock = new Date(useWallClock());
+  const clockMs = useWallClock();
+  const clock = React.useMemo(() => new Date(clockMs), [clockMs]);
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, navigate] = useLocation();
   const setLocation = (href: string) => { onQuickNavigate?.(); navigate(href); };
@@ -192,7 +190,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [rangeFocusError, setRangeFocusError] = useState(false);
   const { sessions: savedBreakSessions, save: saveChill } = useChillSessions();
   const { chill, stopChill, activeSession, remoteConflict, remoteChill, pendingFocusRecords } = useFocusTimer();
-  const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clock.getTime()), [savedBreakSessions, activeSession, clock.getTime()]);
+  const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clockMs), [savedBreakSessions, activeSession, clockMs]);
   const selectedChillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(toDateId(selectedDate)));
   const openRecordedBlock = (block: RecordedCalendarBlock, anchor: HTMLElement) => {
     setChillOpener(anchor);
@@ -1045,8 +1043,6 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         ? (hasCapsules ? Math.max(128, itemMinimum * 2) : 0)
         : 0;
     const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : Math.max(planWidth, recordedWidth)) + 1;
-    const [dayStart, dayEnd] = calendarDayBounds(dateId);
-    const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
     const minutes = plannedMinutes(dateId);
     const { endTime: sleepStartStr, wakeTime: sleepEndStr } = resolveDayBoundaryTimes(settings);
     const sleepStart = timeToMinutes(sleepStartStr);

@@ -4,19 +4,13 @@ import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { format, parseISO } from "date-fns";
 import {
   Trophy,
-  Star,
   Search,
   Award,
   Sparkles,
   CheckCircle2,
   Lock,
   ArrowRight,
-  TrendingUp,
   Flame,
-  Calendar,
-  BookOpen,
-  Target,
-  FileText,
   Loader2,
   X,
   Timer
@@ -65,13 +59,6 @@ const TIER_COLORS: Record<BadgeTier, { bg: string; text: string; border: string;
   },
 };
 
-const CATEGORY_ICONS: Record<BadgeCategory, any> = {
-  consistency: Flame,
-  goals_promises: Target,
-  reflection_growth: FileText,
-  focus: Timer,
-  special: Star,
-};
 
 function StatPill({ label, value, icon: Icon }: { label: string; value: string | number; icon?: any }) {
   return (

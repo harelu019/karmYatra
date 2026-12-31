@@ -597,8 +597,8 @@ export function HabitsTimeline({
         handlePointerMove(moveEvent);
       });
 
-      let nextStart = drag.originalStart;
-      let nextEnd = drag.originalEnd;
+      let nextStart: number;
+      let nextEnd: number;
       const duration = drag.originalEnd - drag.originalStart;
       const MIN_DURATION = 5 / 60;
 

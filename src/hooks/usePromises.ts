@@ -1,4 +1,4 @@
-import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
+import { normalizeCommitmentImages, validateCommitmentImages } from '@/utils/commitmentImages';
 import { cleanSerializableUpdates, commitPromiseHeal, commitPromiseRestore, commitPromiseStatus } from '@/utils/promiseCommands';
 import { useState, useEffect, useMemo } from 'react';
 import { useOfflineIntentRecords } from './useOfflineIntentRecords';

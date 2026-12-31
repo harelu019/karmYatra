@@ -1,4 +1,5 @@
 import type { AlertRow } from './model';
+import { readStorageJson, writeStorageJson } from '@/lib/safeJson';
 
 export function legacyOccurrenceId(id: string) {
   return id.replace(/(:end|:warning):\d+$/, '$1').replace(/^(flow:.*):\d+:(\d+)$/, '$1:$2');
@@ -49,10 +50,10 @@ export function updateRollbackLedger(entries: Entries, rows: AlertRow[]): boolea
 
 export function persistRollbackLedger(namespace: string, rows: AlertRow[]) {
   const key = `karmyatra:notification-schedule:v1:${namespace}`;
-  try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-    const ledger = stored?.version === 1 && stored.entries && typeof stored.entries === 'object'
-      ? stored : {version:1, entries:{}};
-    if (updateRollbackLedger(ledger.entries,rows)) localStorage.setItem(key,JSON.stringify(ledger));
-  } catch { /* Secondary compatibility copy. The authoritative journal remains durable. */ }
+  const stored = readStorageJson<{ version?: number; entries?: Entries } | null>(key, { fallback: null });
+  const ledger = stored?.version === 1 && stored.entries && typeof stored.entries === 'object'
+    ? { version: 1, entries: stored.entries } : { version: 1, entries: {} as Entries };
+  if (updateRollbackLedger(ledger.entries, rows)) {
+    writeStorageJson(key, ledger);
+  }
 }

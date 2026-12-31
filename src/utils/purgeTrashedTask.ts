@@ -8,6 +8,7 @@ import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { getFirestoreNetworkPaused } from '@/lib/firebaseNetwork';
 import { deviceStateStorage } from '@/lib/storage/deviceState';
 import { getOccurrenceDate, isPartOfRecurrenceSeries } from '@/utils/taskRecurrence';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export async function purgeTrashedTask(uid: string, id: string, expectedDeletedAt: string) {
   if (uid !== LOCAL_WORKSPACE_UID && ((typeof navigator !== 'undefined' && !navigator.onLine) || getFirestoreNetworkPaused())) {
@@ -17,7 +18,10 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
   let pending: NewFocusSessionInput[] = [];
   try {
     local = readActiveSession(deviceStateStorage.getItem(`lumina:focusActiveSession:${uid}`));
-    const value = JSON.parse(deviceStateStorage.getItem(`lumina:pendingFocusRating:${uid}`) ?? 'null');
+    const value = safeJsonParse<NewFocusSessionInput | NewFocusSessionInput[] | null>(
+      deviceStateStorage.getItem(`lumina:pendingFocusRating:${uid}`),
+      { fallback: null },
+    );
     pending = value ? (Array.isArray(value) ? value : [value]) : [];
   } catch { /* The workspace may be running without persistent browser storage. */ }
   if (local?.taskId === id || local?.taskWork?.some(part => part.taskId === id) ||

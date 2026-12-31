@@ -19,7 +19,7 @@ export async function authenticateGoogle(auth: Auth, provider: GoogleAuthProvide
     tokens = await invoke<DesktopGoogleTokens>('google_oauth', { calendar });
   } catch (error) {
     // Tauri command failures are strings; normalize them for the login UI.
-    throw new Error(typeof error === 'string' ? error : 'Google sign-in could not complete.');
+    throw Object.assign(new Error(typeof error === 'string' ? error : 'Google sign-in could not complete.'), { cause: error });
   }
   const result = await signInWithCredential(auth, GoogleAuthProvider.credential(tokens.idToken, tokens.accessToken));
   return { user: result.user, accessToken: tokens.accessToken };

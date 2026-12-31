@@ -1,3 +1,5 @@
+import { safeJsonParse } from '@/lib/safeJson';
+
 interface NoteDraft { value: string; revision: string; pending: boolean }
 interface NoteStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
 interface CoreWhySyncOptions {
@@ -27,8 +29,10 @@ export function createCoreWhySync(uid: string, options: CoreWhySyncOptions) {
     try {
       const raw = options.storage().getItem(key);
       if (raw) {
-        const value = JSON.parse(raw);
-        if (typeof value?.value === 'string' && typeof value?.revision === 'string' && typeof value?.pending === 'boolean') return value;
+        const value = safeJsonParse<Partial<NoteDraft> | null>(raw, { fallback: null });
+        if (value && typeof value.value === 'string' && typeof value.revision === 'string' && typeof value.pending === 'boolean') {
+          return value as NoteDraft;
+        }
       }
       const legacy = options.storage().getItem(`karmyatra:core-why:v1:${uid || 'device'}`);
       return legacy === null ? null : { value: legacy, revision: '', pending: false };

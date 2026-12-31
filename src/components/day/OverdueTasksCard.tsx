@@ -3,8 +3,6 @@ import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
-  Calendar,
-  Clock,
   Check,
   ArrowRight,
   Repeat,

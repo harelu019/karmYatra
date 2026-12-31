@@ -7,7 +7,6 @@ import * as React from 'react';
 import { AlertTriangle, Bell, BellOff, Flame, Zap, Sparkles, Sliders, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, shortcutMatches, shortcutPermitted, shortcutBinding, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
-import type { FocusMode } from '@/types/focus';
 import { FocusStage, openImmersion, type FocusTimer } from './FocusStage';
 import { FocusNotesPill } from './FocusNotesPill';
 import { CycleConfigModal } from './CycleConfigModal';

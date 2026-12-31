@@ -1,4 +1,5 @@
 import type { PracticeTrackId } from './shortcutPractice';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export interface PracticeProgressState {
   completedIds: string[];
@@ -50,7 +51,7 @@ export function loadPracticeProgress(
   try {
     const raw = storage.getItem(practiceProgressStorageKey(uid));
     if (!raw) return normalizePracticeProgress(null, fallbackTrack);
-    return normalizePracticeProgress(JSON.parse(raw), fallbackTrack);
+    return normalizePracticeProgress(safeJsonParse<unknown>(raw, { fallback: null }), fallbackTrack);
   } catch {
     return normalizePracticeProgress(null, fallbackTrack);
   }

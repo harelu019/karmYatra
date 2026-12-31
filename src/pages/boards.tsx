@@ -8,19 +8,9 @@ import {
   Kanban,
   Check,
   Plus,
-  Clock,
-  Sparkles,
   GripVertical,
-  SlidersHorizontal,
-  Tag,
-  ArrowRight,
-  Flame,
-  Calendar,
-  Layers,
-  Trash2,
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
-import { getLocalTodayId } from '@/utils/localDate';
 import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask, TaskPriority } from '@/types/tasks';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
@@ -84,7 +74,7 @@ const QUADRANTS: {
 export default function BoardsPage() {
   const [, setLocation] = useLocation();
   const completion = useSmoothCompletion();
-  const { allTasks, editTask, addTask, toggleTaskStatus, setTaskQuadrant } = useTasks();
+  const { allTasks, editTask, addTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
 
   const { todayId: clockTodayId } = useActivityDay();

@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase/firestore';
+import type { Firestore } from '@/lib/dataStore';
 import { deleteField, doc, runLocalAccountTransaction, type ApplicationTransaction } from '../lib/dataStore';
 import type { HabitTemplates, TimeSegment } from '../types/habits';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskRecurrence, TaskStatus } from '../types/tasks';
@@ -148,7 +148,7 @@ function createTaskReader(context: TaskCommandContext, transaction: ApplicationT
 }
 
 function taskData(task: SegmentTask) {
-  const { id, ...data } = task;
+  const { id: _id, ...data } = task;
   return data;
 }
 

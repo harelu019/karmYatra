@@ -33,9 +33,10 @@ function StartupReadinessTracker() {
 
   const dataReady = !tasks.loading && !sessions.loading && !categories.loading && !goals.loading && !dayCycle.loading && reflections.isLoaded;
 
+  const userUid = user?.uid ?? null;
   React.useEffect(() => {
     const run = getStartupProgress();
-    if (!user) {
+    if (!userUid) {
       reportStartupStep('data', 'complete', 'Sign-in options are ready', run.runId);
       return;
     }
@@ -45,7 +46,7 @@ function StartupReadinessTracker() {
       dataReady ? 'Saved workspace data is ready' : 'Saved records are loading in the app',
       run.runId,
     );
-  }, [user?.uid, dataReady]);
+  }, [userUid, dataReady]);
 
   React.useEffect(() => {
     if (!dataReady && !dataActivity.current) {

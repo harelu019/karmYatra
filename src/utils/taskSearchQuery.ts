@@ -350,7 +350,7 @@ function matchesDurationFilter(
     : null;
   const actual = taskLoggedMinutes(task, recordedMinutesByTaskId);
 
-  let matched = false;
+  let matched: boolean;
   if (filter.scope === 'estimate') {
     matched = compareMinutesValue(est, filter.op, filter.minMinutes, filter.maxMinutes);
   } else if (filter.scope === 'actual') {

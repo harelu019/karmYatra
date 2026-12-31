@@ -2,7 +2,6 @@ import { mergeFocusIntervals, type FocusInterval } from './focusIntervals';
 import type { NewFocusSessionInput } from '@/hooks/useFocusSessions';
 import type { ActiveChill, ChillSession } from '@/types/chill';
 import type { ActiveFocusSession, FocusSession } from '@/types/focus';
-import type { LuminaSettings } from '@/types/settings';
 import { getElapsedSeconds } from './activeFocusSession';
 import { finishChillRecord, totalChillSeconds } from './chillTime';
 import { mergeBreakSessions } from './cycleBreaks';
@@ -42,11 +41,6 @@ export interface TodayWakingTimelineSummary {
   isOpenOverrun: boolean;
 }
 
-function parseClockMinutes(value: string): number | null {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  return hours * 60 + minutes;
-}
 
 function subtractIntervals(spans: FocusInterval[], cutouts: FocusInterval[]): FocusInterval[] {
   let result = mergeFocusIntervals(spans);

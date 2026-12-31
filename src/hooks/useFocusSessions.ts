@@ -256,8 +256,7 @@ function useFocusSessionsState() {
     }
     const targetUid = uid;
     setLoadingHistory(true);
-    let promise!: Promise<FocusSession[]>;
-    promise = (async () => {
+    const request: Promise<FocusSession[]> = (async () => {
       try {
         const colRef = collection(db, "users", targetUid, "focusSessions");
         const snapshot = await getFullCollectionQuery(query(colRef, orderBy("startedAt", "desc")));
@@ -278,9 +277,11 @@ function useFocusSessionsState() {
         return sessionsRef.current;
       } finally {
         if (activeUidRef.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
-        if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
       }
     })();
+    const promise = request.finally(() => {
+      if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
+    });
     historyPromiseRef.current = { scope, promise };
     return promise;
   }, [uid]);

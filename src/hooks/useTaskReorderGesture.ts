@@ -661,11 +661,15 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     }
   });
 
+  const resetGestureRef = useRef(resetGesture);
+  resetGestureRef.current = resetGesture;
+
   useLayoutEffect(() => {
-    if (options.scheduleInTodayAgenda) window.addEventListener(TODAY_AGENDA_CLOSED, resetGesture);
+    const onAgendaClosed = () => resetGestureRef.current();
+    if (options.scheduleInTodayAgenda) window.addEventListener(TODAY_AGENDA_CLOSED, onAgendaClosed);
     return () => {
-      window.removeEventListener(TODAY_AGENDA_CLOSED, resetGesture);
-      resetGesture();
+      window.removeEventListener(TODAY_AGENDA_CLOSED, onAgendaClosed);
+      resetGestureRef.current();
     };
   }, [options.scope, options.scheduleInTodayAgenda]);
 

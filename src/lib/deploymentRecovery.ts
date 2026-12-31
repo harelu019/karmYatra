@@ -3,8 +3,6 @@ import { activateWaitingWorker } from './pwa/activateWaitingWorker';
 const RECOVERY_ATTEMPT_KEY = "karmyatra:deployment-recovery-attempt";
 const RECOVERY_COOLDOWN_MS = 60_000;
 
-type VitePreloadErrorEvent = Event & { payload?: unknown };
-
 export function shouldAttemptDeploymentRecovery({
   isOnline,
   isDesktop,
@@ -58,7 +56,8 @@ export async function activateLatestServiceWorker(
         const finish = (error?: Error) => {
           clearTimeout(timeout);
           installing.removeEventListener('statechange', onStateChange);
-          error ? reject(error) : resolve();
+          if (error) reject(error);
+          else resolve();
         };
         const onStateChange = () => {
           if (installing.state === 'installed' || installing.state === 'activated') finish();
@@ -79,8 +78,7 @@ export async function activateLatestServiceWorker(
  * import rejection. Offer a guarded, explicit restart onto one complete build.
  */
 export function installDeploymentRecovery(): () => void {
-  const onPreloadError = (rawEvent: Event) => {
-    const event = rawEvent as VitePreloadErrorEvent;
+  const onPreloadError = () => {
     const now = Date.now();
     const isDesktop = "__TAURI_INTERNALS__" in window;
     if (!shouldAttemptDeploymentRecovery({

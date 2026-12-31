@@ -8,6 +8,7 @@ import {
   type WorkspaceSnapshotData,
 } from '../storage/localDatabase';
 import { localCache } from '../localCache';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export interface DesktopWorkspaceSnapshot extends WorkspaceSnapshotData {
   version: 2;
@@ -166,10 +167,10 @@ export async function restoreDesktopWorkspaceSnapshotIfNeeded(workspaceUid: stri
     const raw = await invoke<string | null>('load_workspace_snapshot', { workspaceUid });
     if (!raw) return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
 
-    const parsed = JSON.parse(raw) as Partial<WorkspaceSnapshotData> & {
+    const parsed = safeJsonParse<Partial<WorkspaceSnapshotData> & {
       version?: number; workspaceUid?: string; savedAt?: number; cacheEntries?: Record<string, string>;
-    };
-    if ((parsed.version !== 1 && parsed.version !== 2) || parsed.workspaceUid !== workspaceUid) {
+    } | null>(raw, { fallback: null, scope: 'desktopSnapshots:parse' });
+    if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || parsed.workspaceUid !== workspaceUid) {
       return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
     }
     // v1 account snapshots held mostly localStorage caches. Keep their original

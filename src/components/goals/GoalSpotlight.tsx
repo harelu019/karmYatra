@@ -20,14 +20,15 @@ export function GoalSpotlight({ goal, goals, tasks, onClose, onEdit, onStatus, a
   const [pastSegments, setPastSegments] = useState<TimeSegment[]>([]);
   const [historyError, setHistoryError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const userUid = user?.uid ?? null;
   useEffect(() => {
     let active = true;
-    if (!user) { setLoading(false); return; }
-    getDocs(collection(db, 'users', user.uid, 'dailyHabits')).then(snapshot => {
+    if (!userUid) { setLoading(false); return; }
+    getDocs(collection(db, 'users', userUid, 'dailyHabits')).then(snapshot => {
       if (active) setPastSegments(snapshot.docs.flatMap(doc => doc.data().segments ?? []));
     }).catch(() => { if (active) setHistoryError(true); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [user?.uid, goal.id]);
+  }, [userUid, goal.id]);
   const habits = new Map<string, HabitDefinition>();
   [...pastSegments, ...segments, ...segmentTemplates, ...dayTemplates.flatMap(day => day.segments)].forEach(segment => {
     if (segment.goalIds?.includes(goal.id)) segment.habits.forEach(habit => habits.set(habit.id, habit));

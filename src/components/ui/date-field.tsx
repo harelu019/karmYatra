@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
 import { cn } from '@/lib/utils';
@@ -21,16 +21,16 @@ export function DateField({ value = '', onChange, onDraftChange, min, max, disab
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => setDraft(value), [value]);
-  const error = (next: string) => {
+  const error = useCallback((next: string) => {
     if (!next) return '';
     if (!parseLocalDateId(next)) return 'Enter a valid date in YYYY-MM-DD format.';
     if (min && next < min) return 'Choose a date on or after ' + min + '.';
     if (max && next > max) return 'Choose a date on or before ' + max + '.';
     return '';
-  };
+  }, [min, max]);
   useEffect(() => {
     input.current?.setCustomValidity(error(draft));
-  }, [draft, min, max]);
+  }, [draft, error]);
 
   const change = (next: string) => {
     setDraft(next);

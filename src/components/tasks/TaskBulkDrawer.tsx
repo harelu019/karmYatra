@@ -134,7 +134,7 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
     if (key === 'recurrence') {
       const effective = getEffectiveTaskRecurrence(task);
       if (!effective) return undefined;
-      const { parentSeriesId, occurrenceCount, ...rule } = effective;
+      const { parentSeriesId: _parentSeriesId, occurrenceCount: _occurrenceCount, ...rule } = effective;
       return rule;
     }
     if ((key === 'categoryId' || key === 'priority') && task.parentTaskId) {

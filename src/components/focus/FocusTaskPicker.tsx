@@ -6,7 +6,7 @@ import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { formatDigitalTimer, formatDurationSeconds } from '@/utils/focusTime';
 import * as React from 'react';
 import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
-import { Check, CheckCircle2, Clock, GripVertical, Layers, Plus, Search, SkipBack, SkipForward, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, GripVertical, Layers, Plus, SkipBack, SkipForward, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
 import { useHabits } from '@/hooks/useHabits';
@@ -234,6 +234,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const closePicker = () => { setOpen(false); timer.closeFocusQueue(owner); };
   const openPickerRef = React.useRef(openPicker);
   openPickerRef.current = openPicker;
+  const { closeFocusQueue, adoptLegacyFocusHabit } = timer;
   React.useEffect(() => {
     const chooseTask = () => {
       if (optionsTrigger.current?.closest('[inert], [data-route-inactive]')) return;
@@ -243,14 +244,14 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     window.addEventListener('karmyatra:choose-focus-task', chooseTask);
     return () => {
       window.removeEventListener('karmyatra:choose-focus-task', chooseTask);
-      timer.closeFocusQueue(owner);
+      closeFocusQueue(owner);
     };
-  }, [immersive, owner, timer.closeFocusQueue]);
+  }, [immersive, owner, closeFocusQueue]);
   React.useEffect(() => {
     if (session?.focusHabit !== undefined || !session?.taskId?.startsWith('habit:')) return;
     const habit = savedHabits.find(item => session.taskId === `habit:${item.id}` && !item.archivedAt);
-    if (habit) timer.adoptLegacyFocusHabit(focusHabitTarget(habit));
-  }, [session?.focusHabit, session?.taskId, savedHabits, timer.adoptLegacyFocusHabit]);
+    if (habit) adoptLegacyFocusHabit(focusHabitTarget(habit));
+  }, [session?.focusHabit, session?.taskId, savedHabits, adoptLegacyFocusHabit]);
   React.useEffect(() => {
     if (immersive) return;
     const params = new URLSearchParams(routeSearch);
@@ -418,12 +419,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const currentTarget = queue.find(target => target.taskId === session?.taskId)?.targetSeconds;
   const plain = 'rounded-md px-1.5 py-1 text-[10px] font-medium opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100 disabled:opacity-20';
   const showHints = !immersive && hasKeyboard && settings.enableShortcuts;
-  const queueHint = shortcutBinding(settings.keyboardBindings, 'focus:queue');
   const saveQueueHint = shortcutBinding(settings.keyboardBindings, 'focus:saveQueue');
-  const prevHint = shortcutBinding(settings.keyboardBindings, 'focus:prevTask');
-  const nextHint = shortcutBinding(settings.keyboardBindings, 'focus:nextTask');
-  const doneHint = shortcutBinding(settings.keyboardBindings, 'focus:markDone');
-  const hintKbdClass = 'ml-1 hidden h-4 min-w-4 px-1 text-[9px] leading-none sm:inline-flex';
   const detachCurrentItem = () => {
     if (session?.focusHabit) timer.setFocusHabit(null);
     if (session?.taskId) timer.setLinkedTask(null, null, null, null, null);

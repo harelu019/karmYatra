@@ -39,7 +39,7 @@ function confidence(current: number, baseline: number, threshold: number, label:
 }
 
 export function buildAnalysisInsights(telemetry: AnalysisTelemetrySnapshot): AnalysisInsights {
-  const { window, kpis, baseline, deltas, tasks, habits, reflections } = telemetry;
+  const { window, kpis, baseline, deltas, reflections } = telemetry;
   const directionParts: string[] = [];
   const focusDirection = compareDirection(kpis.focusSeconds, baseline.focusSeconds, 'time');
   const taskDirection = compareDirection(kpis.taskCompletionRate, baseline.taskCompletionRate, 'points');

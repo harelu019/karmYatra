@@ -12,7 +12,7 @@ import { endOfMonth, format, parseISO } from "date-fns";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry, REFLECTION_ARCHIVE_PAGE_SIZE } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
-import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
+import { CalendarDays, ChevronRight, Star } from "lucide-react";
 import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 
 const ARCHIVE_PAGE_SIZE = REFLECTION_ARCHIVE_PAGE_SIZE;

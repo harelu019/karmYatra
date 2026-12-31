@@ -1,7 +1,7 @@
 import { advanceDialMinutes, snapDialMinutes } from '@/utils/durationDial';
 import { CaptureDialog } from '../capture/CaptureDialog';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { X, Clock, RotateCcw, Check, Sparkles } from 'lucide-react';
+import { X, Clock, Check } from 'lucide-react';
 
 interface DurationDialModalProps {
   isOpen: boolean;

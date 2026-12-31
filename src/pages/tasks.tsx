@@ -275,11 +275,6 @@ export default function TasksPage() {
       return next.size === selection.size ? selection : next;
     });
   }, [visibleIds]);
-  useEffect(() => {
-    if (selecting || isGridView || isRecurringView || route.taskId) {
-      setSubtaskPick(null);
-    }
-  }, [isGridView, isRecurringView, route.taskId, selecting]);
 
   useEffect(() => {
     const onFocusToday = () => setFocusTodayTick((t) => t + 1);
@@ -699,6 +694,12 @@ export default function TasksPage() {
     setSubtaskPick(null);
   }, [filterRoute, listKey, setSubtaskPick]);
 
+  useEffect(() => {
+    if (selecting || isGridView || isRecurringView || route.taskId) {
+      setSubtaskPick(null);
+    }
+  }, [isGridView, isRecurringView, route.taskId, selecting, setSubtaskPick]);
+
   const handleUnnestToGap = useCallback(async (taskId: string, orderedVisibleIds: string[]) => {
     const { sections: allSections, tasks: api, route: activeRoute, upcomingManualOrder: canUpcomingOrder, manualOrder: canDayOrder } = current.current;
     const matchingSection = allSections.find((section) =>
@@ -763,7 +764,7 @@ export default function TasksPage() {
         });
       }
     });
-  }, [filtering, isGridView, isRecurringView, run, selecting]);
+  }, [filtering, isGridView, isRecurringView, run, selecting, setSubtaskPick]);
 
   const handlePowerballDragStateChange = useCallback((state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => {
     setPowerballDrag((prev) =>
@@ -867,7 +868,7 @@ export default function TasksPage() {
   }, [restoreTaskActionFocus]);
 
   const handleRowAction = useCallback((id: string, action: TaskRowAction, source?: Element) => {
-    const { tasks: api, todayId: currentTodayId, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
+    const { tasks: api, todayId: currentTodayId, pendingRows: rows, manualOrder: reorder } = current.current;
     if (actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
     if (action === 'reschedule-today') {
       const { route: activeRoute, displayedDate: viewDate, dateWindow: activeWindow } = current.current;
@@ -962,7 +963,7 @@ export default function TasksPage() {
         });
       }
     });
-  }, [animateStatusChange, openModal, persistOrder, restoreTaskActionFocus, run, toggleFocusTask]);
+  }, [animateStatusChange, closeInspector, exitTransition, openModal, persistOrder, restoreTaskActionFocus, run, toggleFocusTask]);
 
   const moveReplacesOccurrence = useCallback((ids: string[], dateId: string) => {
     const moving = ids.map(tasks.getTaskById).filter((task): task is SegmentTask => Boolean(task));

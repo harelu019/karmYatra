@@ -210,6 +210,9 @@ export function useScheduleGesture(
     }
   }
 
+  const handlersRef = useRef({ redraw, stop });
+  handlersRef.current = { redraw, stop };
+
   useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
       const gesture = active.current;
@@ -219,15 +222,15 @@ export function useScheduleGesture(
       if (!gesture.dragging && Math.hypot(gesture.x - gesture.originX, gesture.y - gesture.originY) < 5) return;
       gesture.dragging = true;
       if (event.cancelable) event.preventDefault();
-      if (!frame.current) frame.current = requestAnimationFrame(redraw);
+      if (!frame.current) frame.current = requestAnimationFrame(() => handlersRef.current.redraw());
     };
     const end = (event: globalThis.PointerEvent) => {
       const gesture = active.current;
       if (gesture?.pointerId !== event.pointerId) return;
       gesture.x = event.clientX; gesture.y = event.clientY;
-      stop(event.type === 'pointerup');
+      handlersRef.current.stop(event.type === 'pointerup');
     };
-    const cancel = () => { if (active.current) stop(false); };
+    const cancel = () => { if (active.current) handlersRef.current.stop(false); };
     const key = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape' && active.current) { event.preventDefault(); cancel(); setSelection([]); }
       else if (event.key === 'Escape' && !event.defaultPrevented && selectionRef.current.length && !document.querySelector('[role="dialog"][data-state="open"]')) {

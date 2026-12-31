@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { addDays, format } from 'date-fns';
 import {
@@ -39,7 +39,7 @@ import { updateCoachingReviewPlan } from '@/hooks/useAnalysisReports';
 import { computeCoachingFollowUpOutcome, type CoachingFollowUpOutcome } from '@/utils/coachingFollowUp';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { extractCoachingCommitments } from '@/utils/generateAnalysisPrompt';
-import { getLocalTodayId, parseLocalDateId } from '@/utils/localDate';
+import { parseLocalDateId } from '@/utils/localDate';
 import { validateCoachingPlan } from '@/utils/coachingPlan';
 
 type ArchiveFilter = 'all' | 'ai' | 'digest';
@@ -327,19 +327,24 @@ export function AnalysisReports({
     return format(addDays(base, 1), 'yyyy-MM-dd');
   }, [todayId]);
 
+  const selectedEntryRef = useRef(selectedEntry);
+  selectedEntryRef.current = selectedEntry;
+  const selectedEntryId = selectedEntry?.id;
+
   useEffect(() => {
-    if (!selectedEntry || selectedEntry.kind !== 'ai') {
+    const entry = selectedEntryRef.current;
+    if (!entry || entry.kind !== 'ai') {
       setPlanDraft(null);
       setEditingPlan(false);
       setPlanNoteDraft('');
       setPlanResultDraft('unclear');
       return;
     }
-    setPlanDraft(selectedEntry.raw.plan ?? null);
+    setPlanDraft(entry.raw.plan ?? null);
     setEditingPlan(false);
-    setPlanNoteDraft(selectedEntry.raw.planReview?.note ?? '');
-    setPlanResultDraft(selectedEntry.raw.planReview?.result ?? 'unclear');
-  }, [selectedEntry?.id]);
+    setPlanNoteDraft(entry.raw.planReview?.note ?? '');
+    setPlanResultDraft(entry.raw.planReview?.result ?? 'unclear');
+  }, [selectedEntryId]);
 
   const combinedEntries = useMemo<ArchiveEntry[]>(() => {
     const digestEntries: ArchiveEntry[] = reports.map((report) => ({

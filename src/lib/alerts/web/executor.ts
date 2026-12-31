@@ -5,6 +5,7 @@ import { replaceWebNotificationAlarms } from '@/lib/platform/notificationAlarms'
 import { AlertWebStore, type WebAlertRecord } from './store';
 import { computeNextWakePlan } from './wakeSchedule';
 import { webAlertAudio } from './audio';
+import { readStorageJson } from '@/lib/safeJson';
 
 const LEASE = 8000;
 const GRACE = 5 * 60_000;
@@ -63,9 +64,13 @@ export class WebAlertExecutor implements AlertExecutor {
   private notify() { if (!this.disposed) { this.onChange(); this.channel?.postMessage('changed'); } }
   private async migrate() {
     try {
-      const raw = localStorage.getItem(`karmyatra:notification-schedule:v1:${this.namespace || 'device'}`);
-      const value = raw ? JSON.parse(raw) : null;
-      if (value?.version === 1 && value.entries && typeof value.entries === 'object') await this.store.migrateLegacy(this.namespace, value.entries);
+      const value = readStorageJson<{ version?: number; entries?: Record<string, unknown> } | null>(
+        `karmyatra:notification-schedule:v1:${this.namespace || 'device'}`,
+        { fallback: null },
+      );
+      if (value?.version === 1 && value.entries && typeof value.entries === 'object') {
+        await this.store.migrateLegacy(this.namespace, value.entries as Parameters<AlertWebStore['migrateLegacy']>[1]);
+      }
     } catch (error) { this.onError(error); }
   }
   async reconcile(alarms: AlertInput[]): Promise<void> {

@@ -1,6 +1,6 @@
 import { DailyBlockAccent, DailyBlockCapacityFill, formatBlockClock } from './DailyBlockAppearance';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Pause, Play, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
 import type { HabitDefinition, HabitState, TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -73,12 +73,6 @@ function habitChipTone(state?: { status: string; value?: number }): string {
     return 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300';
   }
   return 'border-border/50 bg-background/50 text-muted-foreground';
-}
-
-function taskChipTone(finished: boolean): string {
-  return finished
-    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-    : 'border-border/50 bg-background/50 text-muted-foreground';
 }
 
 interface ChipItem {
@@ -226,43 +220,6 @@ export const SegmentCard = React.memo(function SegmentCard({
   // Capacity computation — used for the background fill and label.
   const capacity = getSegmentCapacity(segment, tasks);
   const capacityLabel = getCapacityLabel(capacity);
-
-  // Habits first (in segment order), then tasks — a single combined, space-aware list.
-  // Each entry is rendered as a status-colored chip; overflow beyond what fits collapses to "+N".
-  // Memoized on primitive values (ids/names/statuses) rather than the `tasks`/`habitStates`
-  // object identities — both are rebuilt fresh by the parent on every render (e.g. while a
-  // sibling segment is being dragged), and a new array reference there would otherwise
-  // needlessly re-trigger ChipOverflowList's ResizeObserver measurement effect on every one
-  // of those unrelated re-renders.
-  const habitStatusKey = visibleHabits
-    .map((habit) => `${habit.id}:${habitStates?.[habit.id]?.status ?? 'pending'}`)
-    .join('|');
-  const taskStatusKey = tasks.map((task) => `${task.id}:${task.status}`).join('|');
-
-  const combinedItems = useMemo<
-    Array<
-      | { kind: 'habit'; key: string; label: string; tone: string }
-      | { kind: 'task'; key: string; label: string; tone: string }
-    >
-  >(
-    () => [
-      ...visibleHabits.map((habit, index) => ({
-        kind: 'habit' as const,
-        key: `${habit.id}-${index}`,
-        label: habit.name + (habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''),
-        tone: habitChipTone(habitStates?.[habit.id]),
-      })),
-      ...tasks.map((task) => ({
-        kind: 'task' as const,
-        key: task.id,
-        label: task.title,
-        tone: taskChipTone(task.status === 'finished'),
-      })),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally keyed on the
-    // derived primitive strings above, not on the habits/tasks/habitStates object identities.
-    [habitStatusKey, taskStatusKey],
-  );
 
   return (
     <article

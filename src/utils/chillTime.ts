@@ -25,13 +25,14 @@ export function readChillPreferences(raw: string | null): ChillOptions {
   const defaults: ChillOptions = { mode: 'count-up', durationSeconds: 600, chime: true, notification: false };
   const saved = safeJsonParse<Record<string, unknown> | null>(raw, { fallback: null, scope: 'chill.readPreferences' });
   if (!saved || typeof saved !== 'object') return defaults;
+  const alertPolicy = sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy }).breakCountdown;
   return {
     mode: saved.mode === 'countdown' ? 'countdown' : 'count-up',
     durationSeconds: validChillDuration(saved.durationSeconds as number) ? (saved.durationSeconds as number) : defaults.durationSeconds,
     ...(validChillDuration(saved.reminderSeconds as number) ? { reminderSeconds: saved.reminderSeconds as number } : {}),
     chime: typeof saved.chime === 'boolean' ? saved.chime : defaults.chime,
     notification: saved.notification === true,
-    ...(sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy as any }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy as any }).breakCountdown } : {}),
+    ...(alertPolicy ? { alertPolicy } : {}),
   };
 }
 
@@ -41,7 +42,7 @@ export function configureChillAlert(session: ActiveChill, options: Partial<Chill
   if (validChillDuration(options.reminderSeconds)) {
     return { ...next, reminderAt: now + options.reminderSeconds * 1000 };
   }
-  const { reminderAt, reminderSeconds, ...cleared } = next;
+  const { reminderAt: _reminderAt, reminderSeconds: _reminderSeconds, ...cleared } = next;
   return cleared;
 }
 

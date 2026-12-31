@@ -44,7 +44,7 @@ export function normalizeRecurrenceRule(rule: TaskRecurrence | null): TaskRecurr
     (!Number.isInteger(rule.endsAfterOccurrences) || rule.endsAfterOccurrences < 1)) {
     throw new Error('Enter a whole number of occurrences for this repeat.');
   }
-  const { parentSeriesId, ...fields } = rule;
+  const { parentSeriesId: _parentSeriesId, ...fields } = rule;
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as unknown as TaskRecurrence;
 }
 

@@ -15,7 +15,7 @@ const WorkspaceApp = lazy(() => import("@/WorkspaceApp"));
 
 function AppShell() {
   const { user, loading } = useAuth();
-  const { settings, refreshing: settingsRefreshing } = useSettings();
+  const { refreshing: settingsRefreshing } = useSettings();
   const startupStatus = useSyncExternalStore(
     subscribeStartupProgress,
     () => getStartupProgress().status,
@@ -53,14 +53,15 @@ function AppShell() {
 
   useEffect(() => () => settingsRefreshActivity.current?.handle.cancel(), []);
 
+  const userUid = user?.uid ?? null;
   useEffect(() => {
     const runId = getStartupProgress().runId;
     const frame = window.requestAnimationFrame(() => {
       if (loading) return;
-      if (!user) completeStartupRun('Sign-in options are ready', runId);
+      if (!userUid) completeStartupRun('Sign-in options are ready', runId);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [loading, user?.uid]);
+  }, [loading, userUid]);
 
   return (
     <>

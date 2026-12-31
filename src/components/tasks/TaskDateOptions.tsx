@@ -2,7 +2,6 @@ import { DateField } from '@/components/ui/date-field';
 import { useId, useState } from 'react';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
 import { shiftTaskDate } from '@/utils/taskLists';

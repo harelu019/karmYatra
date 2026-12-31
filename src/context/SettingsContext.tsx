@@ -141,7 +141,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [settings.soundEnabled, settings.soundVolume]);
 
   React.useLayoutEffect(() => {
-    document.documentElement.classList.toggle("neu-enabled", isNeumorphismEnabled(settings));
+    document.documentElement.classList.toggle("neu-enabled", isNeumorphismEnabled({
+      neumorphism: settings.neumorphism,
+      performanceMode: settings.performanceMode,
+    }));
     return () => document.documentElement.classList.remove("neu-enabled");
   }, [settings.neumorphism, settings.performanceMode]);
 

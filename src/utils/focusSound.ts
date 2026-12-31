@@ -314,7 +314,7 @@ export class FocusAudioEngine {
         } while (revision !== this.nativeMixRevision);
         // Coalesce rapid slider input to the latest mix, one request in flight.
         this.stopWebAudio(); this.backend = 'native'; return true;
-      } catch (error) {
+      } catch {
         if (operation !== this.operation) return false;
         // A failed/slow native update can leave an older or partial mix alive.
         // Confirm complete teardown before the browser takes ownership.

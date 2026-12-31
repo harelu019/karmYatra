@@ -3,15 +3,13 @@ import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import * as React from "react";
 import {
   formatDurationSeconds,
-  formatDurationMinutes,
   computeFocusMetrics,
   getGranularityRange,
   calculateFocusStreaks,
   getFocusDateId,
   getSessionFocusDayId,
-  GranularityRange,
 } from "@/utils/focusTime";
-import { FocusMode, FocusSession } from "@/types/focus";
+import { FocusSession } from "@/types/focus";
 import { useCategories } from "@/hooks/useCategories";
 import { useOptionalDayCycle } from "@/hooks/useDayCycle";
 import { useSettings } from "@/context/SettingsContext";
@@ -22,19 +20,13 @@ import {
 } from "@/utils/categoryResolution";
 import { MiniBarChart, MiniDonutChart } from "@/components/charts/MiniCharts";
 import {
-  Calendar,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
   Clock,
   Flame,
   FolderInput,
   Target,
   Award,
-  Download,
-  Filter,
-  Search,
-  Star,
   FileSpreadsheet,
   FileJson,
   CheckCircle,

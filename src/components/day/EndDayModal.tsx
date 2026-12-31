@@ -536,9 +536,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       localCache.set(user.uid, `endDayDraft:${targetDateId}`, { triage: triageActions });
     }
   };
+  const keepTriageDraftRef = useRef(keepTriageDraft);
+  keepTriageDraftRef.current = keepTriageDraft;
   useEffect(() => {
     if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
-    const timer = window.setTimeout(keepTriageDraft, 400);
+    const timer = window.setTimeout(() => keepTriageDraftRef.current(), 400);
     return () => window.clearTimeout(timer);
   }, [isOpen, user?.uid, targetDateId, triageActions, draftReadyKey, isSubmitting, isClosing]);
 

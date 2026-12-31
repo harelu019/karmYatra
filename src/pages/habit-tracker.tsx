@@ -11,7 +11,6 @@ import { WishlistHabits } from '@/components/WishlistHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
 import { useHabits } from '@/hooks/useHabits';
 import { toast } from '@/lib/toast';
-import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import type { HabitDefinition } from '@/types/habits';
 import { getHabitTargetLabel } from '@/utils/habitTargets';
 import { isSystemHabit } from '@/utils/dayScheduleTiming';
@@ -23,8 +22,6 @@ export default function HabitTrackerPage() {
     savedHabitsError,
     segments,
     allDayHabits,
-    segmentTemplates,
-    dayTemplates,
     wishlistHabits,
     historyLogs,
     updateHistoryState,

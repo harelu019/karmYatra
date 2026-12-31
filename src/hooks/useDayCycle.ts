@@ -192,10 +192,11 @@ function useDayCycleState() {
     setHistoryLeaseActive(false);
     const scope = createHistoryLeaseScope(uid);
     historyLeaseScopeRef.current = scope;
-    historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+    const waiters = historyWaitersRef.current;
+    waiters.splice(0).forEach((resolve) => resolve());
     return () => {
       if (historyLeaseScopeRef.current === scope) historyLeaseScopeRef.current = null;
-      historyWaitersRef.current.splice(0).forEach((resolve) => resolve());
+      waiters.splice(0).forEach((resolve) => resolve());
     };
   }, [uid]);
 

@@ -54,7 +54,7 @@ export function planAccountSyncResolution(
         const next = passedTarget ? applyJournalOp(previous, rebased) : reconcileJournalOp(previous, op);
         documents.set(op.path, next);
       } catch (error) {
-        if (passedTarget && choice === 'use-server') throw new Error('A newer local edit depends on the version being replaced. Keep this device version to preserve that edit.');
+        if (passedTarget && choice === 'use-server') throw Object.assign(new Error('A newer local edit depends on the version being replaced. Keep this device version to preserve that edit.'), { cause: error });
         throw error;
       }
       return rebased;

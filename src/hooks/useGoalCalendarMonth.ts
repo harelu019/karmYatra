@@ -38,6 +38,8 @@ export function useGoalCalendarMonth(month: string) {
       const detached = [...months.entries()].filter(([, item]) => !item.listeners.size).sort((a, b) => b[1].used - a[1].used);
       detached.slice(24).forEach(([id]) => months.delete(id));
     };
+  // `attempt` intentionally invalidates `subscribe` so useSyncExternalStore re-attaches after a failed listener.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, uid, month, attempt]);
   const state = useSyncExternalStore(subscribe, () => current.state, () => current.state);
   return { ...state, retry: () => setAttempt(value => value + 1) };

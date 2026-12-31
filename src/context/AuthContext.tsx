@@ -132,10 +132,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return startupRunId.current;
   }, []);
 
+  const userUid = user?.uid ?? null;
   React.useLayoutEffect(() => {
-    activateAccountSync(db, !isLocalWorkspace && user ? user.uid : null);
-    setFirestoreWorkspaceEnabled(Boolean(!isLocalWorkspace && user && auth.currentUser?.uid === user.uid));
-  }, [user?.uid, isLocalWorkspace, isOfflineSession]);
+    activateAccountSync(db, !isLocalWorkspace && userUid ? userUid : null);
+    setFirestoreWorkspaceEnabled(Boolean(!isLocalWorkspace && userUid && auth.currentUser?.uid === userUid));
+  }, [userUid, isLocalWorkspace, isOfflineSession]);
 
   React.useEffect(() => {
     if (isLocalWorkspace) {

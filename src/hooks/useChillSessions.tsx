@@ -10,6 +10,7 @@ import type { ChillSession } from '@/types/chill';
 import { makeChillRecord } from '@/utils/chillTime';
 import { sessionTimestampMillis } from '@/utils/sessionTime';
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
+import { safeJsonParse } from '@/lib/safeJson';
 
 function parseChillDoc(id: string, data: ChillSession): ChillSession | null {
   if (data.source !== 'timer' && data.source !== 'untracked') return null;
@@ -56,15 +57,13 @@ function useChillSessionStore() {
         if (migrating.current.has(key)) continue;
         const raw = deviceStateStorage.getItem(key);
         if (!raw) continue;
-        let record: ChillSession | null = null;
-        try {
-          const parsed = JSON.parse(raw) as ChillSession;
-          if (parsed && typeof parsed.id === 'string') record = parsed;
-        } catch {
+        const parsed = safeJsonParse<ChillSession | null>(raw, { fallback: null });
+        if (!parsed) {
           deviceStateStorage.removeItem(key);
           continue;
         }
-        if (!record) continue;
+        if (typeof parsed.id !== 'string') continue;
+        const record: ChillSession = parsed;
         migrating.current.add(key);
         void setDoc(doc(db, 'users', uid, 'chillSessions', record.id), record).then(() => {
           if (deviceStateStorage.getItem(key) === raw) deviceStateStorage.removeItem(key);

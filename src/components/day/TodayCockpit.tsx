@@ -6,10 +6,7 @@ import {
   Check,
   Clock,
   Target,
-  Sparkles,
-  Timer,
   RotateCcw,
-  Plus,
 } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
 import { useActivityDay } from "../../hooks/useActivityDay";
@@ -32,7 +29,7 @@ interface TodayCockpitProps {
 export function TodayCockpit({
   onStartDay,
   onEndDay,
-  onOpenFocus,
+  onOpenFocus: _onOpenFocus,
 }: TodayCockpitProps) {
   const { currentDayState, activeDayId: todayId, activeDayRecord: todayRecord, reopenDay } = useDayCycle();
   const { boundaryHour } = useActivityDay();

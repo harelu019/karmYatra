@@ -16,11 +16,12 @@ export function BreakImmersiveHost() {
     if (breakPhase) setActivated(true);
   }, [breakPhase]);
 
+  const { focusBlockedByChill } = timer;
   useEffect(() => {
     if (activated) return;
     const onOpen = (event: Event) => {
       const mode = (event as CustomEvent<ImmersionRequest>).detail ?? 'focus';
-      if (mode === 'focus' && timer.focusBlockedByChill()) return;
+      if (mode === 'focus' && focusBlockedByChill()) return;
       setInitialRequest(mode);
       setActivated(true);
     };
@@ -33,7 +34,7 @@ export function BreakImmersiveHost() {
       window.removeEventListener('karmyatra:open-immersion', onOpen);
       window.removeEventListener('karmyatra:focus-session-ended', onEnd);
     };
-  }, [activated, timer.focusBlockedByChill]);
+  }, [activated, focusBlockedByChill]);
 
   if (!activated) return null;
 

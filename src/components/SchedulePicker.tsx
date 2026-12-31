@@ -2,7 +2,6 @@ import { DateField } from '@/components/ui/date-field';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import type { HabitSchedule, HabitScheduleType } from '../types/habits';
-import { getTodayId } from '../hooks/useHabits';
 
 const DAY_OPTIONS = [
   { label: 'Mon', value: 1 },

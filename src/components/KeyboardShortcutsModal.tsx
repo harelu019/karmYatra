@@ -97,10 +97,13 @@ export function KeyboardShortcutsModal({
     [uid],
   );
 
+  const routeRef = React.useRef(route);
+  routeRef.current = route;
+
   // Reload saved progress once auth UID resolves or switches, and align idle default track with current route when nothing is saved yet
   React.useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null;
-    const loaded = loadPracticeProgress(storage, uid || undefined, defaultTrackForRoute(route));
+    const loaded = loadPracticeProgress(storage, uid || undefined, defaultTrackForRoute(routeRef.current));
     practiceProgressRef.current = loaded;
     setPracticeProgress(loaded);
   }, [uid]);

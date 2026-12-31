@@ -83,7 +83,7 @@ function parseComponents(text: string): IcsComponent {
   const root: IcsComponent = { name: 'ROOT', properties: [], children: [] };
   const stack = [root];
   const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
-  let unfolded: string[] = [];
+  const unfolded: string[] = [];
   for (const line of lines) {
     if (/^[ \t]/.test(line) && unfolded.length) unfolded[unfolded.length - 1] += line.slice(1);
     else unfolded.push(line);
@@ -523,7 +523,7 @@ function getEventEndDate(event: IcsComponent, start: ParsedDate, startEpoch: num
   return { epoch: start.civil.isDate ? startEpoch + DAY_MS : startEpoch + 30 * 60_000, allDayDays: start.civil.isDate ? 1 : 0 };
 }
 
-function parseUntil(value: string | undefined, start: ParsedDate, zones: Map<string, ZoneDefinition>, warn: (message: string) => void): ParsedDate | null {
+function parseUntil(value: string | undefined, start: ParsedDate, _zones: Map<string, ZoneDefinition>, _warn: (message: string) => void): ParsedDate | null {
   if (!value) return null;
   const utc = /Z$/i.test(value);
   return { civil: parseCivil(utc ? value.slice(0, -1) : value, /^\d{8}$/.test(value)), zone: utc ? undefined : start.zone, utc };
@@ -616,7 +616,6 @@ function expandEvent(
   const endInfo = getEventEndDate(event, start, startEpoch, zones, warn);
   const uid = property(event, 'UID')?.value.trim() || `generated-${hashText(`${property(event, 'SUMMARY')?.value || ''}|${startProperty.value}`)}`;
   const title = unescapeText(property(event, 'SUMMARY')?.value || 'Untitled event').trim().slice(0, 180) || 'Untitled event';
-  const notes = eventDescription(event).slice(0, 5000);
   const ruleProperty = property(event, 'RRULE');
   const rule = ruleProperty ? parseRule(ruleProperty.value) : null;
   const occurrences = new Map<string, ParsedDate>();

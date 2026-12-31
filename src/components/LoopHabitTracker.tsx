@@ -1,10 +1,9 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { CssPresence } from "@/components/ui/css-motion";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ResponsivePopup } from "@/components/ui/ResponsivePopup";
 import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
-import { addDays, format, startOfWeek, subMonths } from "date-fns";
+import { addDays, format } from "date-fns";
 import {
   AlertTriangle,
   Archive,
@@ -12,12 +11,9 @@ import {
   Trash2,
   CalendarDays,
   Check,
-  ChevronDown,
   Download,
   GripVertical,
-  LineChart,
   Minus,
-  Search,
   Trophy,
   Upload,
   X,
@@ -242,104 +238,8 @@ function SearchResultsQuickMark({
   );
 }
 
-type AnalysisRange = "week" | "month" | "year";
-
-interface SeriesPoint {
-  label: string;
-  value: number;
-}
-
-/** Buckets the trailing 7/30/365 days into readable points for the Score & History widgets. */
-function buildRangeSeries(
-  habit: HabitDefinition,
-  historyLogs: HabitHistory,
-  range: AnalysisRange,
-  todayId: string,
-): SeriesPoint[] {
-  const days = range === "week" ? 7 : range === "month" ? 30 : 365;
-  const chronological = Array.from({ length: days }, (_, index) =>
-    dateIdFromOffset(days - 1 - index, new Date(`${todayId}T12:00:00`)),
-  );
-
-  if (range === "week") {
-    return chronological.map((date) => ({
-      label: format(new Date(`${date}T00:00:00`), "EEEEE"),
-      value: getIntensity(habit, getState(habit, historyLogs, date)) * 100,
-    }));
-  }
-
-  const bucketCount = range === "month" ? 6 : 12;
-  const bucketSize = Math.ceil(chronological.length / bucketCount);
-  const points: SeriesPoint[] = [];
-  for (let start = 0; start < chronological.length; start += bucketSize) {
-    const chunk = chronological.slice(start, start + bucketSize);
-    if (chunk.length === 0) continue;
-    const anchor = new Date(`${chunk[chunk.length - 1]}T00:00:00`);
-    points.push({
-      label: format(anchor, range === "month" ? "d MMM" : "MMM"),
-      value: completionPercent(habit, historyLogs, chunk),
-    });
-  }
-  return points;
-}
-
 function formatDelta(delta: number): string {
   return `${delta >= 0 ? "+" : ""}${delta}%`;
-}
-
-function RangeDropdown({
-  value,
-  onChange,
-}: {
-  value: AnalysisRange;
-  onChange: (range: AnalysisRange) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const options: AnalysisRange[] = ["week", "month", "year"];
-
-  return (
-    <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        className="flex items-center gap-1 rounded-lg border border-border bg-background/60 px-2.5 py-1 text-[11px] font-bold capitalize text-foreground"
-      >
-        {value}
-        <ChevronDown className={`ui-chevron h-3 w-3 ${open ? 'rotate-180' : ''}`} />
-      </button>
-      <CssPresence open={open}>
-        {(state) => (
-          <>
-            <div
-              className="fixed inset-0 z-[55]"
-              onClick={() => setOpen(false)}
-            />
-            <div
-              data-state={state}
-              className="ui-presence-surface absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-[var(--app-radius-popup)] border border-border bg-popover shadow-2xl"
-            >
-              {options.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => {
-                    onChange(option);
-                    setOpen(false);
-                  }}
-                  className={`block w-full px-3 py-1.5 text-left text-[11px] font-semibold capitalize hover:bg-muted ${
-                    option === value ? "text-primary" : "text-foreground"
-                  }`}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </CssPresence>
-    </div>
-  );
 }
 
 function ScoreRing({ percent }: { percent: number }) {
@@ -378,96 +278,6 @@ function ScoreRing({ percent }: { percent: number }) {
   );
 }
 
-function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
-  const width = 280;
-  const height = 96;
-  const points = series.map((point, index) => {
-    const x =
-      series.length > 1 ? (index / (series.length - 1)) * width : width / 2;
-    const y =
-      (1 - Math.max(0, Math.min(100, point.value)) / 100) * (height - 8);
-    return { ...point, x, y };
-  });
-  const path = points.map((point) => `${point.x},${point.y}`).join(" ");
-  const last = points[points.length - 1];
-
-  return (
-    <div className="grid grid-cols-[26px_1fr] gap-2">
-      <div className="flex flex-col justify-between py-0.5 text-[9px] font-semibold text-muted-foreground">
-        <span>100%</span>
-        <span>80%</span>
-        <span>60%</span>
-        <span>40%</span>
-        <span>20%</span>
-      </div>
-      <div>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label={last ? `Habit score trend ending at ${Math.round(last.value)}%` : 'Habit score trend'}
-          className="h-24 w-full overflow-visible"
-        >
-          {[0, 20, 40, 60, 80, 100].map((tick) => {
-            const y = (1 - tick / 100) * (height - 8);
-            return (
-              <line
-                key={tick}
-                x1="0"
-                x2={width}
-                y1={y}
-                y2={y}
-                className="stroke-border"
-                strokeWidth="1"
-              />
-            );
-          })}
-          {points.length > 1 && (
-            <polyline
-              points={path}
-              fill="none"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              className="stroke-primary"
-            />
-          )}
-          {last && (
-            <circle cx={last.x} cy={last.y} r="4" className="fill-primary" />
-          )}
-        </svg>
-        {last && (
-          <p className="mt-1 text-right text-[10px] font-bold text-muted-foreground">
-            {last.label}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
-  return (
-    <div className="flex items-end gap-1.5" style={{ height: 104 }}>
-      {series.map((point, index) => (
-        <div
-          key={index}
-          className="flex min-w-0 flex-1 flex-col items-center gap-1"
-        >
-          <div
-            className="w-full rounded-t-md bg-primary/70"
-            style={{
-              height: 6 + (Math.max(0, Math.min(100, point.value)) / 100) * 80,
-            }}
-          />
-          <span className="w-full truncate text-center text-[8px] font-bold text-muted-foreground">
-            {point.label}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function LoopHabitTracker({
   onReorder,
   onResetOrder,
@@ -502,9 +312,6 @@ export function LoopHabitTracker({
   const [overrideEditor, setOverrideEditor] = useState<NumericEditor | null>(
     null,
   );
-  const [scoreRange, setScoreRange] = useState<AnalysisRange>("week");
-  const [historyRange, setHistoryRange] = useState<AnalysisRange>("week");
-  const [frequencySinceMonths, setFrequencySinceMonths] = useState(12);
 
   const renderedSelectedHabit = useExitRetainedValue(selectedHabit);
   const renderedNumericEditor = useExitRetainedValue(numericEditor);
@@ -557,21 +364,6 @@ export function LoopHabitTracker({
     [renderedSelectedHabit, historyLogs],
   );
 
-  const scoreSeries = useMemo(
-    () =>
-      renderedSelectedHabit
-        ? buildRangeSeries(renderedSelectedHabit, historyLogs, scoreRange, todayId)
-        : [],
-    [renderedSelectedHabit, historyLogs, scoreRange, todayId],
-  );
-  const historySeries = useMemo(
-    () =>
-      renderedSelectedHabit
-        ? buildRangeSeries(renderedSelectedHabit, historyLogs, historyRange, todayId)
-        : [],
-    [renderedSelectedHabit, historyLogs, historyRange, todayId],
-  );
-
   const calendarScrollRef = useRef<HTMLDivElement | null>(null);
 
   const calendarWeeks = useMemo(() => {
@@ -614,26 +406,6 @@ export function LoopHabitTracker({
     });
     return labels;
   }, [calendarWeeks]);
-
-  const frequencyMonthChips = useMemo(
-    () =>
-      Array.from({ length: 13 }, (_, index) => {
-        const monthsBack = 12 - index;
-        const anchor = subMonths(new Date(`${todayId}T00:00:00`), monthsBack);
-        return {
-          monthsBack,
-          label: format(anchor, monthsBack === 0 ? "'now'" : "MMM"),
-        };
-      }),
-    [todayId],
-  );
-  const frequencyDates = useMemo(() => {
-    const cutoff = subMonths(
-      new Date(`${todayId}T00:00:00`),
-      frequencySinceMonths,
-    );
-    return yearDates.filter((date) => new Date(`${date}T00:00:00`) >= cutoff);
-  }, [yearDates, frequencySinceMonths, todayId]);
 
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
@@ -688,10 +460,10 @@ export function LoopHabitTracker({
   const onReorderRef = useRef(onReorder);
   onReorderRef.current = onReorder;
 
-  const setDrag = (next: typeof reorderDrag) => {
+  const setDrag = useCallback((next: typeof reorderDrag) => {
     reorderDragRef.current = next;
     setReorderDrag(next);
-  };
+  }, []);
 
   const commitReorder = (nextIds: string[]) => {
     if (!onReorderRef.current) return;
@@ -761,7 +533,7 @@ export function LoopHabitTracker({
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
     };
-  }, []);
+  }, [setDrag]);
 
   const reorderStyle = (id: string): CSSProperties | undefined => {
     if (!reorderDrag) return undefined;

@@ -147,6 +147,9 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
     });
   };
 
+  const handleRatingSubmitRef = React.useRef(handleRatingSubmit);
+  handleRatingSubmitRef.current = handleRatingSubmit;
+
   React.useEffect(() => {
     const id = 'focus-session-sync';
     if (!sessionSync) { toast.dismiss(id); return; }
@@ -160,7 +163,7 @@ export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewP
     }
     else if (sessionSync.status === 'synced') toast.success(isLocalWorkspace ? 'Focus session saved' : 'Focus session synced', { id, description: 'Your focus time and task breakdown are up to date.', duration: 4000 });
     else toast.error('Focus sync needs attention', { id, onDismiss, icon: undefined, description: 'Your session is kept on this device. Retry when you are ready.', duration: Infinity,
-      ...(pendingSession ? { action: { label: 'Retry', onClick: () => handleRatingSubmit(pendingSession.rating, pendingSession.ratingNote) } } : {}) });
+      ...(pendingSession ? { action: { label: 'Retry', onClick: () => handleRatingSubmitRef.current(pendingSession.rating, pendingSession.ratingNote) } } : {}) });
   }, [sessionSync, pendingSession, isLocalWorkspace]);
 
   return pendingSession ? <PendingFocusReview key={pendingSession.recordId ?? pendingSession.startedAt} session={pendingSession} onSubmit={handleRatingSubmit} /> : null;

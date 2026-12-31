@@ -26,11 +26,13 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
   const opener = useRef<HTMLElement | null>(null);
   const readOnly = event?.source === 'google' || event?.source === 'ics';
   // A parent re-render must never replace text while an event is being edited.
-  const seed = useRef({ initial, event }); seed.current = { initial, event };
+  const seed = useRef({ initial, event, overrides: calendar.alertPreferences.overrides });
+  seed.current = { initial, event, overrides: calendar.alertPreferences.overrides };
+  const eventId = event?.id;
   useEffect(() => {
     if (open) { setDraft(seed.current.event ?? seed.current.initial); setError(''); setConfirmDelete(false);
-      setReminder(seed.current.event ? calendar.alertPreferences.overrides[calendarOccurrenceKey(seed.current.event)] ?? null : null); }
-  }, [open, event?.id]);
+      setReminder(seed.current.event ? seed.current.overrides[calendarOccurrenceKey(seed.current.event)] ?? null : null); }
+  }, [open, eventId]);
   const save = async () => {
     if (busy.current || calendar.alertPreferencesLoading) return;
     setError('');

@@ -1,4 +1,3 @@
-import * as React from "react";
 
 /**
  * Legacy Navbar - deprecated in favor of AppShell's AppSidebar and AppHeader.

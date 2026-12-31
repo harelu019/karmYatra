@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { legacyOccurrenceId } from './legacyLedger';
 import type { AlertExecutor, AlertInput, AlertRow } from './model';
+import { readStorageJson } from '@/lib/safeJson';
 
 interface Snapshot { namespace: string; revision: number; pending: AlertRow[]; active: AlertRow[]; recent: AlertRow[] }
 let commandQueue: Promise<unknown> = Promise.resolve();
@@ -12,10 +13,11 @@ function ordered<T>(work: () => Promise<T>): Promise<T> {
 }
 type LegacyEntry = {alertJournal?:number; status?: string; fireAt?: number; snoozedUntil?: number};
 function loadLegacy(namespace: string): Record<string, LegacyEntry> {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(`karmyatra:notification-schedule:v1:${namespace}`) ?? 'null');
-    if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === 'object') return parsed.entries;
-  } catch { /* No usable v1 ledger. */ }
+  const parsed = readStorageJson<{ version?: number; entries?: Record<string, LegacyEntry> } | null>(
+    `karmyatra:notification-schedule:v1:${namespace}`,
+    { fallback: null },
+  );
+  if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === 'object') return parsed.entries;
   return {};
 }
 /** Handles logout before the workspace renderer has attached its executor. */

@@ -97,7 +97,10 @@ export async function importUserData(
       }
     }
   } catch (error) {
-    throw new Error(`Restore stopped after ${totalRestored} documents. Some data may already be restored. Keep the backup and retry; document IDs are preserved. ${error instanceof Error ? error.message : ''}`);
+    throw Object.assign(
+      new Error(`Restore stopped after ${totalRestored} documents. Some data may already be restored. Keep the backup and retry; document IDs are preserved. ${error instanceof Error ? error.message : ''}`),
+      { cause: error },
+    );
   }
   // Firestore listeners repopulate caches; never replace newer listener data with backup snapshots.
   return { success: true, message: `Successfully restored ${totalRestored} items. Reload to refresh settings and inactive tabs.` };

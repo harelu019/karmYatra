@@ -33,7 +33,7 @@ export function retainAcceptedAlerts(
     const loading = row.category === 'task' && readiness.tasksLoading ||
       row.category === 'calendar' && readiness.calendarLoading || row.remoteTimer && readiness.remoteLoading;
     if (loading) {
-      const {status, updatedAt, audio, banner, parentId, ...input} = row;
+      const { status: _status, updatedAt: _updatedAt, audio: _audio, banner: _banner, parentId: _parentId, ...input } = row;
       inputs.set(id, input);
       continue;
     }

@@ -13,7 +13,6 @@ import { useDayCycle } from "../../hooks/useDayCycle";
 import { useDayChallenges } from "../../hooks/useDayChallenges";
 import { useTasks } from "../../hooks/useTasks";
 import { useCategories } from "../../hooks/useCategories";
-import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/dayScheduleTiming";
 import { formatDurationSeconds } from "../../utils/focusTime";
@@ -41,7 +40,6 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { todayTasks, overdueTasks } = useTasks();
   const { categories } = useCategories();
   const { challenges: todayChallenges } = useDayChallenges(todayId, undefined, isOpen);
-  const { reflections } = useReflections();
   const { settings } = useSettings();
 
 
@@ -146,11 +144,6 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     kind: 'start',
   });
   const startTimingLabel = formatVarianceLabel(startTimingPreview.varianceMinutes, startTimingPreview.status);
-
-  // Find yesterday's reflection if available
-  const yesterdayReflection = reflections.find(
-    (e: ReflectionEntry) => e.date === yesterdayRecord?.dateId
-  );
 
   const togglePriority = (taskId: string) => {
     seededForOpenRef.current = true;

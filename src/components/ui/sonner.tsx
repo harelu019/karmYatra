@@ -1,5 +1,4 @@
 import { themeFamily } from '@/lib/themes';
-"use client"
 
 import "sonner/dist/styles.css"
 

@@ -206,7 +206,7 @@ export function NotificationScheduler() {
       window.removeEventListener('karmyatra:focus-phase-complete',phaseComplete);
       window.removeEventListener('karmyatra:notification-open',onOpen);
     };
-  }, [uid]);
+  }, [uid, isLocalWorkspace]);
   useEffect(() => { refresh.current(); }, [settings,loading,allTasks,tasksLoading,activeSession,chill,remoteTimerAlerts.snapshot,remoteTimerAlerts.connection,remoteTimerAlerts.serverConfirmed,calendar.events,calendar.alertPreferences,calendar.loading,calendar.alertPreferencesLoading,calendar.alertPreferencesError,googleCalendar.status,googleCalendar.connection]);
   return null;
 }

@@ -4,6 +4,7 @@
  */
 
 import { deviceStateStorage } from '@/lib/storage/deviceState';
+import { safeJsonParse } from '@/lib/safeJson';
 import {
   areJournalMethodsEqual,
   journalForEntry,
@@ -285,7 +286,7 @@ export function loadJournalSnapshots(uid: string, dateId: string): JournalSnapsh
   try {
     const raw = deviceStateStorage.getItem(journalHistoryStorageKey(uid, dateId));
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed = safeJsonParse<unknown>(raw, { fallback: null });
     if (!Array.isArray(parsed)) return [];
     const result: JournalSnapshot[] = [];
     for (const item of parsed) {

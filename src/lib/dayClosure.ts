@@ -91,7 +91,7 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
   const projectedTasks = new Map<string, typeof input.tasks[number]>();
   input.tasks.forEach((task, index) => {
     const action = input.triage[task.id] || 'carry';
-    const { id: ignoredId, ...fallback } = task;
+    const { id: _ignoredId, ...fallback } = task;
     const saved = taskSnapshots[index].data() ?? (!task.id.startsWith('rec_') ? fallback : undefined);
     if (action === 'keep' && saved) return;
     // A projected task can be newly materialized in another window. Never copy

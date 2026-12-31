@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
-import { X, Lock, ShieldCheck, AlertTriangle, RefreshCw, Key } from 'lucide-react';
+import { X, Lock, AlertTriangle, RefreshCw } from 'lucide-react';
 import { doc, getDoc, setDoc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -46,7 +46,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
   const [showForgotConfirm, setShowForgotConfirm] = useState(false);
   const [resetConfirmChecked, setResetConfirmChecked] = useState(false);
 
-  const docRef = doc(db, 'users', uid, 'userSettings', 'security');
+  const docRef = useMemo(() => doc(db, 'users', uid, 'userSettings', 'security'), [uid]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -85,7 +85,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
       if (live.current) setLoading(false);
     };
     loadSettings();
-  }, [isOpen, uid, mode]);
+  }, [isOpen, uid, mode, docRef]);
 
   // Lockout timer count down only while the modal is visible.
   useEffect(() => {
@@ -237,6 +237,9 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
     }
   };
 
+  const handlersRef = useRef({ handleKeyPress, handleBackspace, handleSubmit });
+  handlersRef.current = { handleKeyPress, handleBackspace, handleSubmit };
+
   // Listen to physical keyboard events
   useEffect(() => {
     if (!isOpen) return;
@@ -245,16 +248,16 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
-        handleKeyPress(e.key);
+        handlersRef.current.handleKeyPress(e.key);
       } else if (e.key === 'Backspace') {
         e.preventDefault();
-        handleBackspace();
+        handlersRef.current.handleBackspace();
       } else if (e.key === 'Enter') {
         const isSecondaryAction =
           e.target instanceof HTMLElement && Boolean(e.target.closest('[data-pin-secondary-action="true"]'));
         if (!isSecondaryAction) {
           e.preventDefault();
-          handleSubmit();
+          handlersRef.current.handleSubmit();
         }
       } else if (e.key === 'Escape' && onClose && !viewOnly) {
         e.preventDefault();
@@ -264,13 +267,13 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, lockedUntil, showForgotConfirm, pin, confirmPin, step, mode, onClose, viewOnly, loading]);
+  }, [isOpen, lockedUntil, showForgotConfirm, onClose, viewOnly]);
 
   // Triggers immediate submit only when input length hits the maximum of 6 digits in verify mode
   useEffect(() => {
     if (mode === 'verify' && pin.length === 6) {
       const t = setTimeout(() => {
-        handleSubmit();
+        handlersRef.current.handleSubmit();
       }, 200);
       return () => clearTimeout(t);
     }

@@ -3,7 +3,7 @@ import { dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useOptionalDayCycle } from '@/hooks/useDayCycle';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { addDays, differenceInCalendarDays, format } from 'date-fns';
 import { CssCollapse } from '@/components/ui/css-motion';
@@ -12,14 +12,13 @@ import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { SegmentCard } from '@/components/SegmentCard';
 import { SegmentModal } from '@/components/SegmentModal';
 import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
-import { Kbd } from '@/components/ui/kbd';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useHabits } from '@/hooks/useHabits';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { focusTaskTarget } from '@/utils/focusQueue';
-import { isTypingTarget, shortcutBinding, shortcutMatches, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { parseLocalDateId } from '@/utils/localDate';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
@@ -30,7 +29,7 @@ import type {
   SegmentTemplate,
   TimeSegment,
 } from '@/types/habits';
-import { CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Plus, Save, Trash2 } from 'lucide-react';
 
 function dayOffsetLabel(offset: number): string {
   if (offset === -1) return 'Yesterday';
@@ -66,7 +65,6 @@ export default function Habits() {
   const selectedDate = useMemo(() => addDays(new Date(`${todayId}T12:00:00`), dayOffset), [todayId, dayOffset]);
   const selectedDateId = format(selectedDate, 'yyyy-MM-dd');
   const { settings } = useSettings();
-  const hasKeyboard = useShortcutHints(settings);
 
   // Arrow-key day switching: ← Today, → Tomorrow. Mirrors the two-state
   // toggle below and stays local to this page since it's the only place

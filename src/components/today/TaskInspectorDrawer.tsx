@@ -273,10 +273,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     });
   }, [task?.id]);
 
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
   // A new selection starts a draft. Refreshes merge only fields the user has not edited.
   useEffect(() => {
     if (baseline.current?.id !== task?.id) {
-      if (baseline.current && draft && dirtyRef.current.size) savedDrafts.current.set(baseline.current.id, { draft, dirty: new Set(dirtyRef.current), baseline: baseline.current });
+      const previousDraft = draftRef.current;
+      if (baseline.current && previousDraft && dirtyRef.current.size) savedDrafts.current.set(baseline.current.id, { draft: previousDraft, dirty: new Set(dirtyRef.current), baseline: baseline.current });
       if (!task) { baseline.current = null; return; }
       const saved = savedDrafts.current.get(task.id);
       baseline.current = saved?.baseline ?? task;

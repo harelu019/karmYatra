@@ -1,5 +1,5 @@
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
-import type { Timestamp } from 'firebase/firestore';
+import type { Timestamp } from '@/lib/dataStore';
 
 export type TaskStatus = 'pending' | 'finished' | 'dropped';
 export type TaskPriority = 1 | 2 | 3; // 1 = High, 2 = Medium, 3 = Low

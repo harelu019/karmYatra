@@ -80,7 +80,7 @@ export function remainingWakingMinutesUntilDayEnd(
   settings: DayWindowSettings,
   now: number,
 ): number | null {
-  const { wakeTime, endTime } = resolveDayBoundaryTimes(settings);
+  const { endTime } = resolveDayBoundaryTimes(settings);
   const endMinutes = parseClockMinutes(settings.dayEndTime) ?? (settings.sleepBlockEnabled !== false ? parseClockMinutes(endTime) : null);
   if (endMinutes === null) return null;
   const [dayStart, dayEnd] = getReviewDayBounds(dateId, settings.dayBoundaryHour ?? 4);

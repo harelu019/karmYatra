@@ -26,7 +26,7 @@ function todayId(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }: HabitCreatorProps) {
+export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId: _segmentId, onClose }: HabitCreatorProps) {
   const { categories } = useCategories();
   const [destination, setDestination] = useState<HabitDestination>('all_day');
   const [name, setName] = useState('');

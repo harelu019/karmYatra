@@ -6,7 +6,7 @@ import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { parseLocalDateId } from '@/utils/localDate';
 import { SETTINGS_REGISTRY, CATEGORY_METADATA } from '@/lib/settingsRegistry';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer, Trophy } from 'lucide-react';
+import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { CommandDialog, CommandInput, CommandList, CommandGroup, CommandItem } from '@/components/ui/command';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -16,7 +16,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
 import { useReflections } from '@/hooks/useReflections';
 import { useSettings } from '@/context/SettingsContext';
-import { NAV_SHORTCUTS, openKeyboardHelp, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
+import { NAV_SHORTCUTS, openKeyboardHelp, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { oppositeTheme } from '@/lib/themes';
 import { transitionTheme } from '@/utils/themeTransition';
 import { FOCUS_QUEUE_LIMIT, focusTaskTarget } from '@/utils/focusQueue';
@@ -51,7 +51,7 @@ export function CommandPaletteDialog({
   const input = useRef<HTMLInputElement>(null);
   const keepFocus = useRef(true);
   const { settings, resolvedTheme, systemTheme, updateSetting } = useSettings();
-  const [location, navigate] = useLocation();
+  const [, navigate] = useLocation();
   const { todayId: clockTodayId } = useActivityDay();
   const dayCycle = useOptionalDayCycle();
   const todayId = dayCycle?.activeDayId ?? clockTodayId;
@@ -118,8 +118,9 @@ export function CommandPaletteDialog({
   const deferredSearch = useDeferredValue(search);
   const terms = useMemo(() => workspaceSearchTerms(deferredSearch), [deferredSearch]);
   const searching = terms.length > 0;
-  const todayTasks = useMemo(() => open ? activityDaySearchTasks(tasks.todayTasks, tasks.getTasksForDate(todayId)) : [],
-    [open, tasks.todayTasks, tasks.getTasksForDate, todayId]);
+  const { todayTasks: rawTodayTasks, getTasksForDate } = tasks;
+  const todayTasks = useMemo(() => open ? activityDaySearchTasks(rawTodayTasks, getTasksForDate(todayId)) : [],
+    [open, rawTodayTasks, getTasksForDate, todayId]);
   const searchableTasks = useMemo(() => open && searching
     ? [...new Map([...tasks.allTasks, ...todayTasks].map(task => [task.id, task])).values()] : [],
     [open, searching, tasks.allTasks, todayTasks]);

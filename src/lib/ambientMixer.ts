@@ -1,4 +1,5 @@
 import { AMBIENT_SOUNDS, BUILTIN_AMBIENT_MIXES, normalizeAmbientMix, normalizeAmbientSound, type AmbientMix } from './ambientSounds';
+import { safeJsonParse } from '@/lib/safeJson';
 
 export interface SavedAmbientPreset { id: string; name: string; layers: AmbientMix }
 
@@ -55,8 +56,6 @@ export function ambientMixLabel(mix: AmbientMix, presets: SavedAmbientPreset[]):
 /** The existing Break journal key also accepts the former single-sound string. */
 export function readStoredAmbientMix(raw: string | null): AmbientMix {
   if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === 'string' ? ambientMixForSelection(parsed, [], []) : normalizeAmbientMix(parsed);
-  } catch { return ambientMixForSelection(raw, [], []); }
+  const parsed: unknown = safeJsonParse<unknown>(raw, { fallback: raw });
+  return typeof parsed === 'string' ? ambientMixForSelection(parsed, [], []) : normalizeAmbientMix(parsed);
 }

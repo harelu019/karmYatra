@@ -2,15 +2,12 @@ import { activityDateId } from './activityDay';
 import {
   format,
   subDays,
-  addDays,
   startOfWeek,
   endOfWeek,
   startOfMonth,
   endOfMonth,
   startOfYear,
   endOfYear,
-  eachDayOfInterval,
-  isSameDay,
   parseISO,
 } from "date-fns";
 import type { Category } from "../types/categories";
@@ -156,7 +153,7 @@ export function getGranularityRange(
   type: "day" | "week" | "month" | "year" | "all",
   anchorDate: Date,
   weekStartsOn: "monday" | "sunday" = "monday",
-  dayBoundaryHour: number = 4
+  _dayBoundaryHour: number = 4
 ): GranularityRange {
   const weekStartOpt = { weekStartsOn: weekStartsOn === "monday" ? 1 : 0 } as const;
 

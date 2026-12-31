@@ -1,7 +1,9 @@
 // Owns the app-wide focus and break timer, including user-started ambient playback.
 
 import { useFocusAmbientSync } from './focus/useFocusAmbientSync';
-import { breakAfterFocus, focusCycleSeconds } from '@/utils/focusCycleTiming';
+import { computeFocusPhaseTransition } from './focus/focusPhaseCompletion';
+import { safeJsonParse } from '@/lib/safeJson';
+import { focusCycleSeconds } from '@/utils/focusCycleTiming';
 import { finalizeHabitWork } from '@/utils/focusHabitWork';
 import type { FocusHabitTarget } from '@/types/focus';
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
@@ -21,7 +23,7 @@ import type { FocusTaskTarget } from '@/types/focus';
 import type { SavedFocusQueueSnapshot } from '@/types/dayCycle';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, createContext, createElement, useContext, type ReactNode } from "react";
-import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../types/focus";
+import { ActiveFocusSession, FocusMode, FocusSubject } from "../types/focus";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { focusAudio } from "../utils/focusSound";
@@ -44,7 +46,7 @@ import { sameFocusTimerRun, samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, unlinkedFocusCategoryFields, type ActiveTaskUnavailableReason } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, unlinkedFocusCategoryFields, type ActiveTaskUnavailableReason } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
 import { deviceStateStorage } from '@/lib/storage/deviceState';
 
@@ -62,10 +64,19 @@ function breakDisplayValue(targetSeconds: number, elapsedSeconds: number, allowO
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
 function readPendingRatings(key: string, fallback: NewFocusSessionInput[] = []): NewFocusSessionInput[] {
+  let raw: string | null;
   try {
-    const saved = JSON.parse(deviceStateStorage.getItem(key) || 'null');
-    return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
-  } catch { return fallback; }
+    raw = deviceStateStorage.getItem(key);
+  } catch {
+    return fallback;
+  }
+  if (!raw) return [];
+  const parseFailed = Symbol('parse-failed');
+  const saved = safeJsonParse<NewFocusSessionInput | NewFocusSessionInput[] | null | typeof parseFailed>(raw, {
+    fallback: parseFailed,
+  });
+  if (saved === parseFailed) return fallback;
+  return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
 }
 const LEGACY_OWNER_UID = (() => {
   try { return deviceStateStorage.getItem("lumina:cachedUid"); } catch { return null; }
@@ -808,108 +819,31 @@ function useFocusTimerEngine() {
   // Phase completion logic
   const handlePhaseComplete = (expectedPhase: string, automatic: boolean) => {
     const activeSession = getActiveSession();
-    if (!activeSession || focusPhaseIdentity(activeSession) !== expectedPhase || activeSession.mode === 'flow' ||
-        activeSession.reviewHold || queuePause.current || getChill() || remoteChillRef.current || remoteFocusRef.current) return false;
-    const now = Date.now();
-    const elapsed = getElapsedSeconds(activeSession, now);
-    if (automatic && (activeSession.status !== 'running' || elapsed < activeSession.targetDurationSeconds)) return false;
+    const transition = computeFocusPhaseTransition({
+      activeSession,
+      expectedPhase,
+      automatic,
+      blocked: Boolean(queuePause.current || getChill() || remoteChillRef.current || remoteFocusRef.current),
+      now: Date.now(),
+      settings,
+      fallbackAttributedDayId: getAttributedDayId(),
+    });
+    if (!transition || !activeSession) return false;
     fadeOutTriggeredRef.current = false;
 
-    const wasFocus = activeSession.phase === "focus";
-    const actualSeconds = Math.round(automatic ? activeSession.targetDurationSeconds : elapsed);
-    const completed = actualSeconds >= activeSession.targetDurationSeconds;
-    let reviewId: string | undefined;
-
-    // Create session record if focus phase completed
-    if (wasFocus && (automatic || actualSeconds >= settings.minSessionDurationSeconds ||
-        (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))) {
-      reviewId = `focus_${activeSession.sessionId}_${activeSession.startedAt}`;
-      const sessionRecord: NewFocusSessionInput = {
-        recordId: reviewId,
-        focusRunId: activeSession.sessionId,
-        mode: activeSession.mode,
-        phase: "focus",
-        startedAt: new Date(activeSession.startedAt).toISOString(),
-        endedAt: new Date(now).toISOString(),
-        durationSeconds: actualSeconds,
-        targetDurationSeconds: activeSession.targetDurationSeconds,
-        completed,
-        focusCyclesCompleted: completed ? 1 : 0,
-        taskId: activeSession.taskId,
-        taskTitle: activeSession.taskTitle,
-        segmentId: activeSession.segmentId,
-        segmentName: activeSession.segmentName,
-        subject: activeSession.subject,
-        categoryId: activeSession.categoryId ?? null,
-        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
-        notes: activeSession.notes,
-        distractions: activeSession.distractions,
-      };
-
-      // Prompt for quality rating
-      setPendingRatingSession(sessionRecord);
+    if (transition.sessionRecord) {
+      setPendingRatingSession(transition.sessionRecord);
     }
 
-    // Determine next phase
-    let nextPhase: FocusPhase = "focus";
-    let nextTargetSeconds: number;
-    let nextRound = activeSession.round;
-    let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
-    const completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
-
-    const nextBreak = wasFocus ? breakAfterFocus(activeSession, settings) : null;
-    if (nextBreak) {
-      nextPhase = nextBreak.phase;
-      nextTargetSeconds = nextBreak.seconds;
-      nextRound = nextBreak.nextRound;
-    } else {
-      nextTargetSeconds = focusCycleSeconds(activeSession, settings);
-      if (activeSession.phase === 'longBreak') completedFocusCycles = 0;
-    }
-
-    const shouldRun = automatic ? settings.autoAdvanceTimer : activeSession.status === 'running';
-    const canContinueFocus = canRunFocusWithoutTarget(activeSession, settings.allowUnlinkedFocus);
-    const nextStatus = shouldRun && (nextPhase !== 'focus' || canContinueFocus) ? "running" : "paused";
-    const isUnlinkedNextFocus = nextPhase === 'focus' && !hasFocusTarget(activeSession);
-    const nextSession: ActiveFocusSession = {
-      ...activeSession,
-      taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
-      phase: nextPhase,
-      startedAt: now,
-      phaseStartedAt: now,
-      taskWork: [],
-      habitWork: [],
-      habitElapsedAtLink: 0,
-      taskElapsedAtLink: 0,
-      status: nextStatus,
-      targetDurationSeconds: nextTargetSeconds,
-      elapsedSeconds: 0,
-      lastTickAt: now,
-      round: nextRound,
-      completedFocusCycles,
-      completedBreakCycles,
-      durationOverride: false,
-      ...(isUnlinkedNextFocus ? unlinkedFocusCategoryFields() : {}),
-    };
-
-    if (!wasFocus) void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
-    if (!persistActiveSession(holdCycleBreakForReview(nextSession, reviewId), now)) return false;
-    if (nextPhase === 'focus' && shouldRun && !canContinueFocus && typeof window !== "undefined") {
+    if (!transition.wasFocus) void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
+    if (!persistActiveSession(transition.persistedSession, transition.nextSession.startedAt)) return false;
+    if (transition.notifyChooseTask && typeof window !== "undefined") {
       toast.info('Break finished — choose an item to start your next focus round.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
     }
-    if (automatic && typeof window !== "undefined") {
+    if (transition.eventDetail && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
-        detail: {
-          sessionId: activeSession.sessionId,
-          phase: activeSession.phase,
-          startedAt: activeSession.startedAt,
-          round: activeSession.round,
-          completedFocusCycles: activeSession.completedFocusCycles,
-          nextPhase,
-          nextTargetSeconds,
-          autoAdvance: settings.autoAdvanceTimer,
-        },
+        detail: transition.eventDetail,
       }));
     }
     return true;

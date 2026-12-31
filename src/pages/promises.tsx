@@ -5,7 +5,7 @@ import { usePromiseAccess } from '@/hooks/usePromiseAccess';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
-import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
+import { Plus, Lock, Key, Settings, Archive } from 'lucide-react';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
 import { GoalWallBoard } from '@/components/goals/GoalWallBoard';

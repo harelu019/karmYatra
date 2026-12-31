@@ -1,7 +1,7 @@
 import {
   collection, deleteDoc, doc, getDocs, query, runTransaction, where, writeBatch,
 } from '@/lib/dataStore';
-import type { Firestore } from 'firebase/firestore';
+import type { Firestore } from '@/lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '@/lib/localCache';
 import { getFirestoreNetworkPaused, isTransientNetworkError } from '@/lib/firebaseNetwork';

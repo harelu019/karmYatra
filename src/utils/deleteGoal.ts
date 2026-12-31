@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase/firestore';
+import type { Firestore } from '@/lib/dataStore';
 import { arrayRemove, collection, deleteField, doc, getDocs, query, where, writeBatch, type DocumentReference } from '@/lib/dataStore';
 
 /** Discover links from storage so deletion works before the goal wall has hydrated.

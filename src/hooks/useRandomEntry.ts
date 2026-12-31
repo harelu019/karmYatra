@@ -9,26 +9,21 @@ import { useCallback, useMemo, useState } from "react";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import type { ReflectionEntry } from "@/hooks/useReflections";
 import { getLocalTodayId } from "@/utils/localDate";
+import { readStorageJson, writeStorageJson } from "@/lib/safeJson";
 
 const CACHE_KEY = "lumina-recent-random-entries";
 const CACHE_SIZE = 5;
 const MIN_AGE_DAYS = 30;
 
 function readCache(): string[] {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    return [];
-  }
+  return readStorageJson<string[]>(CACHE_KEY, {
+    fallback: [],
+    validate: (value): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string"),
+  });
 }
 
 function writeCache(dates: string[]) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(dates.slice(-CACHE_SIZE)));
-  } catch {
-    // localStorage unavailable — silently ignore, caching is a nice-to-have
-  }
+  writeStorageJson(CACHE_KEY, dates.slice(-CACHE_SIZE));
 }
 
 interface UseRandomEntryReturn {

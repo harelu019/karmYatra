@@ -1,6 +1,7 @@
 import { collection, getDocsFromCache, type Firestore } from 'firebase/firestore';
 import { localCache } from '../localCache';
 import { isWorkspaceCacheMigrated, migrateLocalWorkspaceDocuments, type StoredDocument } from './localDatabase';
+import { safeJsonParse } from '@/lib/safeJson';
 
 const TIMESTAMP_TAG = '__karmyatra_timestamp_v1';
 const collectionCaches = new Set([
@@ -46,12 +47,9 @@ export function workspaceDocumentsFromLegacyCache(uid: string, entries: Record<s
   // of localStorage enumeration order.
   const daily = new Map<string, Record<string, unknown>>();
   for (const [key, raw] of Object.entries(entries)) {
-    let data: unknown;
-    try {
-      const envelope = JSON.parse(raw);
-      if (!isRecord(envelope) || envelope.uid !== uid || !('data' in envelope)) continue;
-      data = envelope.data;
-    } catch { continue; }
+    const envelope = safeJsonParse<unknown>(raw, { fallback: null });
+    if (!isRecord(envelope) || envelope.uid !== uid || !('data' in envelope)) continue;
+    const data: unknown = envelope.data;
     if (collectionCaches.has(key) && Array.isArray(data)) {
       for (const row of data) {
         if (!isRecord(row)) continue;

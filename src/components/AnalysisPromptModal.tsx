@@ -327,7 +327,7 @@ export function CoachingStudioPanel({
     }) : undefined, [
       detailedExport, itemDetailsLoading, itemDetailsError, telemetry.window, todayId, boundaryHour,
       includeTasks, getTasksForDates, trashedTasks, includeWholeTruth, includeHabits, savedHabits,
-      allHabitRecords, allDayHabitsMap, historyLogs, includeGoals, goals, dayRecords, includeFocus,
+      allHabitRecords, allDayHabitsMap, historyLogs, includeGoals, goals, dayRecords,
       focusSessions, allCategories, includeItemNotes,
     ]);
 

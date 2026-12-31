@@ -12,7 +12,6 @@ import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-r
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { DurationInput } from './DurationInput';
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
 import { HabitIcon } from './habits/HabitIcon';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';

@@ -1,4 +1,4 @@
-import type { Timestamp } from 'firebase/firestore';
+import type { Timestamp } from '@/lib/dataStore';
 
 export type HabitType = 'checkmark' | 'numerical' | 'time_based';
 export type HabitTargetOperator = 'at_least' | 'at_most';

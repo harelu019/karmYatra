@@ -64,7 +64,7 @@ export function TodayTaskItem({
   completion,
   listInstance,
   isDraggable = true,
-  isDragging = false,
+  isDragging: _isDragging = false,
   exiting,
 }: TodayTaskItemProps) {
   const { settings } = useSettings();

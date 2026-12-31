@@ -71,7 +71,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
   const compact = (entries: Array<ShortcutHintItem | null>): ShortcutHintItem[] =>
     entries.filter((entry): entry is ShortcutHintItem => Boolean(entry));
 
-  let screenItems: ShortcutHintItem[] = [];
+  let screenItems: ShortcutHintItem[];
   let focusedItems: ShortcutHintItem[] = [];
 
   if (cleanRoute === '/') {

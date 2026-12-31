@@ -1,5 +1,6 @@
 // Only reusable recurrence rules belong in defaults, never series identities or
 // occurrence counters from a previously created task.
+import { readStorageJson } from '@/lib/safeJson';
 export interface CaptureRecurrence {
   type: 'daily' | 'weekdays' | 'specific_days' | 'interval';
   daysOfWeek?: number[];
@@ -136,25 +137,17 @@ export const captureDraftKey = (uid: string, scope: string) => `karmyatra:task-c
 export const captureDefaultsKey = (uid: string) => `karmyatra:task-capture:defaults:${uid}`;
 
 export function readCaptureDraft(key: string): CaptureDraft | null {
-  try {
-    const parsed = parseCaptureDraft(JSON.parse(localStorage.getItem(key) || 'null'));
-    if (!parsed || Date.now() - parsed.savedAt > 7 * 86400000) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = parseCaptureDraft(readStorageJson<unknown>(key, { fallback: null }));
+  if (!parsed || Date.now() - parsed.savedAt > 7 * 86400000) return null;
+  return parsed;
 }
 
 export function readCaptureDefaults(uid: string): CaptureFields {
-  try {
-    const parsed = parseCaptureFields(JSON.parse(localStorage.getItem(captureDefaultsKey(uid)) || '{}'));
-    if (!parsed) return {};
-    // Scrub any previously persisted recurrence default so new tasks never silently start as repeating.
-    const { recurrence: _recurrence, ...defaults } = parsed;
-    return defaults;
-  } catch {
-    return {};
-  }
+  const parsed = parseCaptureFields(readStorageJson<unknown>(captureDefaultsKey(uid), { fallback: {} }));
+  if (!parsed) return {};
+  // Scrub any previously persisted recurrence default so new tasks never silently start as repeating.
+  const { recurrence: _recurrence, ...defaults } = parsed;
+  return defaults;
 }
 
 export function reusableCaptureFields(value: unknown): CaptureFields {

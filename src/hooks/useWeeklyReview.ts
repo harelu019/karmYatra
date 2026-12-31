@@ -53,7 +53,10 @@ export function useWeeklyReview() {
     uid,
     reviews: cachedInitial ?? [],
   }));
-  const allReviews = reviewState.uid === uid ? reviewState.reviews : [];
+  const allReviews = useMemo(
+    () => (reviewState.uid === uid ? reviewState.reviews : []),
+    [reviewState, uid],
+  );
   const currentWeek = allReviews.find(review => review.weekId === currentWeekId) ?? null;
   const [loading, setLoading] = useState(() => cachedInitial === null);
   const [error, setError] = useState<string | null>(null);

@@ -86,25 +86,27 @@ export default function FocusPage() {
     } else linkTask();
   }, [allTasks, requestedTaskId, timer.activeSession?.status, timer.activeSession?.taskId]);
 
+  const { activeSession, lastFocusMode, switchMode } = timer;
   React.useEffect(() => {
     function applyTechnique(value: unknown) {
       if (value !== 'pomodoro' && value !== 'ultradian' && value !== 'flow') return;
       sessionStorage.removeItem('lumina:pending-focus-mode');
-      if (!canChangeFocusMode(timer.activeSession)) {
+      if (!canChangeFocusMode(activeSession)) {
         toast.info('End the current session first to change technique.');
         return;
       }
-      timer.switchMode(value);
+      switchMode(value);
       setActiveTab('timer');
     }
     function selectTechnique(event: Event) { applyTechnique((event as CustomEvent<unknown>).detail); }
+    const activeMode = activeSession?.mode ?? lastFocusMode;
     function cycleTechnique(event: KeyboardEvent) {
       const binding = shortcutBinding(settings.keyboardBindings, 'focus:mode');
       if (!settings.enableShortcuts || !shortcutPermitted(binding, settings.enableCharacterShortcuts) ||
         !canHandleFocusShortcut(event, false) || openKeyboardOverlay() || !shortcutMatches(event, binding)) return;
       event.preventDefault();
       const modes = ['pomodoro', 'ultradian', 'flow'] as const;
-      applyTechnique(modes[(modes.indexOf(timer.activeSession?.mode ?? timer.lastFocusMode) + 1) % modes.length]);
+      applyTechnique(modes[(modes.indexOf(activeMode) + 1) % modes.length]);
     }
     applyTechnique(sessionStorage.getItem('lumina:pending-focus-mode'));
     window.addEventListener('lumina:focus-mode', selectTechnique);
@@ -113,7 +115,7 @@ export default function FocusPage() {
       window.removeEventListener('lumina:focus-mode', selectTechnique);
       window.removeEventListener('keydown', cycleTechnique);
     };
-  }, [timer.activeSession, timer.lastFocusMode, timer.switchMode, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
+  }, [activeSession, lastFocusMode, switchMode, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   const viewSwitcher = (
     <div className="flex w-full items-center sm:w-auto"><div data-keyboard-tabs data-keyboard-tabs-primary data-focus-view-tabs role="group" aria-label="Focus views" className="app-glass-surface flex w-full items-center gap-0.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40 sm:w-auto sm:gap-1.5">

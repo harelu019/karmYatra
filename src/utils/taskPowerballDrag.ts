@@ -172,7 +172,7 @@ export function resolvePowerballHover(
   }
 
   // Hit-test the row band covering `y` (or the nearest seam if margin separates rows).
-  let hoveredRow = rows.find((row) => y >= row.top && y <= row.bottom);
+  const hoveredRow = rows.find((row) => y >= row.top && y <= row.bottom);
   if (!hoveredRow) {
     for (let i = 0; i < rows.length - 1; i += 1) {
       if (y > rows[i].bottom && y < rows[i + 1].top) {

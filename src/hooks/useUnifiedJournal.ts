@@ -649,7 +649,7 @@ export function useUnifiedJournal({
       const migratedHasWriting = hasMeaningfulJournalData(activeAnalysis.nextContent, activeAnalysis.nextRating);
 
       if (existingReflection || migratedHasWriting) {
-        const { favoriteGood, favoriteWrong, favoriteImprove, ...base } = existingReflection ?? {
+        const { favoriteGood: _fg, favoriteWrong: _fw, favoriteImprove: _fi, ...base } = existingReflection ?? {
           date: dateId,
           wrong: '',
           good: '',

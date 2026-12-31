@@ -321,7 +321,6 @@ export interface ComputeAnalysisTelemetryInput {
 }
 
 const HEATMAP_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const FALLBACK_COLORS = ['#7c3aed', '#0d9488', '#d97706', '#2563eb', '#db2777', '#059669'];
 
 function enumerateDayIds(start: Date, end: Date): string[] {
   if (end < start) return [toLocalDateId(start)];
@@ -348,12 +347,11 @@ export function resolveAnalysisWindow(options: {
   customEnd?: string;
 }): ResolvedAnalysisWindow {
   const todayDate = parseLocalDateId(options.todayId) ?? new Date();
-  const normalizedTodayId = toLocalDateId(todayDate);
   const weekStartDay = options.weekStartsOn === 'sunday' ? 0 : 1;
 
   let startDate: Date;
   let endDate: Date = todayDate;
-  let comparisonLabel = 'vs prior period';
+  let comparisonLabel: string;
 
   if (options.preset === '7d') {
     startDate = subDays(todayDate, 6);

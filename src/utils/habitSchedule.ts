@@ -103,7 +103,6 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
 
   if (schedule.type === 'weekly_frequency') {
     const target = Math.max(1, schedule.targetCount ?? 1);
-    let current = 0;
     let best = 0;
     let lastBrokenDate: string | null = null;
     let run = 0;
@@ -138,7 +137,7 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
       }
     }
 
-    current = 0;
+    let current = 0;
     for (let weeksBack = 0, cursor = startOfWeek(today, { weekStartsOn: 1 }); weeksBack < 260; weeksBack += 1, cursor = addDays(cursor, -7)) {
       const completed = countCompletions(cursor);
       if (weeksBack === 0 && completed < target && canContinue) continue;
@@ -149,7 +148,6 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
     return { current, best, lastBrokenDate };
   }
 
-  let current = 0;
   let best = 0;
   let lastBrokenDate: string | null = null;
   let run = 0;
@@ -172,7 +170,7 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
     }
   }
 
-  current = 0;
+  let current = 0;
   for (let offset = 0; offset < 730; offset += 1) {
     const day = addDays(today, -offset);
     if (!isScheduledOnDate(habit, day)) continue;

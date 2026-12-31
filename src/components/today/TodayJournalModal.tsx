@@ -77,7 +77,6 @@ export function TodayJournalModal({
     canRedo,
     snapshots,
     clearGuardPending,
-    scheduleAutoSave,
     flushAutoSave,
     handleContentChange,
     handleRatingChange,

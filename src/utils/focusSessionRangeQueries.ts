@@ -1,4 +1,4 @@
-import type { CollectionReference, Query } from 'firebase/firestore';
+import type { CollectionReference, Query } from '@/lib/dataStore';
 import { orderBy, query, Timestamp, where } from '@/lib/dataStore';
 
 /**

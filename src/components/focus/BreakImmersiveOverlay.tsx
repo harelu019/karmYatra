@@ -34,12 +34,13 @@ export function BreakImmersiveOverlay({ initialRequest = null }: { initialReques
   React.useEffect(() => {
     if (focusBlocked && requested === 'focus') setRequested(null);
   }, [focusBlocked, requested]);
+  const { focusBlockedByChill } = timer;
   React.useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === DISMISSED_KEY) setDismissedKey(readDismissal()); };
     const visibility = () => setForeground(document.visibilityState === 'visible');
     const open = (event: Event) => {
       const mode = (event as CustomEvent<ImmersionRequest>).detail ?? 'focus';
-      if (mode === 'focus' && timer.focusBlockedByChill()) return;
+      if (mode === 'focus' && focusBlockedByChill()) return;
       setRequested(mode);
     };
     const end = () => { setRequested(null); navigate('/focus'); };
@@ -48,7 +49,7 @@ export function BreakImmersiveOverlay({ initialRequest = null }: { initialReques
     window.addEventListener('karmyatra:focus-session-ended', end);
     document.addEventListener('visibilitychange', visibility);
     return () => { window.removeEventListener('storage', sync); window.removeEventListener('karmyatra:open-immersion', open); window.removeEventListener('karmyatra:focus-session-ended', end); document.removeEventListener('visibilitychange', visibility); };
-  }, [navigate, timer.focusBlockedByChill]);
+  }, [navigate, focusBlockedByChill]);
   const leave = React.useCallback(() => {
     if (breakPhase && !standalone) {
       try { localStorage.setItem(DISMISSED_KEY, phaseKey); } catch { /* In-memory dismissal still works. */ }

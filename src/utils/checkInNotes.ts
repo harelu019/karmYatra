@@ -3,7 +3,7 @@ import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '@/lib/localCache';
 import { isTransientNetworkError } from '@/lib/firebaseNetwork';
 import { enqueueOfflineIntent } from '@/lib/offlineIntentQueue';
-import type { Firestore } from 'firebase/firestore';
+import type { Firestore } from '@/lib/dataStore';
 import type { CheckInEntry } from '@/types/goals';
 
 interface ReflectionCacheItem {

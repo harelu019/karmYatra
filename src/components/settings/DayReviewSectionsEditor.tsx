@@ -55,13 +55,20 @@ export function DayReviewSectionsEditor({ value, onChange }: { value: DayReviewS
   const listRef = useRef<HTMLOListElement>(null);
   const dragRef = useRef<{ id: DayReviewSection; pointerId: number } | null>(null);
   const current = useRef(value);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const valueKey = value.join(':');
-  useEffect(() => { current.current = value; setOrder(value); }, [valueKey]);
+  useEffect(() => {
+    current.current = valueRef.current;
+    setOrder(valueRef.current);
+  }, [valueKey]);
   const preview = (next: DayReviewSection[]) => { current.current = next; setOrder(next); };
   const commit = (next: DayReviewSection[]) => {
     preview(next);
     if (next.join(':') !== valueKey) onChange(next);
   };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
   const hidden = sections.filter((id) => !order.includes(id));
 
   useEffect(() => {
@@ -96,7 +103,7 @@ export function DayReviewSectionsEditor({ value, onChange }: { value: DayReviewS
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       setDraggingId(null);
-      commit(current.current);
+      commitRef.current(current.current);
     };
 
     const onCancel = (event: PointerEvent) => {
@@ -104,7 +111,7 @@ export function DayReviewSectionsEditor({ value, onChange }: { value: DayReviewS
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       setDraggingId(null);
-      preview(value);
+      preview(valueRef.current);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -115,7 +122,7 @@ export function DayReviewSectionsEditor({ value, onChange }: { value: DayReviewS
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
     };
-  }, [value, valueKey]);
+  }, []);
 
   return (
     <div className="min-w-0 flex-1 space-y-2">

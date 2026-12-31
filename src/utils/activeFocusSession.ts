@@ -2,6 +2,7 @@ import { normalizeFocusHabitTarget, normalizeFocusHabitWork } from './focusHabit
 import { mergeFocusIntervals } from './focusIntervals';
 import { normalizeFocusQueue, normalizeTaskWork } from './focusQueue';
 import type { ActiveFocusSession } from '../types/focus';
+import { safeJsonParse } from '@/lib/safeJson';
 
 /** A recoverable draft that does not begin counting until the user starts focus. */
 export function createPreparedFocusSession(options: {
@@ -23,13 +24,13 @@ export function createPreparedFocusSession(options: {
 export function readActiveSession(raw: string | null): ActiveFocusSession | null {
   if (!raw) return null;
   try {
-    const value = JSON.parse(raw);
+    const value = safeJsonParse<Record<string, unknown> | null>(raw, { fallback: null });
     if (!value || value.schemaVersion !== 1 || typeof value.sessionId !== 'string' ||
-        !['pomodoro', 'ultradian', 'flow'].includes(value.mode) ||
-        !['focus', 'shortBreak', 'longBreak', 'recovery'].includes(value.phase) ||
-        !['idle', 'running', 'paused'].includes(value.status) ||
+        !['pomodoro', 'ultradian', 'flow'].includes(value.mode as string) ||
+        !['focus', 'shortBreak', 'longBreak', 'recovery'].includes(value.phase as string) ||
+        !['idle', 'running', 'paused'].includes(value.status as string) ||
         !['startedAt', 'lastTickAt', 'elapsedSeconds', 'targetDurationSeconds', 'round'].every(
-          key => Number.isFinite(value[key]) && value[key] >= 0
+          key => Number.isFinite(value[key]) && (value[key] as number) >= 0
         ) || !Array.isArray(value.distractions) || typeof value.notes !== 'string') return null;
     if (typeof value.hasStarted !== 'boolean') delete value.hasStarted;
     if (value.activeIntervals !== undefined) {
@@ -38,12 +39,16 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
     }
     if (value.focusHabit !== undefined) value.focusHabit = normalizeFocusHabitTarget(value.focusHabit);
     if (value.habitWork !== undefined) value.habitWork = normalizeFocusHabitWork(value.habitWork);
-    if (value.habitElapsedAtLink !== undefined && (!Number.isFinite(value.habitElapsedAtLink) || value.habitElapsedAtLink < 0)) value.habitElapsedAtLink = 0;
+    if (value.habitElapsedAtLink !== undefined && (typeof value.habitElapsedAtLink !== 'number' || !Number.isFinite(value.habitElapsedAtLink) || value.habitElapsedAtLink < 0)) value.habitElapsedAtLink = 0;
     if (value.focusQueue !== undefined) value.focusQueue = normalizeFocusQueue(value.focusQueue);
     if (typeof value.focusQueueAtEnd !== 'boolean') delete value.focusQueueAtEnd;
-    if (value.reviewHold && (value.phase === 'focus' || typeof value.reviewHold.recordId !== 'string' ||
-        typeof value.reviewHold.resume !== 'boolean')) delete value.reviewHold;
-    if (value.phaseStartedAt !== undefined && (!Number.isFinite(value.phaseStartedAt) || value.phaseStartedAt < 0)) delete value.phaseStartedAt;
+    if (value.reviewHold) {
+      const hold = typeof value.reviewHold === 'object' ? value.reviewHold as Record<string, unknown> : null;
+      if (value.phase === 'focus' || !hold || typeof hold.recordId !== 'string' || typeof hold.resume !== 'boolean') {
+        delete value.reviewHold;
+      }
+    }
+    if (value.phaseStartedAt !== undefined && (typeof value.phaseStartedAt !== 'number' || !Number.isFinite(value.phaseStartedAt) || value.phaseStartedAt < 0)) delete value.phaseStartedAt;
     if (value.taskWork !== undefined) value.taskWork = normalizeTaskWork(value.taskWork);
     for (const key of ['taskRunTotals', 'queuePriorTaskSeconds'] as const) {
       const totals = value[key];
@@ -53,8 +58,8 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
           typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0))
         : {};
     }
-    if (value.taskElapsedAtLink !== undefined && (!Number.isFinite(value.taskElapsedAtLink) || value.taskElapsedAtLink < 0)) value.taskElapsedAtLink = 0;
-    return value;
+    if (value.taskElapsedAtLink !== undefined && (typeof value.taskElapsedAtLink !== 'number' || !Number.isFinite(value.taskElapsedAtLink) || value.taskElapsedAtLink < 0)) value.taskElapsedAtLink = 0;
+    return value as unknown as ActiveFocusSession;
   } catch { return null; }
 }
 

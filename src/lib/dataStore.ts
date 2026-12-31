@@ -10,7 +10,7 @@ import { activateAccountSync as selectAccountSync, configureAccountSync, flushAc
 import { createCloudWriteBuffer, CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
 import { decodeFirestoreFieldNames, encodeFirestoreFieldKey, encodeFirestoreFieldNames, setFirestoreDocument } from './firestoreFieldNames';
 export { Timestamp } from 'firebase/firestore';
-export type { DocumentReference, Firestore } from 'firebase/firestore';
+export type { CollectionReference, DocumentReference, Firestore, Query } from 'firebase/firestore';
 export { collection, doc, getDocsFromServer } from 'firebase/firestore';
 export { CLOUD_SYNC_DEBOUNCE_MS };
 export function activateAccountSync(db: cloud.Firestore, uid: string | null): void {
@@ -272,7 +272,9 @@ function matchesConstraints(data: Record<string, unknown>, list: Constraint[], d
   const revived = revive(data);
   for (const spec of list) {
     if (spec.kind !== 'where') continue;
-    const raw = spec.field === DOC_ID_SENTINEL ? docId : fieldValue(revived, spec.field);
+    const raw = spec.field === DOC_ID_SENTINEL
+      ? docId
+      : (revived && typeof revived === 'object' ? fieldValue(revived as Record<string, unknown>, spec.field) : undefined);
     const value = comparableValue(raw);
     const target = comparableValue(spec.value);
     switch (spec.op) {
@@ -335,7 +337,10 @@ function sortAndLimitSnapshots<T extends SnapshotItem>(docs: T[], constraintsLis
   return result;
 }
 
-async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<unknown> {
+function readSnapshot(reference: cloud.DocumentReference): Promise<cloud.DocumentSnapshot>;
+function readSnapshot(reference: cloud.Query): Promise<cloud.QuerySnapshot>;
+function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<cloud.DocumentSnapshot | cloud.QuerySnapshot>;
+async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<cloud.DocumentSnapshot | cloud.QuerySnapshot> {
   const path = selections.get(reference)?.path ?? (reference as cloud.DocumentReference).path;
   const uid = accountUid(path);
   if (uid) await prepareAccountStorage(uid);
@@ -343,7 +348,7 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
   if (reference.type === 'document') {
     const docRef = reference as cloud.DocumentReference;
     const stored = local ? local.documents[0] : await readLocalDocument(docRef.path);
-    return documentSnapshot(docRef, stored?.data, local?.pendingPaths.has(docRef.path));
+    return documentSnapshot(docRef, stored?.data, local?.pendingPaths.has(docRef.path)) as unknown as cloud.DocumentSnapshot;
   }
   const selection = selections.get(reference);
   const collectionPath = selection?.path ?? (reference as cloud.CollectionReference).path;
@@ -363,7 +368,7 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
     metadata: { fromCache: !localPath(path) && (isCloudWriteOffline() || !(constraintsList.length ? confirmedRows : confirmedCloudPaths.has(path))), hasPendingWrites: Boolean(local && rows.some(row => local.pendingPaths.has(row.path))), isEqual: () => false },
     docChanges: () => [],
     query: reference,
-  };
+  } as unknown as cloud.QuerySnapshot;
 }
 
 type CloudSubscriptionEntry = {
@@ -580,6 +585,14 @@ export const getDocs = (async (ref: cloud.Query) => {
   return overlayCloudSnapshot(ref, selection, raw);
 }) as typeof cloud.getDocs;
 
+function withQueryMetadata(snapshot: cloud.QuerySnapshot, verified: boolean): cloud.QuerySnapshot {
+  // readSnapshot returns a synthetic plain object, so spreading preserves all fields while updating metadata.
+  return {
+    ...snapshot,
+    metadata: { hasPendingWrites: snapshot.metadata.hasPendingWrites, fromCache: !verified, isEqual: () => false },
+  } as unknown as cloud.QuerySnapshot;
+}
+
 /** Backups explicitly refresh a whole collection, bounded for intermittent
  * connectivity. An old successful listener is insufficient to verify this read.
  */
@@ -594,7 +607,7 @@ export async function getFullCollectionForBackup(ref: cloud.CollectionReference)
   }
   if (failure && !isTransientNetworkError(failure)) throw failure;
   const snapshot = await readSnapshot(ref);
-  return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
+  return withQueryMetadata(snapshot, verified);
 }
 
 /** On-demand full-history read for lifetime views when hot listeners are windowed. */
@@ -616,7 +629,7 @@ export async function getFullCollectionQuery(ref: cloud.Query): Promise<cloud.Qu
   }
   if (failure && !isTransientNetworkError(failure)) throw failure;
   const snapshot = await readSnapshot(ref);
-  return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
+  return withQueryMetadata(snapshot, verified);
 }
 
 type Listener = { next: (snapshot: unknown) => void; error?: (error: Error) => void };
@@ -672,10 +685,10 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
             cloudReadStates.delete(readId); reportFirestoreNetworkHealthy(); publishCloudReadHealth();
             // Removed filtered-query rows can mean deletion or a changed predicate.
             // Fetch unique removed docs in bounded parallel waves so bulk moves don't stall sequentially.
-            if (!isDoc && selection?.constraints.length) {
+            if (!isDoc && selection?.constraints.length && 'docChanges' in snapshot) {
               const seenPaths = new Set<string>();
               const removedRefs: cloud.DocumentReference[] = [];
-              for (const change of snapshot.docChanges?.() ?? []) {
+              for (const change of snapshot.docChanges()) {
                 if (change.type !== 'removed') continue;
                 const removedPath = change.doc.ref.path;
                 if (seenPaths.has(removedPath)) continue;
@@ -833,7 +846,7 @@ export const addDoc = (async (ref: cloud.CollectionReference, data: cloud.Docume
   await setDoc(created, data);
   return created;
 }) as typeof cloud.addDoc;
-export const writeBatch = ((db: cloud.Firestore) => {
+export const writeBatch = ((_db: cloud.Firestore) => {
   const pendingLocal: LocalMutation[] = [];
   const pendingCloud: BufferedCloudOp[] = [];
   let mode: 'local' | 'cloud' | undefined;
