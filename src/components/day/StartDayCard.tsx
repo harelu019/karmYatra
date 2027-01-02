@@ -66,7 +66,7 @@ export function StartDayCard({
 }: StartDayCardProps = {}) {
   const briefPanelId = useId();
   const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
-  const { todayTasks, overdueTasks } = useTasks();
+  const { allTasks, todayTasks, overdueTasks } = useTasks();
   const { reflections, isLoaded: reflectionsLoaded } = useReflections();
   const { categories } = useCategories();
   const { settings } = useSettings();
@@ -151,9 +151,9 @@ export function StartDayCard({
     [categories],
   );
 
-  const pendingTasksById = useMemo(
-    () => new Map(pendingTodayTasks.map((task) => [task.id, task])),
-    [pendingTodayTasks],
+  const allTasksById = useMemo(
+    () => new Map([...allTasks, ...overdueTasks, ...todayTasks].map((task) => [task.id, task])),
+    [allTasks, overdueTasks, todayTasks],
   );
   const childrenByParentId = useMemo(
     () => buildActiveChildrenMap(pendingTodayTasks),
@@ -455,7 +455,7 @@ export function StartDayCard({
                     {orderedPriorityRows.map(({ task, depth, childCount }) => {
                       const priorityRank = getPriorityFamilyRank(selectedPriorities, task.id, pendingTodayTasks);
                       const isSelected = priorityRank !== null;
-                      const parentForMeta = task.parentTaskId ? pendingTasksById.get(task.parentTaskId) : undefined;
+                      const parentForMeta = task.parentTaskId ? allTasksById.get(task.parentTaskId) : undefined;
                       const effectiveCategoryId = parentForMeta ? parentForMeta.categoryId : task.categoryId;
                       const effectivePriority = parentForMeta ? parentForMeta.priority : task.priority;
                       const category = effectiveCategoryId ? categoryById.get(effectiveCategoryId) : undefined;

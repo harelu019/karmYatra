@@ -6,6 +6,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import * as React from 'react';
 import { TaskRowBody } from '@/components/tasks/TaskRowBody';
+import { CompletionTitle } from '@/components/ui/CompletionControls';
 import { SegmentTask, TaskSubtask } from '@/types/tasks';
 import { Category } from '@/types/categories';
 import type { TaskExitKind } from '@/lib/taskExitTransition';
@@ -83,7 +84,7 @@ export function TodayTaskItem({
     onStartFocus(task);
   };
 
-  const itemClassName = `group relative flex items-center justify-between gap-2 app-row px-2.5 py-2 sm:gap-3 sm:p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-200 ${
+  const itemClassName = `group relative flex items-center justify-between gap-2 app-row px-2.5 py-2 sm:gap-3 sm:p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-[420ms] ease-[cubic-bezier(.22,1,.36,1)] ${
     selecting ? 'cursor-pointer' : ''
   } ${
     selected ? 'bg-primary/[0.07] shadow-[inset_2px_0_hsl(var(--primary))]' : ''
@@ -129,8 +130,11 @@ export function TodayTaskItem({
         </button>
       ) : undefined}
       title={(
-        <button
-          type="button"
+        <CompletionTitle
+          as="button"
+          interactive
+          completed={isCompleted}
+          completing={settling}
           data-focused-delete-task={task.id}
           data-task-id={task.id}
           data-task-open
@@ -159,7 +163,7 @@ export function TodayTaskItem({
               onArrowLeftTask(task);
             }
           }}
-          className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${selecting ? 'cursor-pointer' : ''} ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
+          className={`task-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${selecting ? 'cursor-pointer' : ''}`}
           onClick={(event) => {
             event.stopPropagation();
             if (selecting) onSelect?.(task.id, event.shiftKey);
@@ -169,7 +173,7 @@ export function TodayTaskItem({
           {task.title}
           {activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}
           {scheduledNow && !isCompleted && <span className="sr-only"> · Scheduled now</span>}
-        </button>
+        </CompletionTitle>
       )}
     />
   );

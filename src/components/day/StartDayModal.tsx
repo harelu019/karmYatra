@@ -37,7 +37,7 @@ interface StartDayModalProps {
 
 export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
-  const { todayTasks, overdueTasks } = useTasks();
+  const { allTasks, todayTasks, overdueTasks } = useTasks();
   const { categories } = useCategories();
   const { challenges: todayChallenges } = useDayChallenges(todayId, undefined, isOpen);
   const { settings } = useSettings();
@@ -58,9 +58,9 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     () => todayTasks.filter((task) => task.status === 'pending' && !task.deletedAt),
     [todayTasks],
   );
-  const pendingTasksById = useMemo(
-    () => new Map(pendingTodayTasks.map((task) => [task.id, task])),
-    [pendingTodayTasks],
+  const allTasksById = useMemo(
+    () => new Map([...allTasks, ...overdueTasks, ...todayTasks].map((task) => [task.id, task])),
+    [allTasks, overdueTasks, todayTasks],
   );
   const childrenByParentId = useMemo(
     () => buildActiveChildrenMap(pendingTodayTasks),
@@ -367,7 +367,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                   {orderedPriorityRows.map(({ task, depth, childCount }) => {
                     const priorityRank = getPriorityFamilyRank(selectedPriorities, task.id, pendingTodayTasks);
                     const isSelected = priorityRank !== null;
-                    const parentForMeta = task.parentTaskId ? pendingTasksById.get(task.parentTaskId) : undefined;
+                    const parentForMeta = task.parentTaskId ? allTasksById.get(task.parentTaskId) : undefined;
                     const effectiveCategoryId = parentForMeta ? parentForMeta.categoryId : task.categoryId;
                     const category = effectiveCategoryId ? categoryById.get(effectiveCategoryId) : undefined;
                     const orphanParentTitle = depth === 0 && task.parentTaskId

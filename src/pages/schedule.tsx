@@ -47,8 +47,9 @@ import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Moon, PanelRightClose, PanelRightOpen, Plus, SlidersHorizontal, Sunrise, Timer,
+  ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Moon, PanelRightClose, PanelRightOpen, Plus, SlidersHorizontal, Sunrise, Timer,
 } from 'lucide-react';
+import { CompletionCheckbox, CompletionTitle } from '@/components/ui/CompletionControls';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -810,22 +811,24 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           if (!(event.target as HTMLElement).closest('[role="checkbox"]')) gesture.start(event, item);
         } : undefined}
         onKeyDown={task.status === 'pending' && settings.enableShortcuts ? event => gesture.onCardKey(event, item) : undefined}
-        className={`schedule-entry schedule-task group gap-2 ${sizeClass} ${completed ? 'opacity-70' : ''} ${task.status === 'pending' ? 'schedule-movable' : ''}`}
+        className={`schedule-entry schedule-task group gap-2 transition-opacity duration-[420ms] ease-[cubic-bezier(.22,1,.36,1)] ${sizeClass} ${completed ? 'opacity-70' : ''} ${task.status === 'pending' ? 'schedule-movable' : ''}`}
         style={calendarAccent(validScheduleColor(category?.color) ?? '#8457d5')}
       >
         {task.status === 'pending' && <span data-schedule-drag-grip aria-hidden="true" className="schedule-entry-grip"><GripVertical className="schedule-entry-icon" /></span>}
         {task.status !== 'dropped' && <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
-          <span
-            role="checkbox"
-            aria-checked={completed} aria-label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`} aria-disabled={completion.isSaving(task.id)}
-            tabIndex={0}
+          <CompletionCheckbox
+            asSpan
+            checked={completed}
+            completing={completion.isCompleting(task.id)}
+            disabled={completion.isSaving(task.id)}
+            size={compact ? 'xs' : 'sm'}
+            label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`}
             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); toggle(event.currentTarget); } }}
             onClick={(event) => { event.stopPropagation(); toggle(event.currentTarget); }}
-            className={`completion-checkbox task-completion-checkbox ${compact ? 'size-3' : 'size-4'}`}
-          ><Check aria-hidden="true" /></span>
+          />
         </span>}
         <span className="min-w-0 flex-1">
-          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-focused-delete-task={task.id} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:text-primary focus-visible:outline-none ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<CompletionTitle as="button" interactive completed={completed} completing={completion.isCompleting(task.id)} onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-focused-delete-task={task.id} data-keyboard-item={`task:${task.id}`} className="task-title max-w-full text-left font-medium">{task.title}</CompletionTitle></span>
           {isActivelyRepeatingTask(task) && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">

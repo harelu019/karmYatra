@@ -7,6 +7,21 @@ Desktop releases automatically pull the matching version section from this file 
 
 ## [Unreleased]
 
+## [1.19.43] - 2027-01-02
+
+### Added
+- **Repeating subtask template inheritance & scoped editing**: linked subtasks now inherit their parent's repeat schedule live, mirror active template subtasks onto future and saved occurrences, promote active direct children when converting a parent to repeat or anchoring an Inbox repeating task, and prompt **This day only / This and future / All occurrences** when adding, editing, reordering, or deleting repeating subtasks (`SubtaskScopeDialog`).
+- **Modular completion controls (`CompletionControls`)**: extracted reusable `<CompletionCheckbox />` and `<CompletionTitle />` components shared across Today, Tasks List, Subtasks, Boards (Eisenhower & Kanban), Schedule, Current Block habits, and Habit Tracking modals so completion and hover interactions remain consistent and maintainable.
+- **Strict repeating-subtask regression suites**: added transactional `fake-indexeddb` command tests (`tests/repeatingSubtaskCommands.test.ts`), lifecycle tests (`tests/repeatingSubtaskLifecycle.test.ts`), inheritance tests (`tests/repeatingSubtaskInheritance.test.ts`), and isolated Happy DOM dialog tests (`tests/subtaskScopeDialog.test.ts`), plus updated UI contract checks (`tests/workspaceUiContracts.test.ts`).
+
+### Changed
+- **Soothing continuous completion motion**: checkboxes smoothly fill emerald with a drawn SVG tick alongside confetti and chime, titles sweep a left-to-right center strike over `560ms` with no instant `line-through` snap, rows fade via GPU-cheap `opacity` (removing `filter: opacity()`), and completed tasks pause gently (`COMPLETION_SETTLE_MS = 1600`) before moving down to the bottom completed section.
+- **Wider Today main column (`72:28`)**: adjusted Today's desktop split from `65:35` (`minmax(320px,35fr)`) to `72:28` (`minmax(280px,28fr)`) so the task workspace breathes naturally without Current Block, Journal, or Focus Notes crowding the layout.
+
+### Fixed
+- **Unified parent & subtask hover underline**: both parent tasks and subtasks now smoothly tint purplish (`hsl(var(--primary))`) and draw a left-to-right bottom underline wipe on hover/focus-visible using dual CSS gradients, removing the inconsistent dark instant underline on parent tasks.
+- **Repeating subtask transactional & split bugs**: fixed reads-after-writes ordering in `commitRepeatingSubtaskAdd` and `commitRepeatingSubtaskReorder`, prevented duplicate `recsub_*` projections during future-scope template splits in `commitRepeatingSubtaskEdit`, materialized parent occurrences before occurrence-scope reorders, and guarded legacy non-template children during mirroring.
+
 ## [1.19.42] - 2026-12-31
 
 ### Added

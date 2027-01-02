@@ -1,4 +1,5 @@
-export const COMPLETION_SETTLE_MS = 350;
+// Allow checkbox fill, tick draw, confetti, and left-to-right strike sweep to complete calmly before moving to Completed.
+export const COMPLETION_SETTLE_MS = 1600;
 
 type Pending = { timer: ReturnType<typeof setTimeout> | null; saving: boolean; completing: boolean };
 

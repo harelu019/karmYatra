@@ -22,6 +22,7 @@ import { transitionTheme } from '@/utils/themeTransition';
 import { FOCUS_QUEUE_LIMIT, focusTaskTarget } from '@/utils/focusQueue';
 import { hasStartedFocus } from '@/utils/focusTimerRules';
 import { activityDaySearchTasks, matchesWorkspaceSearch, workspaceSearchTerms } from '@/utils/workspaceSearch';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from '@/utils/taskHierarchy';
 import type { SegmentTask } from '@/types/tasks';
 
 export interface CommandPaletteDialogProps {
@@ -125,17 +126,47 @@ export function CommandPaletteDialog({
     ? [...new Map([...tasks.allTasks, ...todayTasks].map(task => [task.id, task])).values()] : [],
     [open, searching, tasks.allTasks, todayTasks]);
   const goalTitles = useMemo(() => new Map(goals.map(goal => [goal.id, goal.title])), [goals]);
-  const taskResults = useMemo(() => (open && searching ? searchableTasks.filter(task =>
-    task.status === 'pending' && !task.deletedAt && matchesWorkspaceSearch(terms, task.title, task.notes, ...(task.tags ?? []), task.segmentName,
-      task.dateId, task.status, task.priority ? ['high', 'medium', 'low'][task.priority - 1] : undefined,
-      task.goalId ? goalTitles.get(task.goalId) : undefined, ...(task.subtasks ?? []).map(subtask => subtask.title))) : todayTasks),
-    [goalTitles, open, searchableTasks, searching, terms, todayTasks]);
+  const taskById = useMemo(() => {
+    const map = new Map<string, SegmentTask>();
+    for (const task of tasks.storedTasks) map.set(task.id, task);
+    for (const task of tasks.allTasks) map.set(task.id, task);
+    for (const task of todayTasks) map.set(task.id, task);
+    return map;
+  }, [tasks.allTasks, tasks.storedTasks, todayTasks]);
+  const activeChildrenByParent = useMemo(
+    () => buildActiveChildrenMap(searchableTasks.length ? searchableTasks : todayTasks),
+    [searchableTasks, todayTasks],
+  );
+  const taskResults = useMemo(() => (open && searching ? searchableTasks.filter(task => {
+    const parent = task.parentTaskId ? taskById.get(task.parentTaskId) : undefined;
+    const effectivePriority = task.parentTaskId && parent ? parent.priority : task.priority;
+    const linkedChildTitles = (activeChildrenByParent.get(task.id) ?? []).map(child => child.title);
+    return task.status === 'pending' && !task.deletedAt && matchesWorkspaceSearch(
+      terms,
+      task.title,
+      parent?.title,
+      task.notes,
+      ...(task.tags ?? []),
+      task.segmentName,
+      task.dateId,
+      task.status,
+      effectivePriority ? ['high', 'medium', 'low'][effectivePriority - 1] : undefined,
+      task.goalId ? goalTitles.get(task.goalId) : undefined,
+      ...(task.subtasks ?? []).map(subtask => subtask.title),
+      ...linkedChildTitles,
+    );
+  }) : todayTasks),
+    [activeChildrenByParent, goalTitles, open, searchableTasks, searching, taskById, terms, todayTasks]);
   const sortedTasks = useMemo(() => {
     const dayRank = (date: string) => date === todayId ? 0 : date < todayId && date !== 'inbox' ? 1 : date === 'inbox' ? 3 : 2;
+    const effectiveP = (task: SegmentTask) => {
+      const parent = task.parentTaskId ? taskById.get(task.parentTaskId) : undefined;
+      return (task.parentTaskId && parent ? parent.priority : task.priority) ?? 4;
+    };
     return [...taskResults].sort((a, b) => dayRank(a.dateId) - dayRank(b.dateId)
       || (dayRank(a.dateId) === 1 ? b.dateId.localeCompare(a.dateId) : a.dateId.localeCompare(b.dateId))
-      || (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title));
-  }, [taskResults, todayId]);
+      || effectiveP(a) - effectiveP(b) || a.title.localeCompare(b.title));
+  }, [taskById, taskResults, todayId]);
   const habitResults = open && searching ? savedHabits.filter(habit => !habit.archivedAt &&
     matchesWorkspaceSearch(terms, habit.name, 'habit')) : [];
   const settingResults = open && searching ? SETTINGS_REGISTRY.filter(setting => matchesWorkspaceSearch(terms,
@@ -230,12 +261,18 @@ export function CommandPaletteDialog({
         {page('Tasks', sortedTasks).map(task => {
           const queued = queuedIds.has(task.id);
           const pending = saving.includes(task.id);
+          const parent = task.parentTaskId ? taskById.get(task.parentTaskId) : undefined;
+          const effMinutes = computeEffectiveEstimateMinutes(task, activeChildrenByParent.get(task.id) ?? []).effectiveEstimatedMinutes;
           return <div key={task.id} className="flex items-center gap-1" role="presentation">
             <CommandItem value={`task:open:${task.id}`} aria-label={`Open task: ${task.title}`}
               onSelect={() => openResult(`/tasks?taskId=${encodeURIComponent(task.id)}`)} className="min-w-0 flex-1">
-              <CheckSquare className="text-primary" /><span className="min-w-0 flex-1 truncate">{task.title}</span>
+              <CheckSquare className="shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">
+                <span>{task.title}</span>
+                {parent && !parent.deletedAt && <span className="ml-1.5 text-[11px] text-muted-foreground">· Subtask of “{parent.title}”</span>}
+              </span>
               <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
-                {[task.status === 'finished' ? 'Done' : task.dateId === 'inbox' ? 'Inbox' : task.dateId, task.estimatedMinutes ? `${task.estimatedMinutes}m` : ''].filter(Boolean).join(' · ')}
+                {[task.status === 'finished' ? 'Done' : task.dateId === 'inbox' ? 'Inbox' : task.dateId, effMinutes > 0 ? `${effMinutes}m` : ''].filter(Boolean).join(' · ')}
               </span>
             </CommandItem>
             {task.status === 'pending' && <CommandItem value={`task:queue:${task.id}`} disabled={queued || pending || full || tasks.loading}

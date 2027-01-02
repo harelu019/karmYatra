@@ -110,8 +110,10 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const lookupSource = allTasks ?? tasks;
+  const lookupById = new Map(lookupSource.map((item) => [item.id, item]));
   const staged = fieldKeys.filter((key) => key in draft);
-  const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task));
+  const repeatSelection = tasks.some((task) => isActivelyRepeatingTask(task, lookupById));
   const isInheritedField = field === 'categoryId' || field === 'priority' || field === 'recurrence';
   const sumWithSubtasksCount = tasks.filter((task) => !task.parentTaskId && task.estimateMode === 'sum_with_subtasks').length;
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
@@ -125,14 +127,11 @@ export function TaskBulkDrawer({ tasks, allTasks, categories, goals, ready, slow
     }
   }, [allSubtasksSelected, field]);
 
-  const lookupSource = allTasks ?? tasks;
-  const lookupById = new Map(lookupSource.map((item) => [item.id, item]));
-
   function existing(key: Field, task: SegmentTask): BulkTaskEdits[Field] {
     if (key === 'reminderEnabled') return taskReminderEnabled(task);
     if (key === 'reminderMinutesBefore') return task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore;
     if (key === 'recurrence') {
-      const effective = getEffectiveTaskRecurrence(task);
+      const effective = getEffectiveTaskRecurrence(task, lookupById);
       if (!effective) return undefined;
       const { parentSeriesId: _parentSeriesId, occurrenceCount: _occurrenceCount, ...rule } = effective;
       return rule;

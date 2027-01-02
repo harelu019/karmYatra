@@ -45,6 +45,7 @@ import { DayReviewHabits } from "./DayReviewHabits";
 import { DayReviewChallenges } from "./DayReviewChallenges";
 import { DayReviewGoals, DayReviewPromises } from "./DayReviewCommitments";
 import { collectTaskHierarchy, shiftTaskDate, formatTaskTime } from "@/utils/taskLists";
+import { computeEffectiveEstimateMinutes } from "@/utils/taskHierarchy";
 import { getOccurrenceDate, getTaskSeriesId, isPartOfRecurrenceSeries } from "@/utils/taskRecurrence";
 import { type DayReviewSection as DayReviewSectionKey } from "@/utils/dayReviewSections";
 import { captureFocusQueueSnapshot } from "@/utils/focusQueueLifecycle";
@@ -397,6 +398,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   );
   const tasksFlip = useFlipList<HTMLDivElement>(taskFlipKey);
   const todayTasksById = useMemo(() => new Map(todayTasks.map((task) => [task.id, task])), [todayTasks]);
+  const allTasksById = useMemo(() => new Map([...allTasks, ...todayTasks].map((task) => [task.id, task])), [allTasks, todayTasks]);
   const todayHierarchy = useMemo(() => collectTaskHierarchy(todayTasks), [todayTasks]);
   const rootPendingTasks = useMemo(
     () => pendingTasks.filter((task) => !task.parentTaskId || !todayTasksById.has(task.parentTaskId)),
@@ -1132,16 +1134,18 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             const visualCompleted = (completed && !isReopening) || isCompleting;
             const currentAction = effectiveTriage[task.id] ?? "carry";
             const triageTone = resolveTaskTriageVisualTone(currentAction);
-            const category = allCategories.find((c) => c.id === task.categoryId);
+            const categoryParent = task.parentTaskId ? allTasksById.get(task.parentTaskId) : undefined;
+            const category = allCategories.find((c) => c.id === (categoryParent ? categoryParent.categoryId : task.categoryId));
             const seriesId = getTaskSeriesId(task);
             const collision =
               collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
             const keepBoth = seriesKeepingBoth.has(seriesId);
             const linkedChildren = (todayHierarchy.childrenByParentId.get(task.id) ?? [])
               .filter((child) => child.status === "pending" || child.status === "finished");
+            const effectiveEstimate = computeEffectiveEstimateMinutes(task, linkedChildren).effectiveEstimatedMinutes;
 
             // Pending cards rely on their semantic wash + active triage button; only completed cards keep a Done badge.
-            const hasDetail = Boolean(task.estimatedMinutes || visualCompleted || linkedChildren.length > 0);
+            const hasDetail = Boolean(effectiveEstimate > 0 || visualCompleted || linkedChildren.length > 0);
 
             return (
               <DayReviewItem
@@ -1162,8 +1166,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                           {linkedChildren.filter((c) => c.status === "finished").length}/{linkedChildren.length} sub
                         </span>
                       )}
-                      {task.estimatedMinutes ? (
-                        <span className="font-mono tabular-nums">~{task.estimatedMinutes}m</span>
+                      {effectiveEstimate > 0 ? (
+                        <span className="font-mono tabular-nums">~{effectiveEstimate}m</span>
                       ) : null}
                       {visualCompleted && (
                         <span
@@ -1523,8 +1527,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               const isCompleting = completion.isCompleting(task.id);
               const isReopening = completion.isReopening(task.id);
               const visualCompleted = (completed && !isReopening) || isCompleting;
-              const category = allCategories.find((c) => c.id === task.categoryId);
-              const parentRefTitle = task.parentTaskId ? todayTasksById.get(task.parentTaskId)?.title : undefined;
+              const parentRef = task.parentTaskId ? allTasksById.get(task.parentTaskId) : undefined;
+              const category = allCategories.find((c) => c.id === (parentRef ? parentRef.categoryId : task.categoryId));
+              const parentRefTitle = parentRef && !parentRef.deletedAt ? parentRef.title : undefined;
               return (
                 <DayReviewItem
                   key={task.id}
@@ -1623,7 +1628,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                         const childCompleting = completion.isCompleting(child.id);
                         const childReopening = completion.isReopening(child.id);
                         const childVisualCompleted = (childCompleted && !childReopening) || childCompleting;
-                        const childCategory = allCategories.find((c) => c.id === child.categoryId);
+                        const childCategory = allCategories.find((c) => c.id === (task.categoryId ?? child.categoryId));
                         return (
                           <li
                             key={child.id}

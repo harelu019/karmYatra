@@ -64,18 +64,21 @@ test('waits for all rapid completion actions to succeed regardless of update ord
 
 test('native subtask checkbox buttons share pointer and keyboard click handling', () => {
   const source = readFileSync('src/components/tasks/TaskRowBody.tsx', 'utf8');
+  const controls = readFileSync('src/components/ui/CompletionControls.tsx', 'utf8');
+  assert.match(controls, /<button\s+type="button"\s+role="checkbox"/);
+
   const getCheckboxSource = (marker: string) => {
     const markerIndex = source.indexOf(marker);
     assert.notEqual(markerIndex, -1);
-    const start = source.lastIndexOf('<button', markerIndex);
-    const end = source.indexOf('</button>', markerIndex);
+    const start = source.lastIndexOf('<CompletionCheckbox', markerIndex);
+    const end = source.indexOf('/>', markerIndex);
     assert.ok(start >= 0 && end > markerIndex);
     return source.slice(start, end);
   };
-  const linkedControl = getCheckboxSource('aria-label={`${childDone || childDropped');
-  const checklistControl = getCheckboxSource('aria-label={`${item.completed ?');
+  const linkedControl = getCheckboxSource('label={`${childDone || childDropped');
+  const checklistControl = getCheckboxSource('label={`${item.completed ?');
   for (const [control, kind] of [[linkedControl, 'linked'], [checklistControl, 'checklist']]) {
-    assert.match(control, /type="button"/);
+    assert.doesNotMatch(control, /\basSpan\b/);
     assert.match(control, /onClick=\{\(event\) => \{/);
     assert.match(control, new RegExp(`toggleSubtask\\(\\{ kind: '${kind}'`));
   }

@@ -61,7 +61,12 @@ export function buildTaskDataPayload(
   if (isSubtask) {
     delete raw.recurrence;
     delete raw.recurrenceRules;
-    delete raw.recurrenceSeriesId;
+    if (!raw.isTemplateSubtask) {
+      delete raw.recurrenceSeriesId;
+      delete raw.effectiveFromDate;
+      delete raw.endedFromDate;
+      delete raw.templateOrder;
+    }
     delete raw.recurrenceDateId;
     delete raw.recurrenceException;
     delete raw.recurrenceFieldChanges;

@@ -84,11 +84,29 @@ export function canAcceptDirectSubtask(
   return !targetParent.parentTaskId;
 }
 
-/** Builds a map of parentTaskId -> ordered active linked subtasks. */
+/** True when a linked child belongs on `parent`'s own day (respects effective window and day-only suppression). */
+export function isChildVisibleOnParentDay(
+  child: Pick<SegmentTask, 'id' | 'deletedAt' | 'purged' | 'effectiveFromDate' | 'endedFromDate'>,
+  parent: Pick<SegmentTask, 'dateId' | 'recurrenceSuppressedSubtaskIds'> | undefined,
+): boolean {
+  if (child.deletedAt || child.purged) return false;
+  if (!parent) return true;
+  if (parent.recurrenceSuppressedSubtaskIds?.includes(child.id)) return false;
+  if (parent.dateId && /^\d{4}-\d{2}-\d{2}$/.test(parent.dateId)) {
+    if (child.effectiveFromDate && parent.dateId < child.effectiveFromDate) return false;
+    if (child.endedFromDate && parent.dateId >= child.endedFromDate) return false;
+  }
+  return true;
+}
+
+/** Builds a map of parentTaskId -> ordered active linked subtasks visible on each parent's day. */
 export function buildActiveChildrenMap(tasks: readonly SegmentTask[]): Map<string, SegmentTask[]> {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   const byParent = new Map<string, SegmentTask[]>();
   for (const task of tasks) {
     if (task.deletedAt || task.purged || !task.parentTaskId) continue;
+    const parent = byId.get(task.parentTaskId);
+    if (!isChildVisibleOnParentDay(task, parent)) continue;
     const list = byParent.get(task.parentTaskId);
     if (list) list.push(task);
     else byParent.set(task.parentTaskId, [task]);

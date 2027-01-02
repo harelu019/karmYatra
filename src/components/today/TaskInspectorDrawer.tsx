@@ -1,7 +1,7 @@
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, CalendarClock, Check, ChevronDown, ChevronRight, ClipboardList, Copy, FileText, Layers3, Pause, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Check, ChevronDown, ChevronRight, ClipboardList, Copy, FileText, Layers3, Pause, Pencil, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -21,10 +21,12 @@ import { formatDurationSeconds } from '@/utils/focusTime';
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { taskEditFields } from '@/utils/taskCommandRules';
 import { computeEffectiveEstimateMinutes, formatEstimateBreakdown } from '@/utils/taskHierarchy';
-import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
+import { shouldPromptParentCompletion, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import { DurationDialModal } from '@/components/modals/DurationDialModal';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
+import { SubtaskScopeDialog, type RepeatingSubtaskActionKind } from '@/components/tasks/SubtaskScopeDialog';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -111,7 +113,7 @@ interface InspectorNavFrame {
 }
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule, onDeleteTask, onMoveTaskDate }: TaskInspectorDrawerProps) {
-  const { allTasks, storedTasks, loading: tasksLoading, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addTask, toggleSubtask, deleteSubtask, promoteChecklistItem, toggleTaskStatus, unnestAndReorderTask, prepareTaskForFocus } = useTasks();
+  const { allTasks, storedTasks, loading: tasksLoading, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addTask, reorderSubtasks, addRepeatingSubtask, editRepeatingSubtask, deleteRepeatingSubtask, reorderRepeatingSubtasks, toggleSubtask, deleteSubtask, promoteChecklistItem, toggleTaskStatus, unnestAndReorderTask, prepareTaskForFocus } = useTasks();
   const [navStack, setNavStack] = useState<InspectorNavFrame[]>([]);
   const [activeNavTaskId, setActiveNavTaskId] = useState<string | null>(null);
   const prevInitialTaskId = useRef<string | undefined>(initialTask?.id);
@@ -182,6 +184,17 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
   const [repeatScopeTouched, setRepeatScopeTouched] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'discard' | 'trash' | null>(null);
+  const [showCompleteParentPrompt, setShowCompleteParentPrompt] = useState(false);
+  const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
+  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState('');
+  const [scopeBusy, setScopeBusy] = useState(false);
+  const [pendingScopeAction, setPendingScopeAction] = useState<{
+    kind: RepeatingSubtaskActionKind;
+    subtaskTitle?: string;
+    parentTitle?: string;
+    dateLabel?: string;
+    run: (scope: RecurrenceEditScope) => Promise<void>;
+  } | null>(null);
   const savingRef = useRef(false);
   const completionAttempts = useRef(new Set<string>());
   const successfulCompletions = useRef(new Set<string>());
@@ -296,6 +309,10 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setDurationOpen(false);
       setCategoryOpen(false);
       setConfirmAction(null);
+      setShowCompleteParentPrompt(false);
+      setEditingSubtaskId(null);
+      setEditingSubtaskTitle('');
+      setPendingScopeAction(null);
       return;
     }
     if (!task) return;
@@ -324,6 +341,13 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       if (!currentKeys.has(key)) successfulCompletions.current.delete(key);
     }
   }, [linkedChildTasks, subtasks]);
+
+  const tasksLookup = useMemo(() => {
+    const map = new Map<string, SegmentTask>();
+    for (const item of storedTasks) map.set(item.id, item);
+    for (const item of allTasks) map.set(item.id, item);
+    return map;
+  }, [allTasks, storedTasks]);
 
   if (!task || !draft || baseline.current?.id !== task.id || inline && !isOpen) return null;
 
@@ -355,6 +379,10 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     setRepeatScope('future');
     setRepeatScopeTouched(false);
     setConfirmAction(null);
+    setShowCompleteParentPrompt(false);
+    setEditingSubtaskId(null);
+    setEditingSubtaskTitle('');
+    setPendingScopeAction(null);
     setNavStack([]);
     setActiveNavTaskId(null);
     pendingNavRestore.current = null;
@@ -407,8 +435,10 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     }
     performClose();
   };
-  const activeRecurrence = getEffectiveTaskRecurrence(task);
+  const activeRecurrence = getEffectiveTaskRecurrence(task, tasksLookup);
   const isRepeating = Boolean(activeRecurrence);
+  const parentRecurrence = parentTask ? getEffectiveTaskRecurrence(parentTask, tasksLookup) : undefined;
+  const isChildOfRepeatingParent = Boolean(task.parentTaskId && (parentRecurrence || activeRecurrence));
   const belongsToSeries = isPartOfRecurrenceSeries(task);
 
   const save = async (scope?: TaskEditScope) => {
@@ -445,7 +475,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     setError('');
     try {
       const normalizedEdits = taskEditFields(edits, settings.autoCapitalizeTasks);
-      await editTask(task.id, edits, expected, appliedScope);
+      if (isChildOfRepeatingParent && appliedScope && (appliedScope === 'occurrence' || appliedScope === 'future' || appliedScope === 'series')) {
+        await editRepeatingSubtask(task.id, edits, appliedScope);
+      } else {
+        await editTask(task.id, edits, expected, appliedScope);
+      }
       if (baseline.current?.id === task.id) {
         setDirty(new Set());
         const confirmed = appliedScope === 'others' ? task : { ...baseline.current, ...normalizedEdits };
@@ -508,6 +542,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   ) => {
     const key = subtaskCompletionKey(target);
     if (!completing) {
+      setShowCompleteParentPrompt(false);
       if (completionAttempts.current.has(key)) return;
       completionAttempts.current.add(key);
       pendingReopens.current.add(key);
@@ -535,14 +570,15 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     successfulCompletions.current.add(key);
     if (
       isOpenRef.current
-      && shouldCollapseSubtaskDrawer(
+      && shouldPromptParentCompletion(
+        task.status,
         current,
         { type: 'complete', target },
         successfulCompletions.current,
         pendingReopens.current,
       )
     ) {
-      close();
+      setShowCompleteParentPrompt(true);
     }
   };
   const startFocus = async () => {
@@ -907,14 +943,69 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
         >
           {linkedChildTasks.length > 0 && (
             <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2 sm:px-2.5">
-              {linkedChildTasks.map((child) => {
+              {linkedChildTasks.map((child, childIndex) => {
                 const done = child.status === 'finished';
                 const dropped = child.status === 'dropped';
+                const isEditingTitle = editingSubtaskId === child.id;
                 const childRunning = activeSession?.taskId === child.id && activeSession?.phase === 'focus' && activeSession?.status === 'running';
                 const childPaused = activeSession?.taskId === child.id && activeSession?.phase === 'focus' && activeSession?.status === 'paused'
                   && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted));
+                const moveChild = (delta: -1 | 1) => {
+                  const targetIndex = childIndex + delta;
+                  if (targetIndex < 0 || targetIndex >= linkedChildTasks.length) return;
+                  const nextOrder = linkedChildTasks.map((item) => item.id);
+                  const [moved] = nextOrder.splice(childIndex, 1);
+                  nextOrder.splice(targetIndex, 0, moved);
+                  if (isRepeating) {
+                    setPendingScopeAction({
+                      kind: 'reorder',
+                      subtaskTitle: child.title,
+                      parentTitle: task.title,
+                      dateLabel: plannedDate,
+                      run: async (scope) => {
+                        await reorderRepeatingSubtasks(task.id, nextOrder, scope);
+                      },
+                    });
+                  } else {
+                    void run(reorderSubtasks(task.id, nextOrder), 'Could not reorder subtasks');
+                  }
+                };
+                const commitRename = () => {
+                  const trimmed = editingSubtaskTitle.trim();
+                  setEditingSubtaskId(null);
+                  setEditingSubtaskTitle('');
+                  if (!trimmed || trimmed === child.title) return;
+                  if (isRepeating) {
+                    setPendingScopeAction({
+                      kind: 'edit',
+                      subtaskTitle: child.title,
+                      parentTitle: task.title,
+                      dateLabel: plannedDate,
+                      run: async (scope) => {
+                        await editRepeatingSubtask(child.id, { title: trimmed }, scope);
+                      },
+                    });
+                  } else {
+                    void run(editTask(child.id, { title: trimmed }, { title: child.title }), 'Could not rename subtask');
+                  }
+                };
+                const requestDeleteChild = () => {
+                  if (isRepeating) {
+                    setPendingScopeAction({
+                      kind: 'delete',
+                      subtaskTitle: child.title,
+                      parentTitle: task.title,
+                      dateLabel: plannedDate,
+                      run: async (scope) => {
+                        await deleteRepeatingSubtask(child.id, scope);
+                      },
+                    });
+                  } else {
+                    void run(deleteTask(child.id), 'Could not delete subtask');
+                  }
+                };
                 return (
-                  <li key={child.id} className="flex items-center gap-1.5 py-1.5 sm:gap-2 sm:py-2">
+                  <li key={child.id} className="flex items-center gap-1 py-1.5 sm:gap-1.5 sm:py-2">
                     <button
                       type="button"
                       disabled={saving || movingDate}
@@ -933,70 +1024,180 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                         <Check />
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      ref={(node) => {
-                        if (node) subtaskTitleRefs.current.set(child.id, node);
-                        else subtaskTitleRefs.current.delete(child.id);
-                      }}
-                      onClick={() => openChildOrRelatedTask(child.id, child.id)}
-                      className="group flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:text-sm"
-                      title="Open subtask details"
-                    >
-                      <span className={done || dropped ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
-                        {child.title}
-                      </span>
-                      {dropped && (
-                        <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Dropped</span>
-                      )}
-                      {child.estimatedMinutes ? (
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                          ~{child.estimatedMinutes}m
-                        </span>
-                      ) : null}
-                      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                    </button>
-                    {!done && !dropped && (
+                    {isEditingTitle ? (
+                      <form
+                        className="flex min-w-0 flex-1 items-center gap-1"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          commitRename();
+                        }}
+                      >
+                        <Input
+                          autoFocus
+                          aria-label="Rename subtask"
+                          className="h-7 min-w-0 flex-1 text-xs"
+                          value={editingSubtaskTitle}
+                          onChange={(event) => setEditingSubtaskTitle(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.stopPropagation();
+                              setEditingSubtaskId(null);
+                              setEditingSubtaskTitle('');
+                            }
+                          }}
+                        />
+                        <Button type="submit" size="sm" variant="secondary" className="h-7 px-2 text-[11px]">Save</Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-1.5 text-[11px]"
+                          onClick={() => { setEditingSubtaskId(null); setEditingSubtaskTitle(''); }}
+                        >
+                          Cancel
+                        </Button>
+                      </form>
+                    ) : (
                       <button
                         type="button"
-                        disabled={saving || movingDate}
-                        onClick={async () => {
-                          try {
-                            const prepared = await prepareTaskForFocus(child.id);
-                            toggleFocusTask(focusTaskTarget(prepared));
-                          } catch {
-                            toast.error('Could not start focus on subtask');
-                          }
+                        ref={(node) => {
+                          if (node) subtaskTitleRefs.current.set(child.id, node);
+                          else subtaskTitleRefs.current.delete(child.id);
                         }}
-                        data-focus-running={childRunning || undefined}
-                        aria-pressed={childRunning}
-                        aria-label={childRunning ? `Pause focus on ${child.title}` : childPaused ? `Resume focus on ${child.title}` : `Start focus on ${child.title}`}
-                        title={childRunning ? 'Pause focus timer' : childPaused ? 'Resume focus timer' : 'Start focus timer on this subtask'}
-                        className={`relative flex size-7 shrink-0 items-center justify-center rounded-lg shadow-xs transition-[background-color,color,transform] duration-150 active:scale-95 disabled:opacity-50 ${
-                          childRunning
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
-                        }`}
+                        onClick={() => openChildOrRelatedTask(child.id, child.id)}
+                        className="group flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:text-sm"
+                        title="Open subtask details"
                       >
-                        <span className="relative flex size-3.5 items-center justify-center" aria-hidden="true">
-                          <Play className={`ml-0.5 absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-50 rotate-45 opacity-0' : 'scale-100 rotate-0 opacity-100'}`} />
-                          <Pause className={`absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-45 opacity-0'}`} />
+                        <span className={done || dropped ? 'min-w-0 flex-1 break-words text-muted-foreground line-through' : 'min-w-0 flex-1 break-words font-medium group-hover:text-primary'}>
+                          {child.title}
                         </span>
+                        {dropped && (
+                          <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Dropped</span>
+                        )}
+                        {child.estimatedMinutes ? (
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                            ~{child.estimatedMinutes}m
+                          </span>
+                        ) : null}
+                        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      disabled={saving || movingDate}
-                      onClick={() => run(unnestAndReorderTask(child.id), 'Could not move subtask out')}
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    >
-                      Move out
-                    </button>
+                    {!isEditingTitle && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {linkedChildTasks.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={saving || movingDate || childIndex === 0}
+                              onClick={() => moveChild(-1)}
+                              aria-label={`Move ${child.title} up`}
+                              title="Move up"
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowUp className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving || movingDate || childIndex === linkedChildTasks.length - 1}
+                              onClick={() => moveChild(1)}
+                              aria-label={`Move ${child.title} down`}
+                              title="Move down"
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowDown className="size-3" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          disabled={saving || movingDate}
+                          onClick={() => {
+                            setEditingSubtaskId(child.id);
+                            setEditingSubtaskTitle(child.title);
+                          }}
+                          aria-label={`Rename ${child.title}`}
+                          title="Rename subtask"
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        >
+                          <Pencil className="size-3" aria-hidden="true" />
+                        </button>
+                        {!done && !dropped && (
+                          <button
+                            type="button"
+                            disabled={saving || movingDate}
+                            onClick={async () => {
+                              try {
+                                const prepared = await prepareTaskForFocus(child.id);
+                                toggleFocusTask(focusTaskTarget(prepared));
+                              } catch {
+                                toast.error('Could not start focus on subtask');
+                              }
+                            }}
+                            data-focus-running={childRunning || undefined}
+                            aria-pressed={childRunning}
+                            aria-label={childRunning ? `Pause focus on ${child.title}` : childPaused ? `Resume focus on ${child.title}` : `Start focus on ${child.title}`}
+                            title={childRunning ? 'Pause focus timer' : childPaused ? 'Resume focus timer' : 'Start focus timer on this subtask'}
+                            className={`relative flex size-7 shrink-0 items-center justify-center rounded-lg shadow-xs transition-[background-color,color,transform] duration-150 active:scale-95 disabled:opacity-50 ${
+                              childRunning
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
+                            }`}
+                          >
+                            <span className="relative flex size-3.5 items-center justify-center" aria-hidden="true">
+                              <Play className={`ml-0.5 absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-50 rotate-45 opacity-0' : 'scale-100 rotate-0 opacity-100'}`} />
+                              <Pause className={`absolute size-3 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${childRunning ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-45 opacity-0'}`} />
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={saving || movingDate}
+                          onClick={requestDeleteChild}
+                          aria-label={`Delete ${child.title}`}
+                          title="Delete subtask"
+                          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                        >
+                          <Trash2 className="size-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+          <CssCollapse open={showCompleteParentPrompt && task.status === 'pending'}>
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/[0.08] px-3 py-2 text-xs"
+            >
+              <span className="font-medium text-foreground">All subtasks completed — mark parent task done?</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-[11px]"
+                  disabled={saving || movingDate}
+                  onClick={() => {
+                    setShowCompleteParentPrompt(false);
+                    void run(toggleTaskStatus(task.id), 'Could not complete parent task');
+                  }}
+                >
+                  Complete parent
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setShowCompleteParentPrompt(false)}
+                >
+                  Keep open
+                </Button>
+              </div>
+            </div>
+          </CssCollapse>
           {subtasks.length > 0 && <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2 sm:px-2.5">
             {subtasks.map((item) => <li key={item.id} className="flex items-center gap-1.5 py-1.5 sm:gap-2 sm:py-2">
               <button type="button" onClick={(event) => void toggleInspectorSubtask(
@@ -1043,6 +1244,29 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               event.preventDefault();
               const trimmed = subtaskTitle.trim();
               if (!trimmed) return;
+              if (isRepeating) {
+                setPendingScopeAction({
+                  kind: 'add',
+                  subtaskTitle: trimmed,
+                  parentTitle: task.title,
+                  dateLabel: plannedDate,
+                  run: async (scope) => {
+                    await addRepeatingSubtask(
+                      task.id,
+                      {
+                        title: trimmed,
+                        dateId: task.dateId,
+                        isInbox: task.isInbox,
+                        segmentId: task.segmentId,
+                        segmentName: task.segmentName,
+                      },
+                      scope,
+                    );
+                    setSubtaskTitle('');
+                  },
+                });
+                return;
+              }
               try {
                 await addTask({
                   title: trimmed,
@@ -1158,6 +1382,27 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
         ? (pendingDiscardTargetRef.current === 'pop' ? performPop() : performClose())
         : performTrash(linkedChildTasks.length > 0 ? 'cascade' : undefined)}
     />
+    <SubtaskScopeDialog
+      open={Boolean(pendingScopeAction)}
+      action={pendingScopeAction?.kind ?? 'edit'}
+      subtaskTitle={pendingScopeAction?.subtaskTitle}
+      parentTitle={pendingScopeAction?.parentTitle}
+      dateLabel={pendingScopeAction?.dateLabel}
+      busy={scopeBusy}
+      onCancel={() => { if (!scopeBusy) setPendingScopeAction(null); }}
+      onConfirm={async (scope) => {
+        if (!pendingScopeAction || scopeBusy) return;
+        setScopeBusy(true);
+        try {
+          await pendingScopeAction.run(scope);
+          setPendingScopeAction(null);
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : 'Could not update repeating subtask');
+        } finally {
+          setScopeBusy(false);
+        }
+      }}
+    />
   </>;
   const handleDrawerKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (
@@ -1171,7 +1416,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     ) {
       return;
     }
-    if (confirmAction || durationOpen || categoryOpen || repeatOpen || dateOpen) return;
+    if (confirmAction || pendingScopeAction || durationOpen || categoryOpen || repeatOpen || dateOpen) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (
       target?.closest(

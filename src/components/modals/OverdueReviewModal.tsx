@@ -23,6 +23,7 @@ import { useCategories } from '../../hooks/useCategories';
 import { useActivityDay } from '../../hooks/useActivityDay';
 import { isActivelyRepeatingTask } from '../../utils/taskRecurrence';
 import { collectTaskHierarchy } from '../../utils/taskLists';
+import { computeEffectiveEstimateMinutes } from '../../utils/taskHierarchy';
 import { toast } from '@/lib/toast';
 
 interface OverdueReviewModalProps {
@@ -204,10 +205,12 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
           ) : (
             <div className="space-y-2.5">
               {rootOverdueTasks.map((task) => {
-                const cat = categories.find((c) => c.id === task.categoryId);
+                const parentRef = task.parentTaskId ? allTasksById.get(task.parentTaskId) : undefined;
+                const cat = categories.find((c) => c.id === (parentRef ? parentRef.categoryId : task.categoryId));
                 const overdueLabel = getDaysOverdue(task.dateId);
                 const linkedChildren = overdueHierarchy.childrenByParentId.get(task.id) ?? [];
-                const parentTitle = task.parentTaskId ? allTasksById.get(task.parentTaskId)?.title : undefined;
+                const parentTitle = parentRef?.title;
+                const effMinutes = computeEffectiveEstimateMinutes(task, linkedChildren).effectiveEstimatedMinutes;
 
                 return (
                   <div
@@ -241,11 +244,11 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                           <span className="text-rose-500 dark:text-rose-400 font-semibold flex items-center gap-1">
                             <Calendar className="w-3 h-3" /> {task.dateId} ({overdueLabel})
                           </span>
-                          {task.estimatedMinutes && (
+                          {effMinutes > 0 && (
                             <>
                               <span>·</span>
                               <span className="flex items-center gap-0.5">
-                                <Clock className="w-3 h-3" /> {task.estimatedMinutes}m
+                                <Clock className="w-3 h-3" /> {effMinutes}m
                               </span>
                             </>
                           )}
@@ -310,7 +313,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                         className="space-y-1.5 border-l-2 border-border/60 pl-3 pt-1"
                       >
                         {linkedChildren.map((child) => {
-                          const childCat = categories.find((c) => c.id === child.categoryId);
+                          const childCat = categories.find((c) => c.id === (task.categoryId ?? child.categoryId));
                           const childOverdueLabel = getDaysOverdue(child.dateId);
                           return (
                             <li

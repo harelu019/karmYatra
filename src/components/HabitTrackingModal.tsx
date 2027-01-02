@@ -15,6 +15,7 @@ import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
 import { HabitIcon } from './habits/HabitIcon';
 import { fireConfettiAtElement, playCompletionChime } from '@/lib/confetti';
+import { CompletionCheckbox, CompletionTitle } from '@/components/ui/CompletionControls';
 
 interface HabitTrackingModalProps {
   isOpen: boolean;
@@ -162,12 +163,12 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
           isChild ? 'p-2 text-xs' : 'p-2.5'
         }`}
       >
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={done}
-          aria-label={`${done ? 'Reopen' : dropped ? 'Restore' : 'Complete'} ${task.title}`}
+        <CompletionCheckbox
+          checked={done}
+          fixedSizeClass={isChild ? 'size-5' : 'size-6'}
+          label={`${done ? 'Reopen' : dropped ? 'Restore' : 'Complete'} ${task.title}`}
           disabled={saving.has(task.id)}
+          className="disabled:opacity-50"
           onClick={(e) => {
             const willFinish = !done && !dropped;
             if (willFinish) {
@@ -176,16 +177,15 @@ function BlockTaskChecklist({ tasks, onUpdate }: {
             }
             void update(task.id, willFinish ? 'finished' : 'pending');
           }}
-          className={`completion-checkbox task-completion-checkbox shrink-0 disabled:opacity-50 ${
-            isChild ? 'size-5' : 'size-6'
-          }`}
-        >
-          <Check aria-hidden="true" />
-        </button>
+        />
         <div className="min-w-0 flex-1">
-          <p className={`break-words font-medium ${isChild ? 'text-xs' : 'text-sm'} ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+          <CompletionTitle
+            completed={done || dropped}
+            interactive={false}
+            className={`break-words font-medium ${isChild ? 'text-xs' : 'text-sm'}`}
+          >
             {task.title}
-          </p>
+          </CompletionTitle>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
             {color && <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />}
             {reason === 'linked' ? 'Linked' : 'Scheduled overlap'}
@@ -321,7 +321,15 @@ export function HabitTrackingModal({
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <h3 className="completion-title truncate text-sm font-bold text-foreground">{habit.name}</h3>
+                                <h3 className="truncate text-sm font-bold">
+                                  <CompletionTitle
+                                    completed={isDone}
+                                    completing={completion.isCompleting(habit.id)}
+                                    interactive={false}
+                                  >
+                                    {habit.name}
+                                  </CompletionTitle>
+                                </h3>
                                 <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
                                   <HabitIcon name={habit.icon} className="h-3.5 w-3.5" />
                                   {habit.type !== 'checkmark'

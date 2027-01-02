@@ -360,7 +360,7 @@ test('Immersion reminder, AssignUntrackedModal autofocus, TodayFocusNotes clamp,
   assert.match(focusNotes, /whitespace-nowrap/);
 
   const home = read('src/pages/home.tsx');
-  assert.match(home, /xl:grid-cols-\[minmax\(0,65fr\)_minmax\(320px,35fr\)\]/);
+  assert.match(home, /xl:grid-cols-\[minmax\(0,72fr\)_minmax\(280px,28fr\)\]/);
   assert.match(home, /<TodayMetricsStrip/);
 
   const metricsStrip = read('src/components/today/TodayMetricsStrip.tsx');
@@ -376,6 +376,39 @@ test('Immersion reminder, AssignUntrackedModal autofocus, TodayFocusNotes clamp,
   assert.match(sidebar, /aria-expanded=\{open\}/);
   assert.match(sidebar, /aria-controls=\{panelId\}/);
   assert.match(sidebar, /!open && hasActiveRoute/);
+});
+
+test('Shared CompletionControls and dual-gradient left-to-right strike/hover motion stay unified across task and habit views', () => {
+  const indexCss = read('src/index.css');
+  const smoothLib = read('src/lib/smoothCompletion.ts');
+  const controls = read('src/components/ui/CompletionControls.tsx');
+
+  assert.match(smoothLib, /COMPLETION_SETTLE_MS\s*=\s*1600/);
+  assert.match(controls, /export function CompletionCheckbox/);
+  assert.match(controls, /export const CompletionTitle/);
+
+  // Use compositor opacity instead of filter: opacity() during settling.
+  assert.doesNotMatch(indexCss, /\[data-completing="true"\]\s*\{\s*filter:\s*opacity/);
+  assert.match(indexCss, /\[data-completing="true"\]\s*\{\s*opacity:\s*\.62;/);
+
+  // Unified L->R bottom underline + purplish primary hover on both parent and subtask triggers.
+  assert.match(indexCss, /\.task-detail-trigger\s*\{[\s\S]*background-position:\s*left bottom;[\s\S]*background-size:\s*0% 1px;/);
+  assert.match(indexCss, /\.task-detail-trigger:hover,\s*\.task-detail-trigger:focus-visible\s*\{[\s\S]*color:\s*hsl\(var\(--primary\)\);[\s\S]*background-size:\s*100% 1px;/);
+
+  // Dual-gradient combined rule keeps smooth L->R center strike and bottom hover underline without text-decoration snap.
+  assert.match(indexCss, /\.task-detail-trigger\.completion-title\s*\{[\s\S]*background-position:\s*left 52%, left bottom;/);
+
+  for (const file of [
+    'src/components/today/TodayTaskItem.tsx',
+    'src/components/tasks/TaskListRows.tsx',
+    'src/components/tasks/TaskRowBody.tsx',
+    'src/pages/boards.tsx',
+    'src/pages/schedule.tsx',
+    'src/components/HabitTrackingModal.tsx',
+    'src/pages/home.tsx',
+  ]) {
+    assert.match(read(file), /from '@\/components\/ui\/CompletionControls'/, `${file} must reuse CompletionControls`);
+  }
 });
 
 

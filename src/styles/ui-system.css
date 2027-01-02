@@ -78,8 +78,6 @@
   .touch-target-expand { position: relative; }
   .touch-target-expand::before { content: ''; position: absolute; inset: -6px; }
 }
-.completion-title { transition: color var(--ui-motion-standard) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease); }
-[data-completing="true"] .completion-title, [data-finishing="true"] .completion-title { opacity: .65; text-decoration: line-through; }
 .completion-checkbox[aria-checked="true"] svg, .completion-checkbox[aria-pressed="true"] svg,
 .ui-status-control[data-state="checked"] svg { animation: ui-fade-in var(--ui-motion-fast) var(--ui-motion-ease); }
 .task-status-control[aria-checked="true"] > svg {

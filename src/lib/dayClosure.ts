@@ -104,7 +104,7 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
     // A projected task can be newly materialized in another window. Never copy
     // its stale pending status over a saved completion, move, or deletion.
     if (saved && (saved.status !== 'pending' || saved.dateId !== input.dateId || saved.deletedAt)) throw new DayClosureConflict();
-    if (!saved && !task.id.startsWith('rec_')) throw new DayClosureConflict();
+    if (!saved && !task.id.startsWith('rec_') && !task.id.startsWith('recsub_')) throw new DayClosureConflict();
     const currentTask = saved ? { ...saved, id: task.id } as typeof task : task;
     const { id: taskId, ...projected } = currentTask;
     writes.push({
@@ -118,10 +118,16 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
   const guarded = new Set(writes.map(write => write.id));
   for (const task of projectedTasks.values()) {
     const seriesId = task.recurrenceSeriesId || task.recurrence?.parentSeriesId;
-    if (!seriesId || guarded.has(seriesId)) continue;
-    guarded.add(seriesId);
-    const root = await cached('segmentTasks', seriesId);
-    writes.push({ collection: 'segmentTasks', id: seriesId, before: root.exists() ? closureRecord(root.data()) : null, patch: {}, guard: true });
+    if (seriesId && !guarded.has(seriesId)) {
+      guarded.add(seriesId);
+      const root = await cached('segmentTasks', seriesId);
+      writes.push({ collection: 'segmentTasks', id: seriesId, before: root.exists() ? closureRecord(root.data()) : null, patch: {}, guard: true });
+    }
+    if (task.parentTaskId && !guarded.has(task.parentTaskId)) {
+      guarded.add(task.parentTaskId);
+      const parent = await cached('segmentTasks', task.parentTaskId);
+      writes.push({ collection: 'segmentTasks', id: task.parentTaskId, before: parent.exists() ? closureRecord(parent.data()) : null, patch: {}, guard: true });
+    }
   }
   if (input.pausedFocus) {
     const record = input.pausedFocus;

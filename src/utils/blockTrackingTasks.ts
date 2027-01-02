@@ -1,6 +1,7 @@
 import type { TimeSegment } from '@/types/habits';
 import type { SegmentTask } from '@/types/tasks';
 import { blockMinutes, blockSlot } from './dailyBlockTime';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from './taskHierarchy';
 
 const DAY_MINUTES = 1440;
 export const SCHEDULE_TASK_FALLBACK_MINUTES = 30;
@@ -30,6 +31,7 @@ export function blockTrackingTasks(
   const blockValid = Number.isFinite(slot.start) && Number.isFinite(slot.end) && slot.end > slot.start;
   const spansNextDay = blockValid && slot.end > DAY_MINUTES;
   const byId = new Map<string, { item: BlockTrackingTask; sortMinutes: number }>();
+  const childrenByParentId = buildActiveChildrenMap(tasks);
 
   for (const task of tasks) {
     if (!task || task.deletedAt || task.isInbox) continue;
@@ -43,7 +45,8 @@ export function blockTrackingTasks(
         const start = baseStart + (task.dateId === nextDateId ? DAY_MINUTES : 0);
         sortMinutes = start;
         if (blockValid) {
-          const duration = Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES);
+          const effMinutes = computeEffectiveEstimateMinutes(task, childrenByParentId.get(task.id) ?? []).effectiveEstimatedMinutes;
+          const duration = Math.max(1, effMinutes > 0 ? effMinutes : SCHEDULE_TASK_FALLBACK_MINUTES);
           const end = start + duration;
           overlapMinutes = Math.max(0, Math.min(slot.end, end) - Math.max(slot.start, start));
         }

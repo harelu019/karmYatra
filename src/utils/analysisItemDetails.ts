@@ -15,6 +15,7 @@ import { getHabitsScheduledForDate, getHistoricalHabitsForDateWithMeta, type Hab
 import { getHabitTargetBounds, getHabitTargetLabel } from './habitTargets';
 import { parseLocalDateId } from './localDate';
 import { collectTaskHierarchy, compareTaskManualOrder, taskTimestamp } from './taskLists';
+import { computeEffectiveEstimateMinutes } from './taskHierarchy';
 
 export interface DailyScheduleDocSummary {
   segments: TimeSegment[];
@@ -148,8 +149,10 @@ export function buildAnalysisItemDetails({
         const outcome = task.status === 'finished'
           ? `currently finished${completedOn ? ` on ${completedOn}` : ''}`
           : `currently ${task.status}`;
-        const estimate = task.estimatedMinutes && task.estimatedMinutes > 0
-          ? ` · estimate ${task.estimatedMinutes} min` : '';
+        const linkedChildren = activeHierarchy.childrenByParentId.get(task.id) ?? [];
+        const effectiveMinutes = computeEffectiveEstimateMinutes(task, linkedChildren).effectiveEstimatedMinutes;
+        const estimate = effectiveMinutes > 0
+          ? ` · estimate ${effectiveMinutes} min` : '';
         const recorded = task.actualMinutes && task.actualMinutes > 0
           ? ` · manually recorded actual ${task.actualMinutes} min` : '';
         const trackedSeconds = focusSecondsByTaskAndDay.get(`${record.dateId}:${task.id}`) ?? 0;
@@ -190,7 +193,11 @@ export function buildAnalysisItemDetails({
   const formatTaskLine = (task: SegmentTask, options: { asSubtaskOfParent?: SegmentTask } = {}) => {
     const completedOn = task.status === 'finished' ? dateOf(task.completedAt, dayBoundaryHour) : undefined;
     const goal = task.goalId ? goalsById.get(task.goalId) : undefined;
-    const category = task.categoryId ? categoryNames.get(task.categoryId) : undefined;
+    const parentRef = task.parentTaskId ? priorityTasks.get(task.parentTaskId) : undefined;
+    const effectiveCategoryId = task.parentTaskId && parentRef ? parentRef.categoryId : task.categoryId;
+    const effectivePriority = task.parentTaskId && parentRef ? parentRef.priority : task.priority;
+    const category = effectiveCategoryId ? categoryNames.get(effectiveCategoryId) : undefined;
+    const effectiveMinutes = computeEffectiveEstimateMinutes(task, inRangeHierarchy.childrenByParentId.get(task.id) ?? []).effectiveEstimatedMinutes;
     const checklist = task.subtasks?.length
       ? ` · checklist ${task.subtasks.filter(item => item.completed).length}/${task.subtasks.length}` : '';
     const notes = includeNotes && task.notes?.trim() ? ` · notes ${quoted(task.notes)}` : '';
@@ -210,8 +217,8 @@ export function buildAnalysisItemDetails({
     return `${prefix}${quoted(task.title)} · ${outcome}` +
       (completedOn ? ` · completed ${completedOn}` : '') +
       (task.dueDate ? ` · due ${task.dueDate}` : '') +
-      (task.priority ? ` · P${task.priority}` : '') +
-      (task.estimatedMinutes ? ` · estimate ${task.estimatedMinutes} min` : '') +
+      (effectivePriority ? ` · P${effectivePriority}` : '') +
+      (effectiveMinutes > 0 ? ` · estimate ${effectiveMinutes} min` : '') +
       (task.actualMinutes ? ` · recorded ${task.actualMinutes} min` : '') +
       (category ? ` · category ${quoted(category)}` : '') +
       (goal ? ` · goal ${quoted(goal.title)}` : '') + parentContext + moveNote + checklist + notes;

@@ -7,8 +7,9 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
+import { CompletionCheckbox, CompletionTitle } from '@/components/ui/CompletionControls';
 import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
-import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
+import { shouldPromptParentCompletion, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import { getEffectiveTaskRecurrence, getRecurrenceLabel } from '@/utils/taskRecurrence';
 import type { SegmentTask, TaskSubtask } from '@/types/tasks';
 const EMPTY_CHECKLIST: TaskSubtask[] = [];
@@ -35,6 +36,7 @@ interface TaskRowBodyProps {
   metadata?: ReactNode;
   trailing?: ReactNode;
   childTasks?: readonly SegmentTask[];
+  parentTask?: SegmentTask | null;
   childFocusMinutes?: (childId: string) => number;
   onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onInspectChildTask?: (child: SegmentTask, source: HTMLButtonElement) => void;
@@ -68,6 +70,7 @@ export function TaskRowBody({
   metadata,
   trailing,
   childTasks = [],
+  parentTask,
   childFocusMinutes,
   onToggleChildTask,
   onInspectChildTask,
@@ -86,6 +89,7 @@ export function TaskRowBody({
     : task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
   const [subtasksOpen, setSubtasksOpen] = useState(true);
+  const [showCompleteParentPrompt, setShowCompleteParentPrompt] = useState(false);
   const [expandedChildNotes, setExpandedChildNotes] = useState<Set<string>>(() => new Set());
   const drawerInteractionVersion = useRef(0);
   const completionAttempts = useRef(new Set<string>());
@@ -93,6 +97,8 @@ export function TaskRowBody({
   const pendingReopens = useRef(new Set<string>());
   const notesId = useId();
   const subtasksId = useId();
+  const parentLookup = parentTask ? new Map([[parentTask.id, parentTask]]) : undefined;
+  const effectiveRecurrence = getEffectiveTaskRecurrence(task, parentLookup);
 
   const checklistItems = task.subtasks ?? EMPTY_CHECKLIST;
   const estimateInfo = computeEffectiveEstimateMinutes(task, childTasks);
@@ -135,9 +141,16 @@ export function TaskRowBody({
     });
   }, [childTasks, checklistItems]);
 
+  useEffect(() => {
+    if (completed || task.status !== 'pending' || (totalSubtaskCount > 0 && completedSubtaskCount < totalSubtaskCount)) {
+      setShowCompleteParentPrompt(false);
+    }
+  }, [completed, task.status, totalSubtaskCount, completedSubtaskCount]);
+
   const toggleSubtask = (target: SubtaskCompletionTarget, completing: boolean, toggle: () => void | Promise<unknown>, triggerElement?: Element | null) => {
     const key = subtaskCompletionKey(target);
     if (!completing) {
+      setShowCompleteParentPrompt(false);
       successfulCompletions.current.delete(key);
       if (completionAttempts.current.has(key)) return;
       completionAttempts.current.add(key);
@@ -181,14 +194,15 @@ export function TaskRowBody({
       successfulCompletions.current.add(key);
       if (
         interactionVersion === drawerInteractionVersion.current
-        && shouldCollapseSubtaskDrawer(
+        && shouldPromptParentCompletion(
+          task.status,
           current,
           { type: 'complete', target },
           successfulCompletions.current,
           pendingReopens.current,
         )
       ) {
-        setSubtasksOpen(false);
+        setShowCompleteParentPrompt(true);
       }
     };
 
@@ -230,15 +244,29 @@ export function TaskRowBody({
       {/* Mobile uses a stacked 2–3 row grid so titles stay wide and pills stay single-line; sm+ restores the compact single-row desktop layout. */}
       <div className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-3 sm:gap-y-0.5">
         <div className="col-start-1 row-start-1 flex shrink-0 items-center self-center sm:row-span-2 sm:pr-2">
-          {checkbox ?? <button type="button" role="checkbox" data-keyboard-complete aria-checked={completed}
-            aria-label={`${completed || task.status === 'dropped' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={disabled} onClick={onComplete}
-            className="completion-checkbox task-completion-checkbox task-status-control relative size-5 disabled:cursor-wait sm:size-7">
-            <Check aria-hidden="true" />
-          </button>}
+          {checkbox ?? (
+            <CompletionCheckbox
+              checked={completed}
+              size="lg"
+              data-keyboard-complete
+              label={`${completed || task.status === 'dropped' ? 'Reopen' : 'Complete'} ${task.title}`}
+              disabled={disabled}
+              onClick={onComplete as MouseEventHandler<HTMLElement>}
+            />
+          )}
         </div>
 
         <div className="col-start-2 row-start-1 min-w-0 self-center">
-          {title ?? <span className={`task-title completion-title block text-[12px] font-medium leading-snug tracking-tight break-words sm:text-sm ${task.status === 'finished' ? 'line-through text-muted-foreground' : completed ? 'text-muted-foreground' : 'text-foreground'}`}>{task.title}</span>}
+          {title ?? (
+            <CompletionTitle
+              completed={task.status === 'finished' || task.status === 'dropped'}
+              completing={completed && task.status !== 'finished'}
+              interactive={false}
+              className="task-title block text-[12px] font-medium leading-snug tracking-tight break-words sm:text-sm"
+            >
+              {task.title}
+            </CompletionTitle>
+          )}
         </div>
 
         <div className="col-start-3 row-start-1 flex shrink-0 items-center justify-end gap-0.5 self-center sm:col-start-4 sm:row-span-2 sm:gap-1.5">
@@ -267,18 +295,17 @@ export function TaskRowBody({
           {task.priority === 2 && <span className="shrink-0 whitespace-nowrap rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-800 dark:text-amber-300">P2 Med</span>}
           {task.priority === 3 && <span className="shrink-0 whitespace-nowrap rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-bold text-sky-800 dark:text-sky-300">P3 Low</span>}
           {metadata}
-          {(task.isInbox || !task.dateId || task.dateId === 'inbox') && (() => {
-            const rec = getEffectiveTaskRecurrence(task);
-            return rec ? <span className="shrink-0 whitespace-nowrap text-primary/85">{getRecurrenceLabel(rec)} · No start date</span> : null;
-          })()}
+          {(task.isInbox || !task.dateId || task.dateId === 'inbox') && effectiveRecurrence && (
+            <span className="shrink-0 whitespace-nowrap text-primary/85">{getRecurrenceLabel(effectiveRecurrence)} · No start date</span>
+          )}
           {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5 shrink-0" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}
           {goal && <span className="inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-800 dark:text-violet-300" title={goal.title}><Target className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{goal.title}</span></span>}
         </div>
 
         <div className="col-start-2 col-span-2 row-start-3 flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:row-span-2 sm:flex-nowrap sm:justify-end sm:self-center sm:gap-2 sm:pt-0 sm:pr-1">
           <div className="flex items-center gap-1 sm:gap-1.5">
-            {getEffectiveTaskRecurrence(task) ? (
-              <span className="inline-flex h-6 w-5 items-center justify-center sm:w-4" title={(() => { const rec = getEffectiveTaskRecurrence(task); return rec ? getRecurrenceLabel(rec) : undefined; })()}>
+            {effectiveRecurrence ? (
+              <span className="inline-flex h-6 w-5 items-center justify-center sm:w-4" title={getRecurrenceLabel(effectiveRecurrence)}>
                 <Repeat className="h-3 w-3 text-primary/80 sm:h-3.5 sm:w-3.5" />
               </span>
             ) : (
@@ -422,21 +449,18 @@ export function TaskRowBody({
                           </span>
 
                           {onToggleChildTask ? (
-                            <button
-                              type="button"
-                              role="checkbox"
+                            <CompletionCheckbox
+                              checked={childDone}
+                              size="md"
                               disabled={disabled}
-                              aria-checked={childDone}
-                              aria-label={`${childDone || childDropped ? 'Reopen' : 'Complete'} subtask ${child.title}`}
+                              label={`${childDone || childDropped ? 'Reopen' : 'Complete'} subtask ${child.title}`}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 toggleSubtask({ kind: 'linked', id: child.id }, child.status === 'pending',
                                   () => onToggleChildTask(child.id), event.currentTarget);
                               }}
-                              className="completion-checkbox task-completion-checkbox task-status-control col-start-2 row-start-1 relative size-5 shrink-0 disabled:cursor-wait sm:size-6"
-                            >
-                              <Check aria-hidden="true" />
-                            </button>
+                              className="col-start-2 row-start-1"
+                            />
                           ) : (
                             <span
                               aria-hidden="true"
@@ -448,8 +472,10 @@ export function TaskRowBody({
                           )}
 
                           <div className="col-start-3 row-start-1 flex min-w-0 flex-col gap-0.5">
-                            <button
-                              type="button"
+                            <CompletionTitle
+                              as="button"
+                              interactive
+                              completed={childDone || childDropped}
                               data-subtask-open
                               data-subtask-parent-id={task.id}
                               data-keyboard-item={subtasksOpen ? child.id : undefined}
@@ -462,7 +488,7 @@ export function TaskRowBody({
                                 if (event.key === 'ArrowRight') {
                                   event.preventDefault();
                                   event.stopPropagation();
-                                  onInspectChildTask?.(child, event.currentTarget);
+                                  onInspectChildTask?.(child, event.currentTarget as HTMLButtonElement);
                                   return;
                                 }
                                 if (event.key === 'ArrowLeft' && onUnnestChildTask) {
@@ -473,14 +499,12 @@ export function TaskRowBody({
                               }}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                onInspectChildTask?.(child, event.currentTarget);
+                                onInspectChildTask?.(child, event.currentTarget as HTMLButtonElement);
                               }}
-                              className={`task-detail-trigger self-start max-w-full text-left text-[11.5px] sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
-                                childDone || childDropped ? 'text-muted-foreground line-through' : 'text-foreground'
-                              }`}
+                              className="self-start max-w-full text-left text-[11.5px] sm:text-sm font-medium leading-snug break-words"
                             >
                               {child.title}
-                            </button>
+                            </CompletionTitle>
                           </div>
 
                           <div className="col-start-3 col-span-2 row-start-2 flex shrink-0 flex-wrap items-center gap-1.5 sm:col-start-4 sm:col-span-1 sm:row-start-1 sm:flex-nowrap sm:justify-end sm:gap-1">
@@ -605,20 +629,16 @@ export function TaskRowBody({
                         <GripVertical className="size-3.5" aria-hidden="true" />
                       </span>
                       {onToggleChecklistItem ? (
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={item.completed}
-                          aria-label={`${item.completed ? 'Uncheck' : 'Complete'} ${item.title}`}
+                        <CompletionCheckbox
+                          checked={item.completed}
+                          size="md"
+                          label={`${item.completed ? 'Uncheck' : 'Complete'} ${item.title}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             toggleSubtask({ kind: 'checklist', id: item.id }, !item.completed,
                               () => onToggleChecklistItem(item.id), event.currentTarget);
                           }}
-                          className="completion-checkbox task-completion-checkbox task-status-control relative size-5 shrink-0 sm:size-6"
-                        >
-                          <Check aria-hidden="true" />
-                        </button>
+                        />
                       ) : (
                         <span
                           aria-hidden="true"
@@ -630,8 +650,10 @@ export function TaskRowBody({
                       )}
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         {onInspectChecklistItem ? (
-                          <button
-                            type="button"
+                          <CompletionTitle
+                            as="button"
+                            interactive
+                            completed={item.completed}
                             data-subtask-open
                             data-subtask-parent-id={task.id}
                             onKeyDown={(event) => {
@@ -643,29 +665,64 @@ export function TaskRowBody({
                               if (event.key === 'ArrowRight') {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                void onInspectChecklistItem(item, event.currentTarget);
+                                void onInspectChecklistItem(item, event.currentTarget as HTMLButtonElement);
                               }
                             }}
                             onClick={(event) => {
                               event.stopPropagation();
-                              void onInspectChecklistItem(item, event.currentTarget);
+                              void onInspectChecklistItem(item, event.currentTarget as HTMLButtonElement);
                             }}
-                            className={`task-detail-trigger self-start max-w-full text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
-                              item.completed ? 'text-muted-foreground line-through' : 'text-foreground'
-                            }`}
+                            className="self-start max-w-full text-left text-xs sm:text-sm font-medium leading-snug break-words"
                           >
                             {item.title}
-                          </button>
+                          </CompletionTitle>
                         ) : (
-                          <span className={`text-left text-xs sm:text-sm font-medium leading-snug break-words ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                          <CompletionTitle
+                            completed={item.completed}
+                            interactive={false}
+                            className="text-left text-xs sm:text-sm font-medium leading-snug break-words"
+                          >
                             {item.title}
-                          </span>
+                          </CompletionTitle>
                         )}
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
+              <CssCollapse open={showCompleteParentPrompt && task.status === 'pending' && !completed}>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/[0.08] px-2.5 py-2 text-xs"
+                >
+                  <span className="font-medium text-foreground">All subtasks completed — mark parent task done?</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setShowCompleteParentPrompt(false);
+                        onComplete(event);
+                      }}
+                      className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-transform active:scale-95 hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      Complete parent
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setShowCompleteParentPrompt(false);
+                      }}
+                      className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      Keep open
+                    </button>
+                  </div>
+                </div>
+              </CssCollapse>
             </div>
           </div>
         </CssCollapse>

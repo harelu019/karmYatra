@@ -1,6 +1,6 @@
 import type { NewFocusSessionInput } from '@/hooks/useFocusSessions';
 import { readActiveSession } from '@/utils/activeFocusSession';
-import { collection, doc, getDocs, runTransaction, FieldPath, deleteField } from '@/lib/dataStore';
+import { collection, doc, getDocs, query, where, runTransaction, FieldPath, deleteField } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import type { ActiveFocusSession, FocusSession } from '@/types/focus';
 import type { SegmentTask } from '@/types/tasks';
@@ -28,13 +28,18 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
     pending.some(session => session.taskId === id || session.taskAttributions?.some(part => part.taskId === id))) {
     throw new Error('Finish and review the linked Focus session before permanently deleting this task.');
   }
+  const tasksCol = collection(db, 'users', uid, 'segmentTasks');
   const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
   const activeRef = doc(db, 'users', uid, 'focusActive', 'current');
-  const sessions = await getDocs(collection(db, 'users', uid, 'focusSessions'));
+  const [sessions, childSnapshot] = await Promise.all([
+    getDocs(collection(db, 'users', uid, 'focusSessions')),
+    getDocs(query(tasksCol, where('parentTaskId', '==', id))),
+  ]);
   const linked = sessions.docs.filter(snapshot => {
     const session = snapshot.data() as FocusSession;
     return session.taskId === id || session.taskAttributions?.some(part => part.taskId === id);
   });
+  const linkedChildRefs = childSnapshot.docs.map(snapshot => snapshot.ref);
 
   await runTransaction(db, async tx => {
     const [taskDoc, activeDoc] = await Promise.all([tx.get(taskRef), tx.get(activeRef)]);
@@ -51,10 +56,11 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
       ? doc(db, 'users', uid, 'segmentTasks', seriesId)
       : undefined;
     const goalRef = task.goalId ? doc(db, 'users', uid, 'goals', task.goalId) : undefined;
-    const [goal, seriesRootDoc, ...currentSessions] = await Promise.all([
+    const [goal, seriesRootDoc, currentChildren, currentSessions] = await Promise.all([
       goalRef ? tx.get(goalRef) : undefined,
       seriesRootRef ? tx.get(seriesRootRef) : undefined,
-      ...linked.map(session => tx.get(session.ref)),
+      Promise.all(linkedChildRefs.map(ref => tx.get(ref))),
+      Promise.all(linked.map(session => tx.get(session.ref))),
     ]);
     if (goalRef && goal?.exists()) tx.update(goalRef, new FieldPath('workHistory', `task:${id}`), deleteField());
     if (active?.focusQueue?.some(item => item.taskId === id)) {
@@ -67,6 +73,23 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
         ...(session.taskId === id ? { taskId: null, taskTitle: null } : {}),
         taskAttributions: (session.taskAttributions ?? []).filter(part => part.taskId !== id),
       });
+    }
+    // Detach surviving child records so permanent deletion never leaves dangling parentTaskId pointers.
+    for (const childDoc of currentChildren) {
+      const child = childDoc.data() as SegmentTask | undefined;
+      if (!childDoc.exists() || !child || child.purged || child.parentTaskId !== id) continue;
+      const detachPatch: Record<string, unknown> = {
+        parentTaskId: deleteField(),
+        isTemplateSubtask: deleteField(),
+        effectiveFromDate: deleteField(),
+        endedFromDate: deleteField(),
+        templateOrder: deleteField(),
+        recurrenceSourceSubtaskId: deleteField(),
+        ...(child.isTemplateSubtask || seriesId === id ? { recurrenceSeriesId: deleteField() } : {}),
+      };
+      if (!child.categoryId && task.categoryId) detachPatch.categoryId = task.categoryId;
+      if (child.priority === undefined && task.priority !== undefined) detachPatch.priority = task.priority;
+      tx.update(childDoc.ref, detachPatch);
     }
     if (seriesMember) {
       const slotDate = getOccurrenceDate({ id, dateId: task.dateId, recurrenceDateId: task.recurrenceDateId });

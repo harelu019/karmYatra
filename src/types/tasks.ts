@@ -124,6 +124,18 @@ export interface SegmentTask {
   recurrenceFieldChanges?: RecurrenceFieldChange[];
   /** Slot dates (yyyy-MM-dd) permanently purged from this active series so projections never recreate them after hot-window eviction. */
   recurrencePurgedDates?: string[];
+  /** Marks a direct child document as a repeating series template so hot queries keep it loaded regardless of age or completion. */
+  isTemplateSubtask?: boolean;
+  /** Inclusive yyyy-MM-dd start date from which a template subtask repeats onto series occurrences. */
+  effectiveFromDate?: string;
+  /** Exclusive yyyy-MM-dd end date from which a template subtask stops repeating (keeps earlier history intact). */
+  endedFromDate?: string;
+  /** Canonical ordering of a template subtask across repeating occurrences, separate from day-specific manual order. */
+  templateOrder?: number;
+  /** Template child ID that produced this occurrence subtask (`recsub_*`). */
+  recurrenceSourceSubtaskId?: string;
+  /** Template child IDs hidden/deleted on this specific parent occurrence only ("This day only"). */
+  recurrenceSuppressedSubtaskIds?: string[];
   deletedAt?: string;
   purged?: boolean;
   lastTaskMutationId?: string;
@@ -183,5 +195,11 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'reminderEnabled'
       | 'reminderMinutesBefore'
       | 'alertPolicy'
+      | 'recurrenceSeriesId'
+      | 'isTemplateSubtask'
+      | 'effectiveFromDate'
+      | 'endedFromDate'
+      | 'templateOrder'
+      | 'recurrenceSourceSubtaskId'
     >
   >;

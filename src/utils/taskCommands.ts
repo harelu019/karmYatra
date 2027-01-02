@@ -11,11 +11,15 @@ import {
   getOccurrenceDate,
   getRecurringDeadline,
   getRecurrenceOccurrenceId,
+  getRecurrenceSubtaskId,
   getTaskSeriesId,
+  getTemplateSubtaskOrder,
   isActivelyRepeatingTask,
   isPartOfRecurrenceSeries,
+  isTemplateSubtaskActiveOnDate,
   mergeRecurrenceFieldChanges,
   parseRecurrenceOccurrenceId,
+  parseRecurrenceSubtaskId,
   projectRecurringTasks,
   replaceRecurringSeriesRules,
   stripRecurrenceFieldChanges,
@@ -79,19 +83,11 @@ export function getProjectedTaskKey(taskId: string): { seriesId: string; dateId:
 }
 
 export function getProjectedSubtaskKey(taskId: string): { parentOccurrenceId: string; templateChildId: string; seriesId: string; dateId: string } | undefined {
-  if (!taskId.startsWith('recsub_')) return;
-  const rest = taskId.slice('recsub_'.length);
-  const splitIdx = rest.indexOf('_');
-  if (splitIdx <= 0 || splitIdx >= rest.length - 1) return;
-  try {
-    const parentOccurrenceId = decodeURIComponent(rest.slice(0, splitIdx));
-    const templateChildId = decodeURIComponent(rest.slice(splitIdx + 1));
-    const parentKey = getProjectedTaskKey(parentOccurrenceId);
-    if (!parentKey || !templateChildId || templateChildId.includes('/')) return;
-    return { parentOccurrenceId, templateChildId, ...parentKey };
-  } catch {
-    // Ignore malformed subtask occurrence IDs.
-  }
+  const parsed = parseRecurrenceSubtaskId(taskId);
+  if (!parsed || parsed.templateChildId.includes('/')) return;
+  const parentKey = getProjectedTaskKey(parsed.parentOccurrenceId);
+  if (!parentKey) return;
+  return { ...parsed, ...parentKey };
 }
 
 function createTaskReader(context: TaskCommandContext, transaction: ApplicationTransaction) {
@@ -360,34 +356,37 @@ export async function persistProjectedTask(context: TaskCommandContext, taskId: 
 
     const parentKey = getProjectedTaskKey(parentRecord.task.id);
     if (parentKey) {
-      // Materialize mirrored pending child subtasks alongside their parent occurrence so edits stay atomic.
-      const templateChildren = reader.cached.filter(
-        (item) =>
-          !item.deletedAt &&
-          !item.purged &&
-          item.parentTaskId === parentKey.seriesId &&
-          !item.id.startsWith('recsub_'),
-      );
-      const existingChildIds = new Set(reader.cached.map((item) => item.id));
-      for (const childTemplate of templateChildren) {
-        const projectedChild = projectRecurringTasks(
-          [parentRecord.task, ...reader.cached.filter((item) => item.id === parentKey.seriesId), childTemplate],
-          [parentKey.dateId],
-          context.todayId,
-        ).find((item) => item.parentTaskId === parentRecord.task.id && item.id.endsWith(`_${encodeURIComponent(childTemplate.id)}`));
-        if (!projectedChild) continue;
-        if (existingChildIds.has(projectedChild.id)) {
-          if (projectedChild.id === taskId) {
-            const existing = await reader.read(taskId);
-            materializedTarget = existing;
-          }
-          continue;
-        }
-        const savedChild = await reader.read(projectedChild.id);
+      // Materialize active template subtasks using transaction reads so edits/completions never race stale caches.
+      const candidateTemplateIds = [...new Set(
+        reader.cached
+          .filter(
+            (item) =>
+              item.parentTaskId === parentKey.seriesId
+              && !item.id.startsWith('recsub_')
+              && !item.deletedAt
+              && !item.purged,
+          )
+          .map((item) => item.id),
+      )];
+      if (subKey?.templateChildId && !candidateTemplateIds.includes(subKey.templateChildId)) {
+        candidateTemplateIds.push(subKey.templateChildId);
+      }
+      const freshSeriesRoot = await reader.read(parentKey.seriesId);
+      const freshTemplates = (await Promise.all(candidateTemplateIds.map((id) => reader.read(id))))
+        .filter((item): item is SegmentTask => Boolean(item && isTemplateSubtaskActiveOnDate(item, parentKey.dateId)));
+      const suppressed = new Set(parentRecord.task.recurrenceSuppressedSubtaskIds ?? []);
+      const projectionBase = [parentRecord.task, ...(freshSeriesRoot ? [freshSeriesRoot] : []), ...freshTemplates];
+      const projectedForDay = projectRecurringTasks(projectionBase, [parentKey.dateId], context.todayId);
+      for (const childTemplate of freshTemplates) {
+        if (suppressed.has(childTemplate.id)) continue;
+        const mirroredId = getRecurrenceSubtaskId(parentRecord.task.id, childTemplate.id);
+        const savedChild = await reader.read(mirroredId);
         if (savedChild) {
-          if (projectedChild.id === taskId) materializedTarget = savedChild;
+          if (mirroredId === taskId) materializedTarget = savedChild;
           continue;
         }
+        const projectedChild = projectedForDay.find((item) => item.id === mirroredId);
+        if (!projectedChild) continue;
         const childDoc = { ...projectedChild, createdAt: nowIso };
         transaction.set(taskRef(context, childDoc.id), taskData(childDoc));
         if (childDoc.id === taskId) materializedTarget = childDoc;
@@ -445,7 +444,60 @@ const clearRecurrenceMetadataPatch: TaskPatch = {
   recurrenceDateId: undefined,
   recurrenceCarry: undefined,
   recurrencePurgedDates: undefined,
+  recurrenceSuppressedSubtaskIds: undefined,
 };
+
+const clearTemplateSubtaskPatch: TaskPatch = {
+  isTemplateSubtask: undefined,
+  recurrenceSeriesId: undefined,
+  effectiveFromDate: undefined,
+  endedFromDate: undefined,
+  templateOrder: undefined,
+};
+
+/** Fields that linked 1-level subtasks must live-inherit from their parent instead of storing locally. */
+const forbiddenSubtaskInheritedFields: readonly (keyof TaskPatch)[] = [
+  'categoryId',
+  'priority',
+  'estimateMode',
+  'recurrence',
+  'recurrenceRules',
+  'recurrenceSeriesId',
+  'recurrenceDateId',
+  'recurrenceException',
+  'recurrenceFieldChanges',
+  'recurrenceFieldOverrides',
+  'recurrenceCarry',
+  'recurrencePurgedDates',
+  'recurrenceSuppressedSubtaskIds',
+];
+
+function stripSubtaskInheritedFields(patch: TaskPatch): TaskPatch {
+  const next = { ...patch };
+  for (const field of forbiddenSubtaskInheritedFields) {
+    delete next[field];
+  }
+  return next;
+}
+
+/** Stamps active linked child subtasks so they repeat durably with their parent series. */
+function buildTemplateSubtaskPromotionPatch(
+  seriesId: string,
+  anchorDate: string,
+  order: number,
+): TaskPatch {
+  return {
+    isTemplateSubtask: true,
+    recurrenceSeriesId: seriesId,
+    effectiveFromDate: anchorDate,
+    endedFromDate: undefined,
+    templateOrder: order,
+    categoryId: undefined,
+    priority: undefined,
+    estimateMode: undefined,
+    recurrence: undefined,
+  };
+}
 
 async function planRecurringSeriesChange(
   reader: ReturnType<typeof createTaskReader>,
@@ -473,8 +525,10 @@ async function planRecurringSeriesChange(
   const records = new Map<string, TaskRecord>([[seriesId, { task: root, saved: true }]]);
   const patches = new Map<string, TaskPatch>([[seriesId, rootPatch]]);
 
+  const wasRepeating = isPartOfRecurrenceSeries(root);
+
   // Converting an entire series back into a normal one-time task strips every repeat marker
-  // and safely cleans up uncustomized future pending copies so the task never reappears.
+  // and safely cleans up uncustomized future pending copies (and their recsub_* children).
   if (!normalized && (occurrence?.scope === 'series' || (!occurrence && effectiveDate === 'series'))) {
     const memberIds = new Set<string>(
       reader.cached
@@ -498,6 +552,7 @@ async function planRecurringSeriesChange(
       ?? [...records.values()].find((r) => r.saved && r.task.status === 'pending' && !r.task.deletedAt)?.task.id
       ?? seriesId;
 
+    const deletedParentIds = new Set<string>();
     patches.set(seriesId, { ...clearRecurrenceMetadataPatch });
     for (const [id, record] of records) {
       if (id === seriesId) continue;
@@ -510,10 +565,27 @@ async function planRecurringSeriesChange(
         && member.dateId >= todayId
         && member.dateId === getOccurrenceDate(member)
         && !member.recurrenceException;
+      if (isDuplicatePendingCopy) deletedParentIds.add(id);
       patches.set(id, {
         ...clearRecurrenceMetadataPatch,
         ...(isDuplicatePendingCopy ? { deletedAt: now } : {}),
       });
+    }
+
+    // Clear template flags on direct children and soft-delete pending `recsub_*` copies of removed duplicates.
+    const childCandidates = reader.cached.filter(
+      (item) => !item.deletedAt && !item.purged && item.parentTaskId && (item.parentTaskId === seriesId || deletedParentIds.has(item.parentTaskId)),
+    );
+    const loadedChildren = await Promise.all(childCandidates.map(async (item) => ({ id: item.id, task: await reader.read(item.id) })));
+    for (const { id, task: child } of loadedChildren) {
+      if (!child || child.deletedAt || child.purged) continue;
+      if (child.parentTaskId === seriesId && !child.id.startsWith('recsub_')) {
+        records.set(id, { task: child, saved: true });
+        patches.set(id, { ...patches.get(id), ...clearTemplateSubtaskPatch });
+      } else if (child.parentTaskId && deletedParentIds.has(child.parentTaskId) && child.id.startsWith('recsub_') && child.status === 'pending' && !child.recurrenceException) {
+        records.set(id, { task: child, saved: true });
+        patches.set(id, { ...patches.get(id), deletedAt: now });
+      }
     }
     return { records, patches };
   }
@@ -527,12 +599,15 @@ async function planRecurringSeriesChange(
     };
     records.set(selected.task.id, selected);
     patches.set(selected.task.id, { ...patches.get(selected.task.id), ...selectedPatch });
+    // Soft-delete uncustomized pending `recsub_*` children when turning a single occurrence non-repeating is harmless;
+    // keep the user's steps on that single day since the task itself still exists for that day.
   } else {
     const date = selected && occurrence?.scope === 'future' ? getOccurrenceDate(selected.task) : effectiveDate;
     if (date !== 'series' && normalized && date < anchor) throw new Error('Choose an effective date on or after the series start.');
     const nextRules = replaceRecurringSeriesRules(root, normalized, date, todayId);
     rootPatch.recurrenceRules = nextRules;
     if (!normalized) {
+      const cutover = date === 'series' ? todayId : date;
       if (selected && selected.task.id !== seriesId) {
         records.set(selected.task.id, selected);
         patches.set(selected.task.id, { ...patches.get(selected.task.id), recurrence: undefined });
@@ -540,8 +615,42 @@ async function planRecurringSeriesChange(
       if (!isActivelyRepeatingTask({ ...root, recurrenceRules: nextRules })) {
         rootPatch.recurrence = undefined;
       }
+      // Clean up future uncustomized pending `rec_*` children (`recsub_*`) after the stop cutover.
+      const futurePendingParentIds = new Set(
+        reader.cached
+          .filter((item) => !item.deletedAt && item.id !== seriesId && getTaskSeriesId(item) === seriesId && item.status === 'pending' && !item.recurrenceException && getOccurrenceDate(item) >= cutover)
+          .map((item) => item.id),
+      );
+      if (futurePendingParentIds.size > 0) {
+        const subCandidates = reader.cached.filter(
+          (item) => !item.deletedAt && !item.purged && item.id.startsWith('recsub_') && item.parentTaskId && futurePendingParentIds.has(item.parentTaskId) && item.status === 'pending' && !item.recurrenceException,
+        );
+        const loadedSubs = await Promise.all(subCandidates.map(async (item) => ({ id: item.id, task: await reader.read(item.id) })));
+        for (const { id, task: sub } of loadedSubs) {
+          if (!sub || sub.deletedAt || sub.status !== 'pending' || sub.recurrenceException) continue;
+          records.set(id, { task: sub, saved: true });
+          patches.set(id, { ...patches.get(id), deletedAt: now });
+        }
+      }
     } else if (date === 'series' || date <= anchor) {
       rootPatch.recurrence = normalized;
+    }
+
+    // Converting a one-time parent with active subtasks into a repeating series promotes all active subtasks.
+    if (!wasRepeating && normalized) {
+      const childCandidates = reader.cached.filter(
+        (item) => !item.deletedAt && !item.purged && item.status !== 'dropped' && item.parentTaskId === seriesId && !item.id.startsWith('recsub_'),
+      );
+      const loadedChildren = (await Promise.all(childCandidates.map((item) => reader.read(item.id))))
+        .filter((item): item is SegmentTask => Boolean(item && !item.deletedAt && !item.purged && item.status !== 'dropped' && item.parentTaskId === seriesId))
+        .sort((a, b) => getTemplateSubtaskOrder(a) - getTemplateSubtaskOrder(b) || a.id.localeCompare(b.id));
+      loadedChildren.forEach((child, index) => {
+        records.set(child.id, { task: child, saved: true });
+        patches.set(child.id, {
+          ...patches.get(child.id),
+          ...buildTemplateSubtaskPromotionPatch(seriesId, anchor, index),
+        });
+      });
     }
   }
   return { records, patches };
@@ -802,26 +911,33 @@ export async function commitBulkTaskEdits(
 
     const moving = dateId ? await getTaskMoveFields(context, transaction, selected.map(({ task }) => task), dateId, false) : undefined;
     const groups = new Map<string, SegmentTask[]>();
+    const newlyRepeatingRoots: Array<{ task: SegmentTask; anchorDate: string }> = [];
     for (const { task } of selected) {
+      const isSubtask = Boolean(task.parentTaskId);
       const isUnscheduled = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
-      if (!isUnscheduled && (isActivelyRepeatingTask(task) || (scope !== undefined && isPartOfRecurrenceSeries(task)))) {
+      if (!isSubtask && !isUnscheduled && (isActivelyRepeatingTask(task) || (scope !== undefined && isPartOfRecurrenceSeries(task)))) {
         const seriesId = getTaskSeriesId(task);
         const group = groups.get(seriesId);
         if (group) group.push(task);
         else groups.set(seriesId, [task]);
       } else {
-        const changes: TaskPatch = { ...patch };
-        if (rule !== undefined) {
+        // Linked subtasks must live-inherit category, priority, estimateMode, and recurrence from their parent.
+        const changes: TaskPatch = isSubtask ? stripSubtaskInheritedFields(patch) : { ...patch };
+        if (!isSubtask && rule !== undefined) {
           const anchor = applyPatch(task, moving?.get(task.id) ?? {});
           const anchorIsUnscheduled = Boolean(anchor.isInbox || !anchor.dateId || anchor.dateId === 'inbox');
           if (anchorIsUnscheduled) {
             // Standing Inbox repeats keep their rule until anchored to a calendar start date.
             changes.recurrence = rule ?? undefined;
           } else if (rule) {
-            assertTaskDate(getOccurrenceDate(anchor), 'series start date');
+            const anchorDate = getOccurrenceDate(anchor);
+            assertTaskDate(anchorDate, 'series start date');
             changes.recurrenceSeriesId = task.id;
             changes.recurrence = rule;
             changes.recurrenceRules = replaceRecurringSeriesRules(anchor, rule, 'series', context.todayId);
+            if (!isPartOfRecurrenceSeries(task)) {
+              newlyRepeatingRoots.push({ task, anchorDate });
+            }
           }
         }
         merge(task.id, changes);
@@ -829,6 +945,20 @@ export async function commitBulkTaskEdits(
     }
     if (groups.size && !scope && (rule !== undefined || Object.keys(patch).length)) {
       throw new Error('Choose which repeat occurrences to update.');
+    }
+
+    // Promote active direct children when a bulk edit turns a one-time root task into a repeating series.
+    for (const { task: rootTask, anchorDate } of newlyRepeatingRoots) {
+      const childCandidates = reader.cached.filter(
+        (item) => !item.deletedAt && !item.purged && item.status !== 'dropped' && item.parentTaskId === rootTask.id && !item.id.startsWith('recsub_'),
+      );
+      const loadedChildren = (await Promise.all(childCandidates.map((item) => reader.read(item.id))))
+        .filter((item): item is SegmentTask => Boolean(item && !item.deletedAt && !item.purged && item.status !== 'dropped' && item.parentTaskId === rootTask.id))
+        .sort((a, b) => getTemplateSubtaskOrder(a) - getTemplateSubtaskOrder(b) || a.id.localeCompare(b.id));
+      loadedChildren.forEach((child, index) => {
+        records.set(child.id, { task: child, saved: true });
+        merge(child.id, buildTemplateSubtaskPromotionPatch(rootTask.id, anchorDate, index));
+      });
     }
 
     const recurringPlans = !scope ? [] : [...groups].flatMap(([seriesId, group]) => {
@@ -858,6 +988,453 @@ export async function commitBulkTaskEdits(
     assertTaskWriteLimit(patches.size);
     assertWorkspace(context);
     return { ...action, changes: saveTaskChanges(context, transaction, records, patches, now) };
+  });
+}
+
+/**
+ * Adds a subtask to a repeating parent occurrence with explicit scope:
+ * - 'occurrence': attaches only to this occurrence (never repeats on other days).
+ * - 'future': creates a template child active from this occurrence's date forward.
+ * - 'series': creates a template child active from the series anchor across all occurrences.
+ */
+export async function commitRepeatingSubtaskAdd(
+  context: TaskCommandContext,
+  parentTaskId: string,
+  childInput: Record<string, unknown>,
+  scope: RecurrenceEditScope,
+  newChildId: string = crypto.randomUUID(),
+): Promise<{ child: SegmentTask; undo: TaskUndoAction }> {
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const parentRecord = await reader.resolve(parentTaskId);
+    if (!parentRecord || parentRecord.task.deletedAt || parentRecord.task.parentTaskId) {
+      throw new Error('This repeating task is no longer available.');
+    }
+    const parent = parentRecord.task;
+    const seriesId = getTaskSeriesId(parent);
+    const slotDate = getOccurrenceDate(parent);
+    const seriesRoot = seriesId === parent.id ? parent : await reader.read(seriesId);
+    if (scope !== 'occurrence' && !seriesRoot) {
+      throw new Error('The original repeat is unavailable. Try adding for this day only.');
+    }
+    const anchor = seriesRoot ? getOccurrenceDate(seriesRoot) : slotDate;
+
+    const existingSiblings = reader.cached.filter(
+      (item) => !item.deletedAt && !item.purged && item.parentTaskId === (scope === 'occurrence' ? parent.id : seriesId) && !item.id.startsWith('recsub_'),
+    );
+    const nextOrder = existingSiblings.reduce(
+      (max, item) => Math.max(max, getTemplateSubtaskOrder(item) + 1),
+      0,
+    );
+
+    const sanitized = stripSubtaskInheritedFields(childInput as TaskPatch);
+    const records = new Map<string, TaskRecord>();
+    const patches = new Map<string, TaskPatch>();
+
+    if (scope === 'occurrence') {
+      // Ensure projected parent occurrence is saved before attaching a day-only child.
+      if (!parentRecord.saved) {
+        transaction.set(taskRef(context, parent.id), { ...taskData(parent), createdAt: now });
+      }
+      const childDoc: SegmentTask = {
+        ...(sanitized as Omit<SegmentTask, 'id'>),
+        id: newChildId,
+        parentTaskId: parent.id,
+        dateId: parent.dateId,
+        isInbox: Boolean(parent.isInbox || parent.dateId === 'inbox'),
+        segmentId: parent.segmentId || '',
+        segmentName: parent.segmentName || '',
+        status: 'pending',
+        order: nextOrder,
+        recurrenceException: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      transaction.set(taskRef(context, childDoc.id), taskData(childDoc));
+      return {
+        child: childDoc,
+        undo: { uid: context.workspaceUid, label: 'Subtask added', changes: [] },
+      };
+    }
+
+    const targetParentId = seriesId;
+    const targetDateId = seriesRoot?.dateId ?? anchor;
+    const isInboxSeries = Boolean(seriesRoot?.isInbox || targetDateId === 'inbox');
+    const effectiveFromDate = scope === 'series' ? anchor : (slotDate > anchor ? slotDate : anchor);
+    const childDoc: SegmentTask = {
+      ...(sanitized as Omit<SegmentTask, 'id'>),
+      id: newChildId,
+      parentTaskId: targetParentId,
+      dateId: targetDateId,
+      isInbox: isInboxSeries,
+      segmentId: isInboxSeries ? '' : (seriesRoot?.segmentId || ''),
+      segmentName: isInboxSeries ? '' : (seriesRoot?.segmentName || ''),
+      status: 'pending',
+      order: nextOrder,
+      templateOrder: nextOrder,
+      isTemplateSubtask: true,
+      recurrenceSeriesId: seriesId,
+      effectiveFromDate,
+      createdAt: now,
+      updatedAt: now,
+    };
+    // Read every candidate mirrored occurrence copy BEFORE any transaction writes.
+    const pendingParents = reader.cached.filter(
+      (item) =>
+        !item.deletedAt
+        && !item.purged
+        && item.id !== seriesId
+        && getTaskSeriesId(item) === seriesId
+        && item.status === 'pending'
+        && (scope === 'series' || getOccurrenceDate(item) >= effectiveFromDate),
+    );
+    const existingMirrors = await Promise.all(
+      pendingParents.map(async (occ) => {
+        const mirroredId = getRecurrenceSubtaskId(occ.id, childDoc.id);
+        return { occ, mirroredId, existing: await reader.read(mirroredId) };
+      }),
+    );
+
+    const childRef = taskRef(context, childDoc.id);
+    assertTaskWriteLimit(1 + existingMirrors.filter((entry) => !entry.existing).length);
+    assertWorkspace(context);
+    transaction.set(childRef, taskData(childDoc));
+
+    for (const { occ, mirroredId, existing } of existingMirrors) {
+      if (existing) continue;
+      const occSub: SegmentTask = {
+        ...childDoc,
+        id: mirroredId,
+        parentTaskId: occ.id,
+        recurrenceSourceSubtaskId: childDoc.id,
+        dateId: occ.dateId,
+        isInbox: false,
+        segmentId: '',
+        segmentName: '',
+        isTemplateSubtask: undefined,
+        recurrenceSeriesId: undefined,
+        effectiveFromDate: undefined,
+        endedFromDate: undefined,
+        templateOrder: undefined,
+      };
+      records.set(occSub.id, { task: occSub, saved: false });
+      patches.set(occSub.id, { title: occSub.title });
+    }
+    const changes = saveTaskChanges(context, transaction, records, patches, now);
+    return {
+      child: childDoc,
+      undo: { uid: context.workspaceUid, label: scope === 'series' ? 'Subtask added to all occurrences' : 'Subtask added to future occurrences', changes },
+    };
+  });
+}
+
+/**
+ * Edits a subtask belonging to a repeating parent with explicit scope.
+ * Never writes inherited parent fields (`categoryId`, `priority`, `estimateMode`, `recurrence`).
+ */
+export async function commitRepeatingSubtaskEdit(
+  context: TaskCommandContext,
+  subtaskId: string,
+  edits: TaskPatch,
+  scope: RecurrenceEditScope,
+): Promise<TaskUndoAction> {
+  const sanitized = stripSubtaskInheritedFields(edits);
+  if (!Object.keys(sanitized).length) {
+    return { uid: context.workspaceUid, label: 'Subtask updated', changes: [] };
+  }
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const record = await reader.resolve(subtaskId);
+    if (!record || record.task.deletedAt || !record.task.parentTaskId) {
+      throw new Error('This subtask is no longer available.');
+    }
+    const subtask = record.task;
+    const parentTaskId = subtask.parentTaskId;
+    if (!parentTaskId) throw new Error('This subtask is no longer linked to a parent task.');
+    const subKey = getProjectedSubtaskKey(subtaskId);
+    const parentRecord = await reader.resolve(parentTaskId);
+    const parent = parentRecord?.task;
+    const seriesId = subKey?.seriesId ?? (parent ? getTaskSeriesId(parent) : subtask.recurrenceSeriesId);
+    const slotDate = subKey?.dateId ?? (parent ? getOccurrenceDate(parent) : subtask.dateId);
+    const templateChildId = subKey?.templateChildId ?? subtask.recurrenceSourceSubtaskId ?? (parentTaskId === seriesId ? subtask.id : undefined);
+
+    const records = new Map<string, TaskRecord>([[subtaskId, record]]);
+    const patches = new Map<string, TaskPatch>();
+
+    if (scope === 'occurrence' || !seriesId || !templateChildId) {
+      // Ensure projected parent exists before materializing a day-specific subtask override.
+      if (parentRecord && !parentRecord.saved) {
+        transaction.set(taskRef(context, parentRecord.task.id), { ...taskData(parentRecord.task), createdAt: now });
+      }
+      patches.set(subtaskId, { ...sanitized, recurrenceException: true });
+      assertWorkspace(context);
+      return {
+        uid: context.workspaceUid,
+        label: 'Subtask updated for this day',
+        changes: saveTaskChanges(context, transaction, records, patches, now),
+      };
+    }
+
+    const templateChild = await reader.read(templateChildId);
+    if (!templateChild || templateChild.deletedAt || templateChild.purged) {
+      patches.set(subtaskId, { ...sanitized, recurrenceException: true });
+      return {
+        uid: context.workspaceUid,
+        label: 'Subtask updated',
+        changes: saveTaskChanges(context, transaction, records, patches, now),
+      };
+    }
+
+    records.set(templateChild.id, { task: templateChild, saved: true });
+    const effectiveStart = templateChild.effectiveFromDate ?? getOccurrenceDate(templateChild);
+    const shouldSplitFuture = scope === 'future' && Boolean(effectiveStart) && slotDate > effectiveStart;
+    if (!shouldSplitFuture) {
+      patches.set(templateChild.id, { ...sanitized });
+    } else {
+      // Split template version at `slotDate` so earlier history keeps its original subtask text/estimate.
+      patches.set(templateChild.id, { endedFromDate: slotDate });
+      const replacementId = crypto.randomUUID();
+      const replacement: SegmentTask = {
+        ...templateChild,
+        ...sanitized,
+        id: replacementId,
+        effectiveFromDate: slotDate,
+        endedFromDate: templateChild.endedFromDate,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+      // Track replacement through saveTaskChanges so mutation metadata and undo hooks stay consistent.
+      records.set(replacement.id, { task: replacement, saved: false });
+      patches.set(replacement.id, { title: replacement.title });
+    }
+
+    // Reconcile un-overridden saved pending `recsub_*` copies in scope.
+    const pendingSubs = reader.cached.filter(
+      (item) =>
+        !item.deletedAt
+        && !item.purged
+        && item.id.startsWith('recsub_')
+        && item.status === 'pending'
+        && !item.recurrenceException
+        && (item.recurrenceSourceSubtaskId === templateChild.id || parseRecurrenceSubtaskId(item.id)?.templateChildId === templateChild.id)
+        && (scope === 'series' || item.dateId >= slotDate),
+    );
+    const loadedSubs = await Promise.all(pendingSubs.map(async (item) => ({ id: item.id, task: await reader.read(item.id) })));
+    for (const { id, task: sub } of loadedSubs) {
+      if (!sub || sub.deletedAt || sub.status !== 'pending' || sub.recurrenceException) continue;
+      records.set(id, { task: sub, saved: true });
+      // Retire old saved copies when splitting so the replacement template projects once without duplicates.
+      patches.set(id, shouldSplitFuture ? { deletedAt: now } : { ...sanitized });
+    }
+    if (subtaskId !== templateChild.id && subKey && !patches.has(subtaskId) && record.saved) {
+      records.set(subtaskId, record);
+      patches.set(subtaskId, shouldSplitFuture ? { deletedAt: now } : { ...sanitized });
+    }
+
+    assertTaskWriteLimit(patches.size);
+    assertWorkspace(context);
+    return {
+      uid: context.workspaceUid,
+      label: scope === 'series' ? 'Subtask updated for all occurrences' : 'Subtask updated for future occurrences',
+      changes: saveTaskChanges(context, transaction, records, patches, now),
+    };
+  });
+}
+
+/**
+ * Deletes a subtask belonging to a repeating parent with explicit scope:
+ * - 'occurrence': suppresses only on this day (never affects future/past occurrences).
+ * - 'future': stops repeating from this occurrence's date forward (`endedFromDate`).
+ * - 'series': trashes the template child and all pending uncustomized occurrence copies.
+ */
+export async function commitRepeatingSubtaskDelete(
+  context: TaskCommandContext,
+  subtaskId: string,
+  scope: RecurrenceEditScope,
+): Promise<TaskUndoAction> {
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const record = await reader.resolve(subtaskId);
+    if (!record || record.task.deletedAt || !record.task.parentTaskId) {
+      throw new Error('This subtask is no longer available.');
+    }
+    const subtask = record.task;
+    const parentTaskId = subtask.parentTaskId;
+    if (!parentTaskId) throw new Error('This subtask is no longer linked to a parent task.');
+    const subKey = getProjectedSubtaskKey(subtaskId);
+    const parentRecord = await reader.resolve(parentTaskId);
+    const parent = parentRecord?.task;
+    const seriesId = subKey?.seriesId ?? (parent ? getTaskSeriesId(parent) : subtask.recurrenceSeriesId);
+    const slotDate = subKey?.dateId ?? (parent ? getOccurrenceDate(parent) : subtask.dateId);
+    const templateChildId = subKey?.templateChildId ?? subtask.recurrenceSourceSubtaskId ?? (parentTaskId === seriesId ? subtask.id : undefined);
+
+    const records = new Map<string, TaskRecord>();
+    const patches = new Map<string, TaskPatch>();
+
+    if (scope === 'occurrence' || !seriesId || !templateChildId) {
+      if (parentRecord && subKey && templateChildId) {
+        const suppressed = new Set(parentRecord.task.recurrenceSuppressedSubtaskIds ?? []);
+        suppressed.add(templateChildId);
+        records.set(parentRecord.task.id, parentRecord);
+        patches.set(parentRecord.task.id, { recurrenceSuppressedSubtaskIds: [...suppressed] });
+        if (record.saved) {
+          records.set(subtaskId, record);
+          patches.set(subtaskId, { deletedAt: now });
+        }
+      } else if (subtask.parentTaskId === seriesId && parentRecord?.task.id === seriesId && subtask.isTemplateSubtask) {
+        // Deleting a template child on the root day only shifts its effective start to the next day
+        // so future occurrences continue repeating normally.
+        const nextDay = shiftTaskDate(slotDate, 1);
+        if (nextDay) {
+          records.set(subtaskId, record);
+          patches.set(subtaskId, { effectiveFromDate: nextDay });
+        } else {
+          records.set(subtaskId, record);
+          patches.set(subtaskId, { deletedAt: now });
+        }
+      } else {
+        records.set(subtaskId, record);
+        patches.set(subtaskId, { deletedAt: now });
+      }
+      assertWorkspace(context);
+      return {
+        uid: context.workspaceUid,
+        label: 'Subtask removed for this day',
+        changes: saveTaskChanges(context, transaction, records, patches, now),
+      };
+    }
+
+    const templateChild = await reader.read(templateChildId);
+    if (templateChild && !templateChild.deletedAt && !templateChild.purged) {
+      records.set(templateChild.id, { task: templateChild, saved: true });
+      if (scope === 'series' || (templateChild.effectiveFromDate && slotDate <= templateChild.effectiveFromDate)) {
+        patches.set(templateChild.id, { deletedAt: now });
+      } else {
+        patches.set(templateChild.id, { endedFromDate: slotDate });
+      }
+    }
+
+    const pendingSubs = reader.cached.filter(
+      (item) =>
+        !item.deletedAt
+        && !item.purged
+        && item.id.startsWith('recsub_')
+        && item.status === 'pending'
+        && !item.recurrenceException
+        && (item.recurrenceSourceSubtaskId === templateChildId || parseRecurrenceSubtaskId(item.id)?.templateChildId === templateChildId)
+        && (scope === 'series' || item.dateId >= slotDate),
+    );
+    const loadedSubs = await Promise.all(pendingSubs.map(async (item) => ({ id: item.id, task: await reader.read(item.id) })));
+    for (const { id, task: sub } of loadedSubs) {
+      if (!sub || sub.deletedAt || sub.status !== 'pending' || sub.recurrenceException) continue;
+      records.set(id, { task: sub, saved: true });
+      patches.set(id, { deletedAt: now });
+    }
+    if (record.saved && !patches.has(subtaskId)) {
+      records.set(subtaskId, record);
+      patches.set(subtaskId, { deletedAt: now });
+    }
+
+    assertTaskWriteLimit(patches.size);
+    assertWorkspace(context);
+    return {
+      uid: context.workspaceUid,
+      label: scope === 'series' ? 'Subtask removed from all occurrences' : 'Subtask stopped for future occurrences',
+      changes: saveTaskChanges(context, transaction, records, patches, now),
+    };
+  });
+}
+
+/**
+ * Reorders subtasks on a repeating parent with explicit scope.
+ * Updates canonical `templateOrder` for 'future' / 'series' and keeps day-only customizations intact.
+ */
+export async function commitRepeatingSubtaskReorder(
+  context: TaskCommandContext,
+  parentTaskId: string,
+  orderedChildIds: readonly string[],
+  scope: RecurrenceEditScope,
+): Promise<TaskUndoAction> {
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const parentRecord = await reader.resolve(parentTaskId);
+    if (!parentRecord || parentRecord.task.deletedAt) {
+      return { uid: context.workspaceUid, label: 'Subtasks reordered', changes: [] };
+    }
+    const parent = parentRecord.task;
+    const seriesId = getTaskSeriesId(parent);
+    const slotDate = getOccurrenceDate(parent);
+    const records = new Map<string, TaskRecord>();
+    const patches = new Map<string, TaskPatch>();
+
+    if (scope === 'occurrence') {
+      // Complete all sibling reads before writing the projected parent occurrence.
+      const siblingRecords = await Promise.all(orderedChildIds.map(async (id) => ({ id, record: await reader.resolve(id) })));
+      if (!parentRecord.saved) {
+        transaction.set(taskRef(context, parent.id), { ...taskData(parent), createdAt: now });
+      }
+      siblingRecords.forEach(({ id, record }, index) => {
+        if (!record || record.task.deletedAt) return;
+        records.set(id, record);
+        patches.set(id, { order: index, recurrenceException: true });
+      });
+      assertWorkspace(context);
+      return {
+        uid: context.workspaceUid,
+        label: 'Subtasks reordered for this day',
+        changes: saveTaskChanges(context, transaction, records, patches, now),
+      };
+    }
+
+    // Resolve underlying template child IDs in the requested visual order.
+    const orderedTemplateIds: string[] = [];
+    for (const id of orderedChildIds) {
+      const subKey = parseRecurrenceSubtaskId(id);
+      const cached = reader.cached.find((item) => item.id === id);
+      const tplId = subKey?.templateChildId ?? cached?.recurrenceSourceSubtaskId ?? id;
+      if (!orderedTemplateIds.includes(tplId)) orderedTemplateIds.push(tplId);
+    }
+
+    const templateRecords = await Promise.all(orderedTemplateIds.map(async (id) => ({ id, task: await reader.read(id) })));
+    const orderByTemplateId = new Map<string, number>();
+    templateRecords.forEach(({ id, task }, index) => {
+      if (!task || task.deletedAt || task.purged || task.parentTaskId !== seriesId) return;
+      orderByTemplateId.set(id, index);
+      records.set(id, { task, saved: true });
+      patches.set(id, { templateOrder: index, ...(scope === 'series' ? { order: index } : {}) });
+    });
+
+    // Reconcile un-overridden pending `recsub_*` copies in scope.
+    const pendingSubs = reader.cached.filter(
+      (item) =>
+        !item.deletedAt
+        && !item.purged
+        && item.id.startsWith('recsub_')
+        && item.status === 'pending'
+        && !item.recurrenceException
+        && (scope === 'series' || item.dateId >= slotDate),
+    );
+    const loadedSubs = await Promise.all(pendingSubs.map(async (item) => ({ id: item.id, task: await reader.read(item.id) })));
+    for (const { id, task: sub } of loadedSubs) {
+      if (!sub || sub.deletedAt || sub.status !== 'pending' || sub.recurrenceException) continue;
+      const tplId = sub.recurrenceSourceSubtaskId ?? parseRecurrenceSubtaskId(id)?.templateChildId;
+      if (!tplId || !orderByTemplateId.has(tplId)) continue;
+      records.set(id, { task: sub, saved: true });
+      patches.set(id, { order: orderByTemplateId.get(tplId)! });
+    }
+
+    assertTaskWriteLimit(patches.size);
+    assertWorkspace(context);
+    return {
+      uid: context.workspaceUid,
+      label: scope === 'series' ? 'Subtasks reordered for all occurrences' : 'Subtasks reordered for future occurrences',
+      changes: saveTaskChanges(context, transaction, records, patches, now),
+    };
   });
 }
 

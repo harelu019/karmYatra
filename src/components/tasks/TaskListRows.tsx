@@ -15,6 +15,7 @@ import type { SegmentTask, TaskSubtask } from '@/types/tasks';
 import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import type { TaskExitKind } from '@/lib/taskExitTransition';
 import { TaskRowBody } from './TaskRowBody';
+import { CompletionTitle } from '@/components/ui/CompletionControls';
 import { ReorderInstructions } from './ReorderInstructions';
 import { getEffectiveTaskRecurrence, getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
@@ -133,9 +134,9 @@ const TaskRow = memo(function TaskRow({
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
             onSelect(task.id, event.shiftKey);
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
-        title={<button ref={titleButton} type="button" data-focused-delete-task={task.id} data-task-id={task.id} data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
+        title={<CompletionTitle as="button" interactive ref={titleButton} completed={complete || dropped} completing={pending === 'complete'} data-focused-delete-task={task.id} data-task-id={task.id} data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
           aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', 'list:assignUntracked', 'list:delete', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
-          className={`tasks-row-title task-title task-detail-trigger completion-title self-start text-xs font-medium tracking-tight sm:text-sm ${complete || dropped ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+          className="tasks-row-title task-title self-start text-xs font-medium tracking-tight sm:text-sm"
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (event.key === 'Enter') {
@@ -145,7 +146,7 @@ const TaskRow = memo(function TaskRow({
             if (event.key === 'ArrowRight') {
               event.preventDefault();
               event.stopPropagation();
-              onInspect(task.id, event.currentTarget);
+              onInspect(task.id, event.currentTarget as HTMLButtonElement);
               return;
             }
             if (event.key === 'ArrowLeft' && onArrowLeftTask) {
@@ -154,7 +155,7 @@ const TaskRow = memo(function TaskRow({
               onArrowLeftTask(task);
             }
           }}
-          onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget)}>{task.title}{scheduledNow && <span className="sr-only"> · Scheduled now</span>}</button>}
+          onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget as HTMLButtonElement)}>{task.title}{scheduledNow && <span className="sr-only"> · Scheduled now</span>}</CompletionTitle>}
         metadata={<>
           {showDate && <span>{formatTaskDate(task.dateId)}</span>}
           {task.scheduledTime && <span>{formatTaskTime(task.scheduledTime)}</span>}

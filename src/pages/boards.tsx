@@ -6,10 +6,10 @@ import { useState, useMemo } from 'react';
 import {
   LayoutGrid,
   Kanban,
-  Check,
   Plus,
   GripVertical,
 } from 'lucide-react';
+import { CompletionCheckbox, CompletionTitle } from '@/components/ui/CompletionControls';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask, TaskPriority } from '@/types/tasks';
@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { useLocation } from 'wouter';
 import { stepBoardFocus, type BoardArrowDirection } from '@/utils/boardKeyboardNav';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from '@/utils/taskHierarchy';
 
 type BoardViewMode = 'eisenhower' | 'kanban';
 type MatrixQuadrant = 'do_first' | 'schedule' | 'delegate' | 'eliminate';
@@ -161,6 +162,23 @@ export default function BoardsPage() {
     [setLocation, viewMode],
   );
 
+  const taskById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
+  const childrenByParentId = useMemo(() => buildActiveChildrenMap(allTasks), [allTasks]);
+  const effectiveCategoryId = React.useCallback((task: SegmentTask) => {
+    if (task.parentTaskId) {
+      const parent = taskById.get(task.parentTaskId);
+      if (parent) return parent.categoryId;
+    }
+    return task.categoryId;
+  }, [taskById]);
+  const effectivePriority = React.useCallback((task: SegmentTask) => {
+    if (task.parentTaskId) {
+      const parent = taskById.get(task.parentTaskId);
+      if (parent) return parent.priority;
+    }
+    return task.priority;
+  }, [taskById]);
+
   // Active tasks only
   const activeTasks = useMemo(() => {
     const todayId = format(new Date(), 'yyyy-MM-dd');
@@ -170,10 +188,10 @@ export default function BoardsPage() {
       (includeScheduled || !t.scheduledTime) &&
       (range === 'all' || (range === 'today' ? t.dateId === todayId : Boolean(t.dateId && t.dateId >= weekStart && t.dateId <= weekEnd))));
     if (selectedCategoryId) {
-      list = list.filter((t) => t.categoryId === selectedCategoryId);
+      list = list.filter((t) => effectiveCategoryId(t) === selectedCategoryId);
     }
     return list;
-  }, [allTasks, selectedCategoryId, range, includeScheduled]);
+  }, [allTasks, effectiveCategoryId, selectedCategoryId, range, includeScheduled]);
 
   // Eisenhower categorization
   const quadrantTasks = useMemo(() => {
@@ -193,12 +211,13 @@ export default function BoardsPage() {
         return;
       }
 
-      // Auto-Sort Logic based on Priority and Urgency
-      if (task.priority === 1) {
+      // Auto-Sort Logic based on inherited Priority
+      const priority = effectivePriority(task);
+      if (priority === 1) {
         map.do_first.push(task);
-      } else if (task.priority === 2) {
+      } else if (priority === 2) {
         map.schedule.push(task);
-      } else if (task.priority === 3) {
+      } else if (priority === 3) {
         map.delegate.push(task);
       } else {
         // No priority assigned: default to eliminate/backlog
@@ -207,7 +226,7 @@ export default function BoardsPage() {
     });
 
     return map;
-  }, [activeTasks, autoSort]);
+  }, [activeTasks, autoSort, effectivePriority]);
 
   // Kanban categorization
   const kanbanColumns = useMemo(() => {
@@ -404,7 +423,9 @@ export default function BoardsPage() {
                       </p>
                     )}
                     {tasksInQ.map((task) => {
-                        const cat = categories.find((c) => c.id === task.categoryId);
+                        const cat = categories.find((c) => c.id === effectiveCategoryId(task));
+                        const parent = task.parentTaskId ? taskById.get(task.parentTaskId) : undefined;
+                        const effMinutes = computeEffectiveEstimateMinutes(task, childrenByParentId.get(task.id) ?? []).effectiveEstimatedMinutes;
                         return (
                           <div
                             data-board-card
@@ -416,20 +437,33 @@ export default function BoardsPage() {
                           >
                             <div className="flex items-center gap-[0.8625rem] min-w-0 flex-1">
                               <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground shrink-0 cursor-grab" />
-                              <button
-                                type="button"
+                              <CompletionCheckbox
+                                checked={completion.isCompleting(task.id)}
+                                completing={completion.isCompleting(task.id)}
+                                fixedSizeClass="size-3.5"
+                                label={`Complete ${task.title}`}
+                                disabled={completion.isSaving(task.id)}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   completion.toggleCompletion(task.id, false, e.currentTarget, () => toggleTaskStatus(task.id));
                                 }}
-                                role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
-                                className="completion-checkbox task-completion-checkbox size-3.5"
-                              >
-                                <Check aria-hidden="true" />
-                              </button>
-                              <button data-keyboard-item={task.id} data-focused-delete-task={task.id} type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:text-primary focus-visible:outline-none">
-                                {task.title}
-                              </button>
+                              />
+                              <div className="min-w-0 flex-1">
+                                <CompletionTitle
+                                  as="button"
+                                  interactive
+                                  completing={completion.isCompleting(task.id)}
+                                  data-keyboard-item={task.id}
+                                  data-focused-delete-task={task.id}
+                                  onClick={() => setInspectingTask(task)}
+                                  className="block max-w-full text-left text-xs font-medium truncate"
+                                >
+                                  {task.title}
+                                </CompletionTitle>
+                                {parent && !parent.deletedAt && (
+                                  <span className="block truncate text-[10px] text-muted-foreground">Subtask of “{parent.title}”</span>
+                                )}
+                              </div>
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -440,9 +474,9 @@ export default function BoardsPage() {
                                   title={cat.name}
                                 />
                               )}
-                              {task.estimatedMinutes && (
+                              {effMinutes > 0 && (
                                 <span className="text-[10px] font-mono text-muted-foreground">
-                                  {task.estimatedMinutes}m
+                                  {effMinutes}m
                                 </span>
                               )}
                             </div>
@@ -542,19 +576,45 @@ export default function BoardsPage() {
 
                 <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
                   {col.tasks.map((task) => {
-                    const cat = categories.find((c) => c.id === task.categoryId);
+                    const cat = categories.find((c) => c.id === effectiveCategoryId(task));
+                    const parent = task.parentTaskId ? taskById.get(task.parentTaskId) : undefined;
+                    const effMinutes = computeEffectiveEstimateMinutes(task, childrenByParentId.get(task.id) ?? []).effectiveEstimatedMinutes;
                     return (
                       <div
                         data-board-card
                         data-completing={completion.isCompleting(task.id)}
                         key={task.id}
-                        className="ui-enter-surface app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-colors space-y-1.5"
+                        className="ui-enter-surface app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-[border-color,background-color,opacity] duration-[420ms] ease-[cubic-bezier(.22,1,.36,1)] space-y-1.5"
                       >
                         <div className="flex items-center gap-[0.8625rem]">
-                          <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
-                          <button data-keyboard-item={task.id} data-focused-delete-task={task.id} type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:text-primary focus-visible:outline-none ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
-                            {task.title}
-                          </button>
+                          <CompletionCheckbox
+                            checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)}
+                            completing={completion.isCompleting(task.id)}
+                            size="sm"
+                            label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`}
+                            disabled={completion.isSaving(task.id)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id));
+                            }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <CompletionTitle
+                              as="button"
+                              interactive
+                              completed={task.status === 'finished' && !completion.isReopening(task.id)}
+                              completing={completion.isCompleting(task.id)}
+                              data-keyboard-item={task.id}
+                              data-focused-delete-task={task.id}
+                              onClick={() => setInspectingTask(task)}
+                              className="block max-w-full truncate text-left text-xs font-semibold"
+                            >
+                              {task.title}
+                            </CompletionTitle>
+                            {parent && !parent.deletedAt && (
+                              <span className="block truncate text-[10px] text-muted-foreground">Subtask of “{parent.title}”</span>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                           {cat && (
@@ -562,6 +622,9 @@ export default function BoardsPage() {
                               <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: cat.color }} />
                               {cat.name}
                             </span>
+                          )}
+                          {effMinutes > 0 && (
+                            <span className="font-mono">{effMinutes}m est</span>
                           )}
                           {task.actualMinutes ? (
                             <span className="font-mono text-emerald-500 font-bold">

@@ -1,6 +1,7 @@
 import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
 import { isActivelyRepeatingTask } from './taskRecurrence';
+import { computeEffectiveEstimateMinutes } from './taskHierarchy';
 import { matchesSmartTaskSearch, parseTaskSearchQuery, type ParsedTaskSearchQuery, type TaskSearchMatchContext } from './taskSearchQuery';
 
 const views = ['all', 'today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
@@ -437,15 +438,26 @@ export function matchesTaskListFilters(
   todayId?: string,
   searchContext?: TaskSearchMatchContext,
   parsedQuery?: ParsedTaskSearchQuery,
+  tasksById?: ReadonlyMap<string, SegmentTask>,
+  childrenByParentId?: ReadonlyMap<string, readonly SegmentTask[]>,
 ): boolean {
+  const parent = task.parentTaskId && tasksById ? tasksById.get(task.parentTaskId) : undefined;
+  const activeParent = parent && !parent.deletedAt && !parent.purged ? parent : undefined;
+  const effectiveCategoryId = activeParent ? activeParent.categoryId : task.categoryId;
+  const effectivePriority = activeParent ? activeParent.priority : task.priority;
+  const effectiveEstimate = computeEffectiveEstimateMinutes(
+    task,
+    !task.parentTaskId && childrenByParentId ? (childrenByParentId.get(task.id) ?? []) : [],
+  ).effectiveEstimatedMinutes;
+
   const categories = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
   if (categories.length) {
-    const taskCategory = task.categoryId || UNCATEGORIZED_FILTER;
+    const taskCategory = effectiveCategoryId || UNCATEGORIZED_FILTER;
     if (!categories.includes(taskCategory)) return false;
   }
   if (route.goalId && task.goalId !== route.goalId) return false;
   const priorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
-  if (priorities.length && (!task.priority || !priorities.includes(task.priority))) return false;
+  if (priorities.length && (!effectivePriority || !priorities.includes(effectivePriority))) return false;
   if (route.tags.length) {
     const taskTags = new Set((task.tags ?? []).map((tag) => tag.trim().toLocaleLowerCase()).filter(Boolean));
     if (!route.tags.some((tag) => taskTags.has(tag.trim().toLocaleLowerCase()))) return false;
@@ -458,7 +470,8 @@ export function matchesTaskListFilters(
     if (route.schedule === 'untimed' && (unscheduled || Boolean(task.scheduledTime))) return false;
   }
   if (route.repeat) {
-    const repeating = isRepeatingTask(task);
+    // Subtasks follow their parent task's repeat schedule when resolving repeat filters.
+    const repeating = isActivelyRepeatingTask(task, tasksById);
     if (route.repeat === 'repeating' && !repeating) return false;
     if (route.repeat === 'non_repeating' && repeating) return false;
   }
@@ -472,16 +485,14 @@ export function matchesTaskListFilters(
     if (route.due === 'due_upcoming' && (!due || due <= effectiveToday)) return false;
   }
   if (route.duration) {
-    const mins = task.estimatedMinutes ?? 0;
+    const mins = effectiveEstimate;
     if (route.duration === 'quick' && !(mins > 0 && mins <= 15)) return false;
     if (route.duration === 'medium' && !(mins > 15 && mins <= 45)) return false;
     if (route.duration === 'deep' && !(mins > 45)) return false;
     if (route.duration === 'unestimated' && mins > 0) return false;
   }
   if (route.estimateMin !== null || route.estimateMax !== null) {
-    const est = typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes)
-      ? task.estimatedMinutes
-      : null;
+    const est = effectiveEstimate > 0 ? effectiveEstimate : null;
     if (route.estimateMin !== null) {
       if (route.estimateMin > 0) {
         if (est === null || est < route.estimateMin) return false;
@@ -572,7 +583,9 @@ export function makeTaskListSections({
   const allView = route.view === 'all';
   const source = allView || route.scope === 'all' || route.view === 'history' || route.view === 'overdue'
     ? savedTasks : dayTasks;
-  const resolvedChildSearch = childSearchTextByParentId ?? collectTaskHierarchy(source).childSearchTextByParentId;
+  const sourceById = new Map(source.map((task) => [task.id, task]));
+  const hierarchy = collectTaskHierarchy(source);
+  const resolvedChildSearch = childSearchTextByParentId ?? hierarchy.childSearchTextByParentId;
   const searchContext: TaskSearchMatchContext = {
     todayId,
     topPrioritiesByDate,
@@ -582,7 +595,7 @@ export function makeTaskListSections({
   };
   const eligible = source.filter((task) => {
     if (route.status && task.status !== route.status) return false;
-    if (!matchesTaskListFilters(task, route, searchIndex, terms, todayId, searchContext, parsedQuery)) return false;
+    if (!matchesTaskListFilters(task, route, searchIndex, terms, todayId, searchContext, parsedQuery, sourceById, hierarchy.childrenByParentId)) return false;
     if (allView || route.scope === 'all') return true;
     if (route.view === 'overdue') return overdueTaskReason(task, todayId) !== null;
     if (route.view === 'history') return task.status === (route.status ?? 'finished');
@@ -611,13 +624,26 @@ export function makeTaskListSections({
     if (date) return date;
     return compareTaskManualOrder(a, b);
   };
+  const effectivePriorityOf = (task: SegmentTask): number | undefined => {
+    const parent = task.parentTaskId ? sourceById.get(task.parentTaskId) : undefined;
+    return parent && !parent.deletedAt && !parent.purged ? parent.priority : task.priority;
+  };
+  const effectiveEstimateOf = (task: SegmentTask): number | null => {
+    const mins = computeEffectiveEstimateMinutes(
+      task,
+      !task.parentTaskId ? (hierarchy.childrenByParentId.get(task.id) ?? []) : [],
+    ).effectiveEstimatedMinutes;
+    return mins > 0 ? mins : null;
+  };
   const ordered = [...eligible].sort((a, b) => {
     if (route.sort === 'priority') {
-      const aHas = typeof a.priority === 'number' && a.priority >= 1 && a.priority <= 3;
-      const bHas = typeof b.priority === 'number' && b.priority >= 1 && b.priority <= 3;
+      const aPrio = effectivePriorityOf(a);
+      const bPrio = effectivePriorityOf(b);
+      const aHas = typeof aPrio === 'number' && aPrio >= 1 && aPrio <= 3;
+      const bHas = typeof bPrio === 'number' && bPrio >= 1 && bPrio <= 3;
       if (aHas !== bHas) return aHas ? -1 : 1;
-      if (aHas && bHas && a.priority !== b.priority) {
-        return ((a.priority as number) - (b.priority as number)) * dirFactor;
+      if (aHas && bHas && aPrio !== bPrio) {
+        return ((aPrio as number) - (bPrio as number)) * dirFactor;
       }
       return compareDefaultBase(a, b);
     }
@@ -627,8 +653,8 @@ export function makeTaskListSections({
       return compareDefaultBase(a, b);
     }
     if (route.sort === 'estimate') {
-      const aEst = typeof a.estimatedMinutes === 'number' && a.estimatedMinutes > 0 ? a.estimatedMinutes : null;
-      const bEst = typeof b.estimatedMinutes === 'number' && b.estimatedMinutes > 0 ? b.estimatedMinutes : null;
+      const aEst = effectiveEstimateOf(a);
+      const bEst = effectiveEstimateOf(b);
       if ((aEst !== null) !== (bEst !== null)) return aEst !== null ? -1 : 1;
       if (aEst !== null && bEst !== null && aEst !== bEst) {
         return (aEst - bEst) * dirFactor;

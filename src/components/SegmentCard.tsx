@@ -12,6 +12,7 @@ import {
 } from './ui/dropdown-menu';
 import { getSegmentCapacity, getOverageColor, getCapacityLabel } from '../utils/taskCapacity';
 import { formatDurationSeconds } from '../utils/focusTime';
+import { buildActiveChildrenMap, computeEffectiveEstimateMinutes } from '../utils/taskHierarchy';
 
 interface SegmentCardProps {
   segment: TimeSegment;
@@ -520,11 +521,17 @@ export const SegmentCard = React.memo(function SegmentCard({
                         {task.title}
                       </span>
 
-                      {task.estimatedMinutes && (
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          ~{task.estimatedMinutes}m
-                        </span>
-                      )}
+                      {(() => {
+                        const eff = computeEffectiveEstimateMinutes(
+                          task,
+                          buildActiveChildrenMap(tasks ?? []).get(task.id) ?? [],
+                        ).effectiveEstimatedMinutes;
+                        return eff > 0 ? (
+                          <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                            ~{eff}m
+                          </span>
+                        ) : null;
+                      })()}
 
                       {!isDone && onStartFocusTask && (() => {
                         const isFocusedHere = activeFocusTaskId === task.id;

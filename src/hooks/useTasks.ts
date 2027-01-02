@@ -57,7 +57,9 @@ import type { TimeSegment } from '../types/habits';
 import {
   findMissingRecurringOccurrencesForToday,
   projectRecurringTasks,
+  getOccurrenceDate,
   getTaskSeriesId,
+  getTemplateSubtaskOrder,
   isActivelyRepeatingTask,
   isPartOfRecurrenceSeries,
 } from '../utils/taskRecurrence';
@@ -67,6 +69,10 @@ import {
   commitBulkTaskEdits,
   commitRecurringSeriesChange,
   commitRecurringTaskEdits,
+  commitRepeatingSubtaskAdd,
+  commitRepeatingSubtaskDelete,
+  commitRepeatingSubtaskEdit,
+  commitRepeatingSubtaskReorder,
   commitTaskChanges,
   commitTaskStatuses,
   getProjectedSubtaskKey,
@@ -101,9 +107,13 @@ export interface UseTasksReturn {
   redoLastTaskAction: () => Promise<void>;
   undoLastTaskAction: () => Promise<void>;
   permanentlyDeleteTask: (taskId: string) => Promise<void>;
-  restoreTask: (taskId: string) => Promise<void>;
+  restoreTask: (taskId: string, options?: { restoreChildren?: boolean; detachIfParentTrashed?: boolean }) => Promise<void>;
   editTaskRecurrence: (taskId: string, recurrence: TaskRecurrence | null, scope: RecurrenceEditScope) => Promise<void>;
   editRecurringSeries: (seriesId: string, rule: TaskRecurrence | null, effectiveDate: string | 'series') => Promise<void>;
+  addRepeatingSubtask: (parentTaskId: string, subtask: Omit<NewSegmentTask, 'parentTaskId'>, scope: RecurrenceEditScope) => Promise<SegmentTask>;
+  editRepeatingSubtask: (subtaskId: string, edits: TaskEdits, scope: RecurrenceEditScope) => Promise<void>;
+  deleteRepeatingSubtask: (subtaskId: string, scope: RecurrenceEditScope) => Promise<void>;
+  reorderRepeatingSubtasks: (parentTaskId: string, orderedChildIds: readonly string[], scope: RecurrenceEditScope) => Promise<void>;
   getTaskById: (taskId: string) => SegmentTask | undefined;
   prepareTaskForFocus: (taskId: string, options?: { allowFinished?: boolean }) => Promise<SegmentTask>;
   moveTaskDate: (taskId: string, dateId: string) => Promise<void>;
@@ -297,6 +307,8 @@ function useTasksState(): UseTasksReturn {
       ['pending', query(tasksRef, where('status', '==', 'pending'))],
       ['recurringLegacy', query(tasksRef, where('recurrence', '!=', null))],
       ['recurringRules', query(tasksRef, where('recurrenceRules', '!=', null))],
+      // Keep repeating template subtasks loaded forever so finished/dropped children never fall out of the hot window.
+      ['templateSubtasks', query(tasksRef, where('isTemplateSubtask', '==', true))],
     ];
     const readySlices = new Set<string>();
     const mapDocs = (docs: Array<{ id: string; data: () => unknown }>): SegmentTask[] =>
@@ -479,7 +491,22 @@ function useTasksState(): UseTasksReturn {
     if (task.parentTaskId && getProjectedTaskKey(task.parentTaskId) && !latestTasks.current.some((item) => item.id === task.parentTaskId)) {
       materializedParent = await persistProjectedTask(commandContext, task.parentTaskId);
     }
-    const data = buildTaskDataPayload(task, {
+    // Align newly linked subtasks to their parent's day/Inbox state when callers omit explicit scheduling.
+    let effectiveTask: NewSegmentTask = task;
+    if (task.parentTaskId) {
+      const parentRef = materializedParent ?? latestTasks.current.find((item) => item.id === task.parentTaskId);
+      if (parentRef) {
+        const parentIsInbox = Boolean(parentRef.isInbox || parentRef.dateId === 'inbox');
+        effectiveTask = {
+          ...task,
+          dateId: task.dateId || parentRef.dateId,
+          isInbox: task.isInbox ?? parentIsInbox,
+          segmentId: task.segmentId || parentRef.segmentId || '',
+          segmentName: task.segmentName || parentRef.segmentName || '',
+        };
+      }
+    }
+    const data = buildTaskDataPayload(effectiveTask, {
       todayId,
       autoCapitalizeTasks: settings.autoCapitalizeTasks,
       existingTasks: tasks,
@@ -528,11 +555,22 @@ function useTasksState(): UseTasksReturn {
     const entries: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown>; task: SegmentTask }> = [
       { ref: parentRef, data: parentData, task: parentTask },
     ];
+    const parentRepeats = Boolean(parentTask.recurrence);
+    const parentAnchor = parentTask.dateId;
     const childTasks: SegmentTask[] = [];
     for (let index = 0; index < subtaskInputs.length; index++) {
       const childRef = doc(tasksRef);
       const childData = buildTaskDataPayload(
-        { ...subtaskInputs[index], parentTaskId: parentRef.id },
+        {
+          ...subtaskInputs[index],
+          parentTaskId: parentRef.id,
+          ...(parentRepeats ? {
+            isTemplateSubtask: true,
+            recurrenceSeriesId: parentRef.id,
+            effectiveFromDate: parentAnchor && parentAnchor !== 'inbox' ? parentAnchor : undefined,
+            templateOrder: index,
+          } : {}),
+        },
         {
           todayId,
           autoCapitalizeTasks: settings.autoCapitalizeTasks,
@@ -684,6 +722,34 @@ function useTasksState(): UseTasksReturn {
     rememberUndo(await commitRecurringSeriesChange(commandContext, getTaskSeriesId(task), rule, 'series', { taskId, scope }));
   };
 
+  const addRepeatingSubtask = async (
+    parentTaskId: string,
+    subtask: Omit<NewSegmentTask, 'parentTaskId'>,
+    scope: RecurrenceEditScope,
+  ): Promise<SegmentTask> => {
+    const payload = buildTaskDataPayload(
+      { ...subtask, parentTaskId },
+      { todayId, autoCapitalizeTasks: settings.autoCapitalizeTasks, existingTasks: tasks },
+    );
+    const result = await commitRepeatingSubtaskAdd(commandContext, parentTaskId, payload, scope);
+    rememberUndo(result.undo);
+    return result.child;
+  };
+
+  const editRepeatingSubtask = async (subtaskId: string, edits: TaskEdits, scope: RecurrenceEditScope) => {
+    const patch = taskEditFields(edits, settings.autoCapitalizeTasks);
+    if (!Object.keys(patch).length) return;
+    rememberUndo(await commitRepeatingSubtaskEdit(commandContext, subtaskId, patch, scope));
+  };
+
+  const deleteRepeatingSubtask = async (subtaskId: string, scope: RecurrenceEditScope) => {
+    rememberUndo(await commitRepeatingSubtaskDelete(commandContext, subtaskId, scope));
+  };
+
+  const reorderRepeatingSubtasks = async (parentTaskId: string, orderedChildIds: readonly string[], scope: RecurrenceEditScope) => {
+    rememberUndo(await commitRepeatingSubtaskReorder(commandContext, parentTaskId, orderedChildIds, scope));
+  };
+
   const changeTaskFields = async (
     taskIds: readonly string[],
     edits: TaskEdits,
@@ -704,9 +770,23 @@ function useTasksState(): UseTasksReturn {
     if (!Object.keys(patch).length && date === undefined) return;
 
     const primarySet = new Set(taskIds);
-    // Keep pending child subtasks attached to a rescheduled parent, and un-nest if moved alone away from its parent.
+    // Keep active child subtasks attached when moving/anchoring a parent, and promote Inbox repeating subtasks.
     const movedChildIds = date !== undefined
-      ? tasks.filter((item) => item.status === 'pending' && item.parentTaskId && primarySet.has(item.parentTaskId) && !primarySet.has(item.id)).map((item) => item.id)
+      ? tasks.filter((item) => {
+          if (!item.parentTaskId || !primarySet.has(item.parentTaskId) || primarySet.has(item.id)) return false;
+          if (item.status === 'pending') return true;
+          const parent = storedById.get(item.parentTaskId);
+          const anchoringInboxRepeat = Boolean(
+            date !== 'inbox'
+            && parent
+            && (parent.isInbox || parent.dateId === 'inbox')
+            && isActivelyRepeatingTask(parent)
+            && !item.deletedAt
+            && !item.purged
+            && item.status !== 'dropped',
+          );
+          return anchoringInboxRepeat;
+        }).map((item) => item.id)
       : [];
     const targetIds = [...new Set([...taskIds, ...movedChildIds])];
 
@@ -773,13 +853,34 @@ function useTasksState(): UseTasksReturn {
         if (task.parentTaskId && !unlinkChildMovedAlone) {
           delete effectivePatch.priority;
           delete effectivePatch.categoryId;
+          delete effectivePatch.estimateMode;
         }
         if (unlinkChildMovedAlone && effectivePatch.estimateMode !== undefined) {
           delete effectivePatch.estimateMode;
         }
+        // Anchoring an unscheduled repeating parent promotes all active linked subtasks into repeating templates.
+        const parentForAnchor = task.parentTaskId && date !== undefined && date !== 'inbox'
+          ? current.find((item) => item.id === task.parentTaskId) ?? storedById.get(task.parentTaskId)
+          : undefined;
+        const shouldPromoteToTemplate = Boolean(
+          parentForAnchor
+          && !unlinkChildMovedAlone
+          && (parentForAnchor.isInbox || parentForAnchor.dateId === 'inbox')
+          && isActivelyRepeatingTask(parentForAnchor)
+          && !task.deletedAt
+          && !task.purged
+          && task.status !== 'dropped',
+        );
         patchMap.set(task.id, {
           ...moves?.get(task.id),
           ...effectivePatch,
+          ...(shouldPromoteToTemplate && parentForAnchor ? {
+            isTemplateSubtask: true,
+            recurrenceSeriesId: parentForAnchor.recurrenceSeriesId ?? parentForAnchor.id,
+            effectiveFromDate: date,
+            endedFromDate: undefined,
+            templateOrder: getTemplateSubtaskOrder(task),
+          } : {}),
           ...(unlinkChildMovedAlone ? buildDetachedSubtaskPatch(task, parentForDetach) : {}),
           ...(relinkByTime ? taskBlockPlacement(days.get(dateForSchedule(task)) ?? [], edits.scheduledTime, task.segmentId) : {}),
         });
@@ -1082,11 +1183,37 @@ function useTasksState(): UseTasksReturn {
   };
   const deleteTask = (taskId: string, options?: { childStrategy?: ParentTrashChildStrategy }) =>
     trashTasks([taskId], 'Task moved to Trash', options);
-  const restoreTask = async (taskId: string) => {
-    rememberUndo(await commitTaskChanges(commandContext, [taskId], 'Task restored', (tasks) =>
-      new Map(tasks.map((task) => [task.id, task.deletedAt && !task.purged ? {
-        deletedAt: undefined, ...(task.recurrenceSeriesId ? { recurrenceException: true } : {}),
-      } : {}])), { allowTrashed: true }));
+  const restoreTask = async (
+    taskId: string,
+    options?: { restoreChildren?: boolean; detachIfParentTrashed?: boolean },
+  ) => {
+    const target = storedById.get(taskId);
+    const childIdsToRestore = options?.restoreChildren && target && !target.parentTaskId
+      ? trashedTasks
+          .filter((item) => item.parentTaskId === taskId && item.deletedAt && !item.purged)
+          .map((item) => item.id)
+      : [];
+    const targetIds = [taskId, ...childIdsToRestore];
+    rememberUndo(await commitTaskChanges(commandContext, targetIds, 'Task restored', (loaded) => {
+      const patches = new Map<string, TaskPatch>();
+      for (const task of loaded) {
+        if (!task.deletedAt || task.purged) continue;
+        const parentStillTrashed = Boolean(
+          task.id === taskId
+          && options?.detachIfParentTrashed
+          && task.parentTaskId
+          && !targetIds.includes(task.parentTaskId)
+          && storedById.get(task.parentTaskId)?.deletedAt,
+        );
+        const trashedParent = parentStillTrashed && task.parentTaskId ? storedById.get(task.parentTaskId) : undefined;
+        patches.set(task.id, {
+          deletedAt: undefined,
+          ...(task.recurrenceSeriesId ? { recurrenceException: true } : {}),
+          ...(parentStillTrashed ? buildDetachedSubtaskPatch(task, trashedParent) : {}),
+        });
+      }
+      return patches;
+    }, { allowTrashed: true }));
   };
 
   const purging = useRef(new Set<string>());
@@ -1202,15 +1329,22 @@ function useTasksState(): UseTasksReturn {
     );
     const childRef = doc(collection(db, 'users', uid, 'segmentTasks'));
     const nowIso = new Date().toISOString();
+    const parentRepeats = isActivelyRepeatingTask(parent);
     const childPayload = buildTaskDataPayload(
       {
         title: targetItem.title,
         dateId: parent.dateId,
         isInbox: parent.isInbox,
-        categoryId: parent.categoryId,
+        // Never copy categoryId/priority onto linked subtasks; they live-inherit from their parent.
         parentTaskId: parent.id,
         segmentId: parent.segmentId,
         segmentName: parent.segmentName,
+        ...(parentRepeats ? {
+          isTemplateSubtask: true,
+          recurrenceSeriesId: getTaskSeriesId(parent),
+          effectiveFromDate: parent.dateId !== 'inbox' ? getOccurrenceDate(parent) : undefined,
+          templateOrder: nextOrder,
+        } : {}),
       },
       {
         todayId,
@@ -1667,6 +1801,10 @@ function useTasksState(): UseTasksReturn {
     getTaskById,
     prepareTaskForFocus,
     editRecurringSeries,
+    addRepeatingSubtask,
+    editRepeatingSubtask,
+    deleteRepeatingSubtask,
+    reorderRepeatingSubtasks,
     moveTaskDate,
     restoreTask,
     permanentlyDeleteTask,
@@ -1719,6 +1857,10 @@ function useTasksState(): UseTasksReturn {
     getTaskById: getAction('getTaskById') as typeof getTaskById,
     prepareTaskForFocus: getAction('prepareTaskForFocus') as typeof prepareTaskForFocus,
     editRecurringSeries: getAction('editRecurringSeries') as typeof editRecurringSeries,
+    addRepeatingSubtask: getAction('addRepeatingSubtask') as typeof addRepeatingSubtask,
+    editRepeatingSubtask: getAction('editRepeatingSubtask') as typeof editRepeatingSubtask,
+    deleteRepeatingSubtask: getAction('deleteRepeatingSubtask') as typeof deleteRepeatingSubtask,
+    reorderRepeatingSubtasks: getAction('reorderRepeatingSubtasks') as typeof reorderRepeatingSubtasks,
     moveTaskDate: getAction('moveTaskDate') as typeof moveTaskDate,
     restoreTask: getAction('restoreTask') as typeof restoreTask,
     permanentlyDeleteTask: getAction('permanentlyDeleteTask') as typeof permanentlyDeleteTask,

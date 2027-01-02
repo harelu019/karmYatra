@@ -43,7 +43,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   MoonStar,
-  Check,
   CheckCircle2,
   Clock,
   ChevronDown,
@@ -53,6 +52,7 @@ import {
   Timer,
   BookOpen,
 } from 'lucide-react';
+import { CompletionCheckbox, CompletionTitle } from '@/components/ui/CompletionControls';
 import { useTasks } from '@/hooks/useTasks';
 import { useTaskExitTransition } from '@/hooks/useTaskExitTransition';
 import { computeAdjacentTaskFocusCandidates } from '@/lib/taskExitTransition';
@@ -1199,7 +1199,7 @@ export default function HomePage() {
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={(dateId) => { setEndDayTargetDateId(dateId); setEndDayModalOpen(true); }} />
 
-      <div className="grid min-w-0 gap-2.5 sm:gap-5 xl:grid-cols-[minmax(0,65fr)_minmax(320px,35fr)]">
+      <div className="grid min-w-0 gap-2.5 sm:gap-5 xl:grid-cols-[minmax(0,72fr)_minmax(280px,28fr)]">
       <div className="flex min-w-0 flex-col gap-2.5 sm:gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
@@ -1835,21 +1835,30 @@ export default function HomePage() {
                   const state = historyLogs[habit.id]?.[currentBlock.dateId];
                   const done = state?.status === 'finished' || completion.isCompleting(habit.id);
                   const canToggleBlockHabit = permissions.canToggleBlockHabits;
-                  return <div key={habit.id} className="flex w-full items-center gap-2 app-row px-2.5 py-2">
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={done}
+                  return <div key={habit.id} data-completing={completion.isCompleting(habit.id) || undefined} className="flex w-full items-center gap-2 app-row px-2.5 py-2 transition-opacity duration-[420ms] ease-[cubic-bezier(.22,1,.36,1)]">
+                    <CompletionCheckbox
+                      checked={done}
+                      completing={completion.isCompleting(habit.id)}
+                      fixedSizeClass="size-6"
                       disabled={!canToggleBlockHabit}
                       title={!canToggleBlockHabit ? (isTodayClosedView ? 'Day closed — reopen day to log habits' : 'Start your day first to log habits') : undefined}
+                      label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`}
+                      className="disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={(event) => {
                         if (!canToggleBlockHabit) return;
                         completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) }));
                       }}
-                      aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`}
-                      className="completion-checkbox task-completion-checkbox size-6 shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
-                    ><Check aria-hidden="true" /></button>
-                    <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
+                    />
+                    <CompletionTitle
+                      as="button"
+                      interactive
+                      completed={state?.status === 'finished'}
+                      completing={completion.isCompleting(habit.id)}
+                      onClick={() => setLocation('/habit-tracker')}
+                      className="min-w-0 flex-1 truncate text-left text-xs font-medium"
+                    >
+                      {habit.name}
+                    </CompletionTitle>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
                   </div>;
                 })}

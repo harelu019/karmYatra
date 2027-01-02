@@ -81,6 +81,63 @@ export function getRecurrenceSubtaskId(parentOccurrenceId: string, templateChild
   return `recsub_${encodeURIComponent(parentOccurrenceId)}_${encodeURIComponent(templateChildId)}`;
 }
 
+/**
+ * Parses a deterministic occurrence subtask ID (`recsub_<parentOccurrenceId>_<templateChildId>`).
+ * Because parentOccurrenceId can itself contain underscores, we check against the known `rec_`
+ * date suffix first and fall back to scanning underscore boundaries safely.
+ */
+export function parseRecurrenceSubtaskId(
+  taskId: string,
+): { parentOccurrenceId: string; templateChildId: string } | undefined {
+  if (!taskId.startsWith('recsub_')) return undefined;
+  const rest = taskId.slice('recsub_'.length);
+  // Most occurrence subtasks reference a `rec_<series>_<YYYY-MM-DD>` parent (URI-encoded without raw underscores after date).
+  const recEncodedMatch = rest.match(/^(rec_.+?_\d{4}-\d{2}-\d{2})_(.+)$/);
+  if (recEncodedMatch) {
+    try {
+      const parentOccurrenceId = decodeURIComponent(recEncodedMatch[1]);
+      const templateChildId = decodeURIComponent(recEncodedMatch[2]);
+      if (parentOccurrenceId && templateChildId && getRecurrenceSubtaskId(parentOccurrenceId, templateChildId) === taskId) {
+        return { parentOccurrenceId, templateChildId };
+      }
+    } catch {
+      // Fall through to general boundary check.
+    }
+  }
+  const sep = rest.indexOf('_');
+  if (sep > 0 && sep < rest.length - 1) {
+    try {
+      const parentOccurrenceId = decodeURIComponent(rest.slice(0, sep));
+      const templateChildId = decodeURIComponent(rest.slice(sep + 1));
+      if (parentOccurrenceId && templateChildId && getRecurrenceSubtaskId(parentOccurrenceId, templateChildId) === taskId) {
+        return { parentOccurrenceId, templateChildId };
+      }
+    } catch {
+      // Ignore malformed external IDs.
+    }
+  }
+  return undefined;
+}
+
+/** Canonical ordering value for a repeating series template subtask. */
+export function getTemplateSubtaskOrder(task: Pick<SegmentTask, 'templateOrder' | 'order'>): number {
+  if (typeof task.templateOrder === 'number' && Number.isFinite(task.templateOrder)) return task.templateOrder;
+  return typeof task.order === 'number' && Number.isFinite(task.order) ? task.order : 0;
+}
+
+/** True when a template subtask should appear on a repeating parent occurrence for `dateId`. */
+export function isTemplateSubtaskActiveOnDate(
+  child: Pick<SegmentTask, 'deletedAt' | 'purged' | 'status' | 'effectiveFromDate' | 'endedFromDate'>,
+  dateId?: string,
+): boolean {
+  if (child.deletedAt || child.purged || child.status === 'dropped') return false;
+  if (dateId) {
+    if (child.effectiveFromDate && dateId < child.effectiveFromDate) return false;
+    if (child.endedFromDate && dateId >= child.endedFromDate) return false;
+  }
+  return true;
+}
+
 /** Builds a clean pending child subtask mirroring a projected parent occurrence (never owns recurrence rules). */
 export function createRecurringSubtaskOccurrence(
   childTemplate: SegmentTask,
@@ -103,6 +160,13 @@ export function createRecurringSubtaskOccurrence(
     recurrenceException: _exception,
     recurrenceDateId: _dateId,
     recurrenceCarry: _carry,
+    recurrencePurgedDates: _purgedDates,
+    recurrenceSuppressedSubtaskIds: _suppressed,
+    recurrenceSourceSubtaskId: _sourceSubtaskId,
+    isTemplateSubtask: _isTemplate,
+    effectiveFromDate: _effectiveFrom,
+    endedFromDate: _endedFrom,
+    templateOrder: _templateOrder,
     dueDate: _dueDate,
     categoryId: _cat,
     priority: _prio,
@@ -116,7 +180,9 @@ export function createRecurringSubtaskOccurrence(
     ...template,
     id: getRecurrenceSubtaskId(parentOccurrence.id, childTemplate.id),
     parentTaskId: parentOccurrence.id,
+    recurrenceSourceSubtaskId: childTemplate.id,
     dateId: parentOccurrence.dateId,
+    order: getTemplateSubtaskOrder(childTemplate),
     status: 'pending',
     isInbox: false,
     segmentId: '',
@@ -142,17 +208,36 @@ export function isPartOfRecurrenceSeries(
   return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length);
 }
 
+type RecurrenceLookupTask = Pick<
+  SegmentTask,
+  | 'id'
+  | 'dateId'
+  | 'isInbox'
+  | 'status'
+  | 'parentTaskId'
+  | 'recurrence'
+  | 'recurrenceSeriesId'
+  | 'recurrenceRules'
+  | 'recurrenceException'
+  | 'recurrenceDateId'
+>;
+
 /**
  * Resolves a task's true active recurrence rule, preferring `recurrenceRules` over any
  * stale legacy `task.recurrence` field. Standing Inbox items retain `task.recurrence`
  * until anchored to a calendar start date, while detached Inbox copies stay non-repeating.
+ * When `lookup` is provided, linked subtasks live-inherit their parent task's repeat rule.
  */
 export function getEffectiveTaskRecurrence(
-  task: Pick<
-    SegmentTask,
-    'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'
-  >,
+  task: RecurrenceLookupTask,
+  lookup?: ReadonlyMap<string, RecurrenceLookupTask> | ((id: string) => RecurrenceLookupTask | undefined),
 ): TaskRecurrence | undefined {
+  if (task.parentTaskId && lookup) {
+    const parent = typeof lookup === 'function' ? lookup(task.parentTaskId) : lookup.get(task.parentTaskId);
+    if (parent && parent.id !== task.id && !parent.parentTaskId) {
+      return getEffectiveTaskRecurrence(parent);
+    }
+  }
   if (task.isInbox || task.dateId === 'inbox') {
     // Standing unscheduled repeat items retain their rule until anchored to a calendar start date.
     return task.recurrence ?? undefined;
@@ -179,14 +264,12 @@ export function getEffectiveTaskRecurrence(
   return task.recurrence ?? undefined;
 }
 
-/** Canonical UI and behavioral predicate: true only while this task actively repeats. */
+/** Canonical UI and behavioral predicate: true only while this task (or its parent) actively repeats. */
 export function isActivelyRepeatingTask(
-  task: Pick<
-    SegmentTask,
-    'id' | 'dateId' | 'isInbox' | 'status' | 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules' | 'recurrenceException' | 'recurrenceDateId'
-  >,
+  task: RecurrenceLookupTask,
+  lookup?: ReadonlyMap<string, RecurrenceLookupTask> | ((id: string) => RecurrenceLookupTask | undefined),
 ): boolean {
-  return Boolean(getEffectiveTaskRecurrence(task));
+  return Boolean(getEffectiveTaskRecurrence(task, lookup));
 }
 
 /** The first occurrence is the anchor, including when it falls outside the selected weekdays. */
@@ -332,7 +415,7 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
   }
   for (const list of childrenByParent.values()) {
     list.sort((a, b) => {
-      const orderDiff = (a.order ?? 0) - (b.order ?? 0);
+      const orderDiff = getTemplateSubtaskOrder(a) - getTemplateSubtaskOrder(b);
       if (orderDiff !== 0) return orderDiff;
       const aCreated = typeof a.createdAt === 'string' ? a.createdAt : '';
       const bCreated = typeof b.createdAt === 'string' ? b.createdAt : '';
@@ -517,6 +600,41 @@ function projectOnDate(policy: SeriesPolicy, dateId: string): SegmentTask | unde
     getRecurringDeadline(policy.root, dateId, template));
 }
 
+/** Mirrors active series template subtasks onto a parent occurrence without overriding saved or suppressed children. */
+function appendMirroredTemplateSubtasks(
+  parentOccurrence: SegmentTask,
+  templateChildren: readonly SegmentTask[],
+  effectiveDateId: string,
+  snapshot: RecurrenceSnapshot,
+  result: SegmentTask[],
+  emittedIds: Set<string>,
+) {
+  if (!templateChildren.length) return;
+  const suppressed = new Set(parentOccurrence.recurrenceSuppressedSubtaskIds ?? []);
+  const parentIsSaved = snapshot.taskIds.has(parentOccurrence.id);
+  const hasCustomSavedChildren = parentIsSaved && (snapshot.childrenByParent.get(parentOccurrence.id)?.length ?? 0) > 0;
+  for (const child of templateChildren) {
+    // Legacy series children lacking isTemplateSubtask yield to a saved occurrence's own subtasks.
+    if (!child.isTemplateSubtask && hasCustomSavedChildren) continue;
+    if (!isTemplateSubtaskActiveOnDate(child, effectiveDateId)) continue;
+    if (suppressed.has(child.id)) continue;
+    const mirroredId = getRecurrenceSubtaskId(parentOccurrence.id, child.id);
+    if (snapshot.taskIds.has(mirroredId) || emittedIds.has(mirroredId)) continue;
+    emittedIds.add(mirroredId);
+    result.push(createRecurringSubtaskOccurrence(child, parentOccurrence));
+  }
+}
+
+/** Returns ordered direct template subtasks owned by a repeating series (optionally filtered to those active on `dateId`). */
+export function getSeriesTemplateSubtasks(
+  tasks: SegmentTask[],
+  seriesId: string,
+  dateId?: string,
+): SegmentTask[] {
+  const children = getSnapshot(tasks).childrenByParent.get(seriesId) ?? [];
+  return children.filter((child) => isTemplateSubtaskActiveOnDate(child, dateId));
+}
+
 /** Indexed once per task snapshot; browsing never writes future documents. */
 export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], todayId: string, includePreviews = true): SegmentTask[] {
   const snapshot = getSnapshot(tasks);
@@ -525,10 +643,15 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
   const cached = snapshot.projections.get(key);
   if (cached) return cached;
   const result: SegmentTask[] = [];
+  const emittedSubtaskIds = new Set<string>();
   for (const dateId of dates) {
     const pending = new Map<string, Map<string, SegmentTask>>();
+    const canceledParentIds = new Set<string>();
+    const savedPendingOccurrences: Array<{ parent: SegmentTask; seriesId: string; slotDate: string }> = [];
     for (const task of snapshot.byDate.get(dateId) ?? []) {
       if (task.deletedAt) continue;
+      // Avoid emitting saved occurrence subtasks whose parent occurrence was canceled by a rule change.
+      if (task.parentTaskId && canceledParentIds.has(task.parentTaskId)) continue;
       const policy = snapshot.byTaskId.get(task.id);
       if (!policy || task.status !== 'pending') {
         result.push(task);
@@ -536,22 +659,29 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
       }
       if (!pending.has(policy.id)) pending.set(policy.id, new Map(pendingOnDate(policy, dateId, todayId).map(item => [item.id, item])));
       const visible = pending.get(policy.id)?.get(task.id);
-      if (visible) result.push(visible);
+      if (visible) {
+        result.push(visible);
+        // Saved non-root pending occurrences (`rec_*`) also mirror newly added/updated template subtasks.
+        if (visible.id !== policy.id && includePreviews && dateId >= todayId) {
+          savedPendingOccurrences.push({ parent: visible, seriesId: policy.id, slotDate: getOccurrenceDate(visible) });
+        }
+      } else {
+        canceledParentIds.add(task.id);
+      }
     }
     if (!includePreviews || dateId < todayId || !Number.isFinite(calendarNumber(dateId))) continue;
+    for (const { parent, seriesId, slotDate } of savedPendingOccurrences) {
+      const templateChildren = snapshot.childrenByParent.get(seriesId) ?? [];
+      appendMirroredTemplateSubtasks(parent, templateChildren, slotDate, snapshot, result, emittedSubtaskIds);
+    }
     for (const policy of snapshot.series.values()) {
       const preview = projectOnDate(policy, dateId);
       // Never emit a projected preview that shadows or duplicates an already saved task document with the same ID.
       if (!preview || snapshot.taskIds.has(preview.id)) continue;
       result.push(preview);
-      // Mirror direct root subtasks onto each projected occurrence so repeating routines carry their steps.
+      // Mirror active template subtasks onto each projected occurrence so repeating routines carry their steps.
       const templateChildren = snapshot.childrenByParent.get(policy.id) ?? [];
-      for (const child of templateChildren) {
-        const mirrored = createRecurringSubtaskOccurrence(child, preview);
-        if (!snapshot.taskIds.has(mirrored.id)) {
-          result.push(mirrored);
-        }
-      }
+      appendMirroredTemplateSubtasks(preview, templateChildren, dateId, snapshot, result, emittedSubtaskIds);
     }
   }
   if (snapshot.projections.size >= 24) {

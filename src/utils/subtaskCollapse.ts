@@ -17,6 +17,10 @@ export function subtaskCompletionKey(target: SubtaskCompletionTarget): string {
   return `${target.kind}:${target.id}`;
 }
 
+/**
+ * Legacy helper retained for compatibility. New UI uses `shouldPromptParentCompletion`
+ * so subtask drawers remain open with an inline prompt instead of snapping shut.
+ */
 export function shouldCollapseSubtaskDrawer(
   snapshot: SubtaskCollapseSnapshot,
   action: SubtaskCompletionAction,
@@ -41,4 +45,26 @@ export function shouldCollapseSubtaskDrawer(
       .map((item) => `checklist:${item.id}`),
   ];
   return pendingKeys.every((key) => successfulCompletions.has(key));
+}
+
+/**
+ * True when completing a subtask finishes all remaining active subtasks of a pending parent,
+ * signaling that the UI should show a calm inline prompt to mark the parent complete manually.
+ */
+export function shouldPromptParentCompletion(
+  parentStatus: TaskStatus,
+  snapshot: SubtaskCollapseSnapshot,
+  action: SubtaskCompletionAction,
+  successfulCompletions: ReadonlySet<string>,
+  pendingReopens: ReadonlySet<string> = new Set(),
+): boolean {
+  if (parentStatus !== 'pending') return false;
+  const activeLinked = snapshot.linkedChildren.filter((child) => child.status !== 'dropped');
+  if (activeLinked.length === 0 && snapshot.checklistItems.length === 0) return false;
+  return shouldCollapseSubtaskDrawer(
+    { linkedChildren: activeLinked, checklistItems: snapshot.checklistItems },
+    action,
+    successfulCompletions,
+    pendingReopens,
+  );
 }

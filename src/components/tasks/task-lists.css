@@ -146,7 +146,8 @@
 .tasks-row-actions button { width: 2.25rem; height: 2.25rem; border-radius: var(--app-radius-control); }
 .tasks-toolbar-bulk-btn { transition: background-color var(--ui-motion-fast) var(--tasks-motion-ease), border-color var(--ui-motion-fast) var(--tasks-motion-ease), color var(--ui-motion-fast) var(--tasks-motion-ease), transform var(--ui-motion-fast) var(--tasks-motion-ease); }
 .tasks-toolbar-bulk-btn:active:not(:disabled) { transform: scale(.97); }
-.tasks-row[data-finishing] { opacity: .6; }
+.tasks-row { transition: background-color 160ms ease, color 160ms ease, opacity 420ms cubic-bezier(.22, 1, .36, 1); }
+.tasks-row[data-finishing], .tasks-row[data-completing="true"] { opacity: .62; }
 .tasks-select-hit { display: grid; place-items: center; position: relative; flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border: 1px solid hsl(var(--border)); border-radius: 50%; color: hsl(var(--primary)); }
 .tasks-select-hit:hover, .tasks-select-hit[aria-checked="true"] { border-color: hsl(var(--primary) / .65); background: hsl(var(--primary) / .1); }
 .tasks-row:has(.tasks-select-hit) [data-task-open] { cursor: pointer; }

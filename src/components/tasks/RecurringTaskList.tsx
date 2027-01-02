@@ -13,9 +13,10 @@ import type { SegmentTask, TaskRecurrence } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
 import {
   getEffectiveTaskRecurrence, getOccurrenceDate, getRecurrenceLabel, getRecurringSeriesHistory, getRecurringSeriesPreview,
-  getRecurringSeriesSummaries, getUnscheduledRepeatingTasks, previewRecurringSeriesChange, type RecurringSeriesHistoryItem,
-  type RecurringSeriesOccurrence, type RecurringSeriesSummary,
+  getRecurringSeriesSummaries, getSeriesTemplateSubtasks, getUnscheduledRepeatingTasks, previewRecurringSeriesChange,
+  type RecurringSeriesHistoryItem, type RecurringSeriesOccurrence, type RecurringSeriesSummary,
 } from '@/utils/taskRecurrence';
+import { computeEffectiveEstimateMinutes } from '@/utils/taskHierarchy';
 import { addDays } from 'date-fns';
 import { toast } from '@/lib/toast';
 
@@ -70,6 +71,10 @@ function SeriesDetails({ series, storedTasks, todayId, onOpenTask, onOpenDate, o
   const [historyLimit, setHistoryLimit] = useState(historyPageSize);
   const historyId = useId();
   const upcoming = useMemo(() => getRecurringSeriesPreview(storedTasks, series.id, todayId), [storedTasks, series.id, todayId]);
+  const templateSubtasks = useMemo(
+    () => getSeriesTemplateSubtasks(storedTasks, series.id),
+    [storedTasks, series.id]
+  );
   const lastHistory = useRef<RecurringSeriesHistoryItem[]>([]);
   const currentHistory = useMemo(() => historyVisible ? getRecurringSeriesHistory(storedTasks, series.id, todayId) : null, [historyVisible, storedTasks, series.id, todayId]);
   if (currentHistory) lastHistory.current = currentHistory;
@@ -82,6 +87,26 @@ function SeriesDetails({ series, storedTasks, todayId, onOpenTask, onOpenDate, o
         {series.canEdit && !series.ended && <Button type="button" size="sm" variant="outline" onClick={(event) => openAction({ kind: 'end', series, trigger: event.currentTarget })}>End repeats</Button>}
         {!series.canEdit && <p className="text-xs text-muted-foreground">Series-wide changes require the original task record.</p>}
       </div>
+      {templateSubtasks.length > 0 && <div>
+        <h4 className="text-xs font-semibold">Repeating subtasks ({templateSubtasks.length})</h4>
+        <ul className="mt-1 divide-y divide-border/50">
+          {templateSubtasks.map((subtask) => {
+            const startsFuture = Boolean(subtask.effectiveFromDate && subtask.effectiveFromDate > todayId);
+            const endsSoon = Boolean(subtask.endedFromDate);
+            return <li key={subtask.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-xs">
+              <div className="min-w-0 flex-1">
+                <span className="font-medium break-words">{subtask.title}</span>
+                <span className="ml-2 text-muted-foreground">
+                  {subtask.estimatedMinutes ? `${subtask.estimatedMinutes}m` : ''}
+                  {startsFuture ? `${subtask.estimatedMinutes ? ' · ' : ''}Starts ${displayDate(subtask.effectiveFromDate!, todayId)}` : ''}
+                  {endsSoon ? ` · Ends before ${displayDate(subtask.endedFromDate!, todayId)}` : ''}
+                </span>
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onOpenTask(subtask.id, subtask.dateId)}>Open</Button>
+            </li>;
+          })}
+        </ul>
+      </div>}
       {upcoming.length > 0 && <div>
         <h4 className="text-xs font-semibold">Upcoming occurrences</h4>
         <ul className="mt-1 divide-y divide-border/50">
@@ -134,6 +159,14 @@ function SeriesRow({ series, expanded, onToggle, category, ...details }: Omit<Re
   const detailsId = useId();
   const { root, rule, next } = series;
   const cadence = rule && getRecurrenceLabel({ ...rule, endsOnDate: null, endsAfterOccurrences: null });
+  const templateSubtasks = useMemo(
+    () => getSeriesTemplateSubtasks(details.storedTasks, series.id),
+    [details.storedTasks, series.id]
+  );
+  const effectiveEstimate = useMemo(
+    () => computeEffectiveEstimateMinutes(root, templateSubtasks).effectiveEstimatedMinutes,
+    [root, templateSubtasks]
+  );
   return <Collapsible asChild open={expanded} onOpenChange={onToggle}>
     <li className="tasks-series" data-ended={series.ended || undefined}>
       <div className="tasks-row app-row group">
@@ -147,7 +180,8 @@ function SeriesRow({ series, expanded, onToggle, category, ...details }: Omit<Re
                 {root.priority === 1 && <span className="rounded border border-rose-500/20 bg-rose-500/10 px-1.5 font-bold text-rose-500">!1 High</span>}
                 {root.priority === 2 && <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1.5 font-bold text-amber-500">!2 Med</span>}
                 {cadence && <span>{cadence}</span>}
-                {root.estimatedMinutes ? <span>{root.estimatedMinutes}m estimate</span> : null}
+                {templateSubtasks.length > 0 && <span>{templateSubtasks.length} {templateSubtasks.length === 1 ? 'subtask' : 'subtasks'}</span>}
+                {effectiveEstimate > 0 ? <span>{effectiveEstimate}m estimate</span> : null}
                 {series.endedOn ? <span>Stopped {displayDate(series.endedOn)}</span> : rule && (rule.endsOnDate || rule.endsAfterOccurrences) ? <span>{endLabel(rule)}</span> : null}
               </span>
               <span className="mt-1 block text-[10px] text-muted-foreground">
@@ -389,6 +423,10 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
           const category = categoryById.get(task.categoryId ?? '');
           const isDone = task.status === 'finished';
           const targetDateId = isDone ? tomorrowId : todayId;
+          const childSubtasks = storedTasks.filter(
+            (item) => item.parentTaskId === task.id && !item.deletedAt && !item.purged && item.status !== 'dropped'
+          );
+          const effectiveEstimate = computeEffectiveEstimateMinutes(task, childSubtasks).effectiveEstimatedMinutes;
           return <li key={task.id} className="tasks-series">
             <div className="tasks-row app-row flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -398,8 +436,15 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
                     {category && <span className="inline-flex items-center gap-1 font-semibold"><span className="size-1.5 rounded-full" style={{ backgroundColor: category.color }} />{category.name}</span>}
                     {rule && <span>{getRecurrenceLabel(rule)}</span>}
+                    {childSubtasks.length > 0 && <span>{childSubtasks.length} {childSubtasks.length === 1 ? 'subtask' : 'subtasks'}</span>}
+                    {effectiveEstimate > 0 && <span>{effectiveEstimate}m estimate</span>}
                     <span>No start date{isDone ? ' · Checked off' : ''}</span>
                   </p>
+                  {childSubtasks.length > 0 && (
+                    <p className="mt-1 truncate text-[10px] text-muted-foreground/85">
+                      Will repeat: {childSubtasks.map((sub) => sub.title).join(' · ')}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">

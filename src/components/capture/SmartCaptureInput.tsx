@@ -304,14 +304,28 @@ export function SmartCaptureInput({
         : formatTaskDate(effectiveDateId);
 
     return parsed.subtasks.map((sub, index) => {
-      const hasOwnDate = Boolean(sub.dateId);
+      const hasOwnDate = Boolean(sub.dateId && sub.dateId !== effectiveDateId);
       const hasOwnCategory = Boolean(sub.categoryId || sub.isNewCategory);
-      const resolvedDateId = sub.dateId ?? effectiveDateId;
-      const inheritedDate = !hasOwnDate ? parentDateLabel : undefined;
-      const inheritedCategory = !hasOwnCategory ? parentCatName : undefined;
+      const resolvedDateId = effectiveDateId;
+      const inheritedDate = parentDateLabel;
+      const inheritedCategory = parentCatName;
       const ownBadges = sub.tokens.map((tok, tokIndex) => {
         let label = tok.type === 'note' ? 'Note added' : tok.type === 'recurrence' ? getRecurrenceLabel(tok.value) : tok.label;
-        if (tok.type === 'date') label = `${tok.label} · ${tok.value}`;
+        if (tok.type === 'date') {
+          if (hasOwnDate) {
+            return { token: tok, label: `Uses parent day (${parentDateLabel})`, state: 'warning' as const };
+          }
+          label = `${tok.label} · ${tok.value}`;
+        }
+        if (tok.type === 'category' && hasOwnCategory) {
+          return { token: tok, label: 'Inherits parent category', state: 'warning' as const };
+        }
+        if (tok.type === 'priority') {
+          return { token: tok, label: 'Inherits parent priority', state: 'warning' as const };
+        }
+        if (tok.type === 'recurrence') {
+          return { token: tok, label: effectiveRecurrence ? 'Mirrors parent repeat' : 'Repeat applies to parent', state: 'warning' as const };
+        }
         if (tok.warning) return { token: tok, label: tok.warning, state: 'warning' as const };
         const replacement = sub.tokens.slice(tokIndex + 1).reverse().find((item) => item.type === tok.type && !item.warning);
         if (replacement) return { token: tok, label: `Replaced by ${replacement.raw}`, state: 'overridden' as const };
@@ -326,7 +340,7 @@ export function SmartCaptureInput({
         ownBadges,
       };
     });
-  }, [parsed.subtasks, parsed.isNewCategory, parsed.categoryName, fields.categoryId, effectiveCategory, effectiveDateId, activityTodayId]);
+  }, [parsed.subtasks, parsed.isNewCategory, parsed.categoryName, fields.categoryId, effectiveCategory, effectiveDateId, activityTodayId, effectiveRecurrence]);
 
   const hasEmptySubtask = parsed.subtasks.some((sub) => !sub.title);
 
@@ -473,7 +487,8 @@ export function SmartCaptureInput({
       const subtaskPayloads: NewSegmentTask[] = [];
       for (const sub of parsed.subtasks) {
         if (!sub.title) continue;
-        const childDateId = sub.dateId ?? effectiveDateId;
+        // Keep linked subtasks anchored to their parent's day so they never split into orphan rows.
+        const childDateId = effectiveDateId;
         const childUnscheduled = childDateId === 'inbox';
         subtaskPayloads.push({
           title: sub.title,
